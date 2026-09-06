@@ -1,14 +1,19 @@
 # myfeed
 
+- Engine: embeddable library. Server: self-hostable application. Managed cloud: future paid service.
 - Bun workspaces. Implementation lives under `packages/`.
+- The public myfeed SDK lives in packages/sdk. Built-in feed plugins are sources() and create(); fallback() is imported from @myfeed/plugin/fallback.
 - `bun run check`: Oxlint, TypeScript, Effect diagnostics. `bun run format`: writes formatting.
 - Core operations return Effects; provide infrastructure at application boundaries.
 - Use Effect Schema at external boundaries and typed errors for expected failures.
 - Public API registers URLs; canonical sources stay internal. Plugins define feeds; RSS is a renderer plugin.
 - Retrieval backends share canonical identities. Compose ordered alternatives with `fallback()`.
 - URL registration accepts only a URL; configuration belongs in plugins.
-- One shared source catalog per storage instance. Hosting owns registrations and authorized source selection.
+- Feeds default to public. Private feeds reuse the configured authentication adapter; credentials stay outside core storage.
+- One shared source catalog per storage instance. The server uses its full catalog; embedding applications supply authorized source selections.
+- Managed cloud owns accounts, teams, billing, and per-account registrations outside the engine.
 - Use upstreamKey for provider identity, id for local identity, and cacheKey for cached computations.
+- Generated IDs use 21-character alphanumeric Nano IDs through Crypto.id, without prefixes. Item upserts preserve existing IDs.
 - Common source/item fields are columns. Images and provider metadata are JSON objects.
 - Provider freshness drives cache-through reads. Publish only complete successful results.
 - The Cloudflare adapter owns its runtime lifecycle. `config.ts` is an ordinary imported module.

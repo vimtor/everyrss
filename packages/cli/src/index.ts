@@ -3,7 +3,13 @@ import { Cli, Fetch } from "incur"
 
 const headers = new Headers()
 const password = Bun.env.MYFEED_PASSWORD
-if (password !== undefined) {
+const key = Bun.env.MYFEED_API_KEY
+if (key !== undefined) {
+  const header = Bun.env.MYFEED_API_KEY_HEADER ?? "authorization"
+  const scheme =
+    Bun.env.MYFEED_API_KEY_SCHEME ?? (header.toLowerCase() === "authorization" ? "Bearer" : "")
+  headers.set(header, scheme === "" ? key : `${scheme} ${key}`)
+} else if (password !== undefined) {
   const bytes = new TextEncoder().encode(`${Bun.env.MYFEED_USERNAME ?? "admin"}:${password}`)
   headers.set("authorization", `Basic ${btoa(String.fromCharCode(...bytes))}`)
 }

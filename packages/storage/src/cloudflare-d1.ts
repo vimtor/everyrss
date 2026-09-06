@@ -1,15 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types"
 import { Clock, Effect, Layer, Schema } from "effect"
-import {
-  CacheEntry,
-  Image,
-  Item,
-  JsonObject,
-  ReadToken,
-  Source,
-  Storage,
-  StorageError,
-} from "@myfeed/core"
+import { CacheEntry, Image, Item, JsonObject, Source, Storage, StorageError } from "@myfeed/core"
 
 const sourceColumns =
   "id, provider, upstream_key AS upstreamKey, url, name, created_at AS createdAt, updated_at AS updatedAt"
@@ -75,12 +66,9 @@ export function cloudflareD1(db: D1Database) {
       }),
       deleteSource: Effect.fn("D1.deleteSource")(function* (id) {
         const result = yield* call(() =>
-          db.batch([
-            db.prepare("DELETE FROM sources WHERE id = ?").bind(id),
-            db.prepare("DELETE FROM read_tokens WHERE feed_id = ?").bind(id),
-          ]),
+          db.prepare("DELETE FROM sources WHERE id = ?").bind(id).run(),
         )
-        return (result[0]?.meta.changes ?? 0) > 0
+        return result.meta.changes > 0
       }),
       readItems: Effect.fn("D1.readItems")(function* (sourceId) {
         const result = yield* call(() =>
@@ -102,13 +90,14 @@ export function cloudflareD1(db: D1Database) {
         const statements = items.map((item) =>
           db
             .prepare(`INSERT INTO items
-        (source_id, upstream_key, url, title, description, author, published_at, updated_at, image, metadata)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?)
+        (id, source_id, upstream_key, url, title, description, author, published_at, updated_at, image, metadata)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?)
         ON CONFLICT(source_id, upstream_key) DO UPDATE SET
           url = excluded.url, title = excluded.title, description = excluded.description, author = excluded.author,
           published_at = excluded.published_at, updated_at = excluded.updated_at, image = excluded.image, metadata = excluded.metadata
         WHERE excluded.updated_at >= items.updated_at`)
             .bind(
+              item.id,
               sourceId,
               item.upstreamKey,
               item.url,
@@ -206,34 +195,6 @@ export function cloudflareD1(db: D1Database) {
             .bind(backendKey, until)
             .run(),
         )
-      }),
-      createToken: Effect.fn("D1.createToken")(function* (token) {
-        yield* call(() =>
-          db
-            .prepare(
-              "INSERT INTO read_tokens (id, feed_id, digest, created_at) VALUES (?, ?, ?, ?)",
-            )
-            .bind(token.id, token.feedId, token.digest, token.createdAt)
-            .run(),
-        )
-      }),
-      findToken: Effect.fn("D1.findToken")(function* (digest) {
-        const row = yield* call(() =>
-          db
-            .prepare(
-              "SELECT id, feed_id AS feedId, digest, created_at AS createdAt FROM read_tokens WHERE digest = ?",
-            )
-            .bind(digest)
-            .first(),
-        )
-        if (row === null) return undefined
-        return yield* decode(ReadToken)(row).pipe(Effect.mapError(databaseError))
-      }),
-      deleteToken: Effect.fn("D1.deleteToken")(function* (id) {
-        const result = yield* call(() =>
-          db.prepare("DELETE FROM read_tokens WHERE id = ?").bind(id).run(),
-        )
-        return result.meta.changes > 0
       }),
     }),
   )

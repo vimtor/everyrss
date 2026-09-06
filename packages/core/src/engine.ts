@@ -1,14 +1,7 @@
 import { Clock, Context, Effect, Layer, Schema } from "effect"
 import { cacheLayer } from "./cache.ts"
 import { defaultPolicy } from "./auth.ts"
-import {
-  Forbidden,
-  InvalidInput,
-  NotFound,
-  Unauthorized,
-  Unavailable,
-  UpstreamError,
-} from "./errors.ts"
+import { InvalidInput, NotFound, Unauthorized, Unavailable, UpstreamError } from "./errors.ts"
 import type { MyFeedError } from "./errors.ts"
 import type { FeedDefinition, PluginContext, Registry } from "./plugin.ts"
 import { CreateUrl, FeedDocument, Identifier, Item } from "./schema.ts"
@@ -45,12 +38,6 @@ export class Engine extends Context.Service<
       { body: string; contentType: string; etag: string; visibility: "public" | "private" },
       MyFeedError
     >
-    createToken(
-      principal: Principal,
-      feedId: string,
-    ): Effect.Effect<{ id: string; token: string; feedId: string }, MyFeedError>
-    deleteToken(principal: Principal, id: string): Effect.Effect<void, MyFeedError>
-    tokenPrincipal(token: string): Effect.Effect<Principal, MyFeedError>
   }
 >()("@myfeed/core/Engine") {}
 
@@ -127,7 +114,10 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
         const available = selected.filter((source) => source !== undefined)
         if (selected.length !== available.length)
           return yield* new InvalidInput({ message: "Feed references an unavailable source" })
-        return { definition, sources: available }
+        return {
+          definition: { ...definition, visibility: definition.visibility ?? "public" },
+          sources: available,
+        }
       })
 
       const accessFeed = Effect.fn("Engine.accessFeed")(function* (
@@ -139,11 +129,8 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
         const resolved = yield* resolveFeed(id, sourceIds)
         if (resolved.definition.visibility === "private" && principal.role === "anonymous") {
           return yield* new Unauthorized({
-            message: "A feed read token or authentication is required",
+            message: "Authentication is required for this feed",
           })
-        }
-        if (principal.role === "reader" && principal.feedId !== id) {
-          return yield* new Forbidden({ message: "Read token belongs to another feed" })
         }
         return resolved
       })
@@ -155,7 +142,10 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
           Effect.gen(function* () {
             const response = yield* retrieval.fetch(provider, source, previous)
             if (response.items !== null) {
-              yield* storage.writeItems(source.id, response.items)
+              const items = yield* Effect.forEach(response.items, (item) =>
+                Effect.map(crypto.id, (id) => ({ ...item, id })),
+              )
+              yield* storage.writeItems(source.id, items)
             }
             return {
               value: response.value,
@@ -296,7 +286,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
           const resolved = yield* retrieval.resolve(provider, url)
           const now = yield* Clock.currentTimeMillis
           const source = yield* storage.createSource({
-            id: `u_${yield* crypto.id}`,
+            id: yield* crypto.id,
             provider: provider.id,
             upstreamKey: resolved.upstreamKey,
             url: resolved.url,
@@ -345,32 +335,6 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
             etag: `"${yield* crypto.hash(body)}"`,
             visibility: definition.visibility,
           }
-        }),
-        createToken: Effect.fn("Engine.createToken")(function* (principal, feedId) {
-          yield* policy.authorize(principal, "tokens:write", feedId)
-          yield* Schema.decodeEffect(Identifier)(feedId).pipe(
-            Effect.mapError(() => new InvalidInput({ message: "Invalid feed ID" })),
-          )
-          yield* resolveFeed(feedId)
-          const token = `${yield* crypto.id}${yield* crypto.id}`
-          const id = `t_${yield* crypto.id}`
-          yield* storage.createToken({
-            id,
-            feedId,
-            digest: yield* crypto.hash(token),
-            createdAt: yield* Clock.currentTimeMillis,
-          })
-          return { id, token, feedId }
-        }),
-        deleteToken: Effect.fn("Engine.deleteToken")(function* (principal, id) {
-          yield* policy.authorize(principal, "tokens:write", id)
-          if (!(yield* storage.deleteToken(id)))
-            return yield* new NotFound({ message: "Read token not found" })
-        }),
-        tokenPrincipal: Effect.fn("Engine.tokenPrincipal")(function* (token) {
-          const grant = yield* storage.findToken(yield* crypto.hash(token))
-          if (!grant) return yield* new Unauthorized({ message: "Invalid or revoked read token" })
-          return { subject: grant.id, role: "reader", feedId: grant.feedId }
         }),
       })
     }),

@@ -6,7 +6,7 @@ import { renderRss } from "../src/rss.ts"
 import { XMLValidator } from "fast-xml-parser"
 
 const source: Source = {
-  id: "s_fixture",
+  id: "fixture",
   provider: "youtube",
   upstreamKey: "UCHnyfMqiRRG1u-2MsSQLbXA",
   url: "https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA",
@@ -24,7 +24,7 @@ const fixture = `<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" 
 test("parses namespaces and entities, classifies Shorts, renders escaped valid RSS", async () => {
   const items = (await Effect.runPromise(parseYouTube(fixture, source))).map((item, index) => ({
     ...item,
-    id: index + 1,
+    id: `item${index + 1}`,
   }))
   expect(items).toHaveLength(2)
   expect(items[1]?.title).toBe("Long & useful")
@@ -46,7 +46,7 @@ test("parses namespaces and entities, classifies Shorts, renders escaped valid R
       link: source.url,
       items: retained.filter((item) => item !== null),
     },
-    "https://myfeed.test/f/example/rss.xml?limit=10&token=test",
+    "https://myfeed.test/f/example/rss.xml?limit=10&api_key=test",
   )
   expect(XMLValidator.validate(rss)).toBe(true)
   expect(rss).toContain("A &amp; B")

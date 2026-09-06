@@ -1,6 +1,6 @@
 import { Clock, Effect, Layer } from "effect"
 import { Storage, StorageError } from "@myfeed/core"
-import type { CacheEntry, Item, ReadToken, Source } from "@myfeed/core"
+import type { CacheEntry, Item, Source } from "@myfeed/core"
 
 // oxlint-disable-next-line effecttsgo/lazy-effect -- Each factory call must allocate a distinct storage layer identity.
 export function memory() {
@@ -9,13 +9,13 @@ export function memory() {
     const items = new Map<string, readonly Item[]>()
     const cache = new Map<string, CacheEntry>()
     const leases = new Map<string, { owner: string; until: number }>()
-    const tokens = new Map<string, ReadToken>()
     const cooldowns = new Map<string, number>()
-    let nextItemId = 1
 
     return Storage.of({
       listSources: Effect.sync(() =>
-        structuredClone([...sources.values()].sort((a, b) => a.id.localeCompare(b.id))),
+        structuredClone(
+          [...sources.values()].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
+        ),
       ),
       getSource: (id) => Effect.sync(() => structuredClone(sources.get(id))),
       createSource: Effect.fn("Memory.createSource")(function* (source) {
@@ -31,7 +31,6 @@ export function memory() {
       deleteSource: (id) =>
         Effect.sync(() => {
           items.delete(id)
-          for (const [digest, token] of tokens) if (token.feedId === id) tokens.delete(digest)
           return sources.delete(id)
         }),
       readItems: (sourceId) => Effect.sync(() => structuredClone(items.get(sourceId) ?? [])),
@@ -45,7 +44,7 @@ export function memory() {
           if (item.updatedAt >= (previous?.updatedAt ?? -Infinity)) {
             merged.set(item.upstreamKey, {
               ...structuredClone(item),
-              id: previous?.id ?? nextItemId++,
+              id: previous?.id ?? item.id,
             })
           }
         }
@@ -88,16 +87,6 @@ export function memory() {
       setCooldown: (backendKey, until) =>
         Effect.sync(() => {
           cooldowns.set(backendKey, Math.max(until, cooldowns.get(backendKey) ?? 0))
-        }),
-      createToken: (token) =>
-        Effect.sync(() => {
-          tokens.set(token.digest, structuredClone(token))
-        }),
-      findToken: (digest) => Effect.sync(() => structuredClone(tokens.get(digest))),
-      deleteToken: (id) =>
-        Effect.sync(() => {
-          for (const [digest, token] of tokens) if (token.id === id) return tokens.delete(digest)
-          return false
         }),
     })
   })

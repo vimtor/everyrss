@@ -1,10 +1,22 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { Clock, Context, Effect, Layer, Schema } from "effect"
-import { definePlugin, filter, Http, transform, UpstreamError, UrlInfo } from "@myfeed/core"
-import type { FetchedItem, Plugin, Principal, Source } from "@myfeed/core"
+import {
+  anonymous,
+  Crypto,
+  definePlugin,
+  filter,
+  Http,
+  transform,
+  UpstreamError,
+  UrlInfo,
+  UrlPage,
+} from "@myfeed/core"
+import type { AuthAdapter, FetchedItem, Plugin, Principal, Source } from "@myfeed/core"
 import { httpBasic } from "@myfeed/auth/http-basic"
-import { aggregator } from "@myfeed/plugin/aggregator"
+import { apiKey } from "@myfeed/auth/api-key"
+import { create } from "@myfeed/plugin/create"
 import { rss } from "@myfeed/plugin/rss"
+import { sources } from "@myfeed/plugin/sources"
 import { memory } from "@myfeed/storage/memory"
 import { createMyFeed } from "../src/index.ts"
 import type { MyFeed } from "../src/index.ts"
@@ -15,7 +27,11 @@ afterEach(async () => {
   await Promise.all(instances.splice(0).map((instance) => instance.dispose()))
 })
 
-function fixture(extra: readonly Plugin[] = []) {
+function fixture(
+  extra: readonly Plugin[] = [],
+  auth: AuthAdapter = httpBasic({ username: "admin", password: "secret" }),
+  crypto: Layer.Layer<Crypto> = Crypto.layer,
+) {
   const state = { time: 1_000_000, requests: 0, transforms: 0, failure: false, title: "Original" }
   const realClock = Context.get(Context.empty(), Clock.Clock)
   const clock: Clock.Clock = {
@@ -67,7 +83,8 @@ function fixture(extra: readonly Plugin[] = []) {
   })
   const feed = createMyFeed({
     storage: memory(),
-    auth: httpBasic({ username: "admin", password: "secret" }),
+    auth,
+    crypto,
     clock,
     http: Layer.succeed(Http, {
       get: () => Effect.fail(new UpstreamError({ message: "Unexpected network access" })),
@@ -82,7 +99,7 @@ function fixture(extra: readonly Plugin[] = []) {
         { id: "hide", revision: "1" },
       ),
       rss(),
-      aggregator({ id: "reading", filter: (source) => source.url.endsWith("/one") }),
+      create({ id: "reading", filter: (source) => source.url.endsWith("/one") }),
       ...extra,
     ],
   })
@@ -113,6 +130,58 @@ const render = (feed: MyFeed, id: string, limit = 100) =>
   })
 
 describe("URL and feed engine", () => {
+  test("alphanumeric source and item IDs survive registration and content refreshes", async () => {
+    const seen = new Map<string, string>()
+    const capture = transform((item) => {
+      seen.set(item.upstreamKey, item.id)
+      return item
+    })
+    const { feed, state } = fixture([capture])
+    const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
+    expect(url.id).toMatch(/^[A-Za-z0-9]{21}$/)
+    expect((await feed.api.createUrl(principal, { url: url.url })).id).toBe(url.id)
+    await render(feed, url.id)
+    const original = new Map(seen)
+    expect(original.size).toBe(2)
+    for (const id of original.values()) expect(id).toMatch(/^[A-Za-z0-9]{21}$/)
+    expect(new Set([url.id, ...original.values()]).size).toBe(3)
+    state.time += 61_000
+    state.title = "Updated"
+    expect((await render(feed, url.id)).body).toContain("Updated")
+    expect(seen).toEqual(original)
+    expect(state.requests).toBe(2)
+  })
+
+  test("mixed-case IDs paginate in the same order as the storage cursor", async () => {
+    const ids = ["a".repeat(21), "Z".repeat(21), "B".repeat(21)]
+    let next = 0
+    const crypto = Layer.effect(
+      Crypto,
+      Effect.gen(function* () {
+        const live = yield* Crypto
+        return { ...live, id: Effect.sync(() => ids[next++]!) }
+      }),
+    ).pipe(Layer.provide(Crypto.layer))
+    const { feed } = fixture([], undefined, crypto)
+    for (const name of ["one", "two", "three"])
+      await feed.api.createUrl(principal, { url: `https://example.com/${name}` })
+    const received: string[] = []
+    let after: string | null = null
+    for (let page = 0; page < ids.length; page++) {
+      const query = after === null ? "" : `&after=${after}`
+      const response = await feed.handler(
+        new Request(`https://myfeed.test/api/urls?limit=1${query}`, {
+          headers: { authorization: `Basic ${btoa("admin:secret")}` },
+        }),
+      )
+      const result = Schema.decodeUnknownSync(UrlPage)(await response.json())
+      received.push(...result.items.map((item) => item.id))
+      after = result.next
+    }
+    expect(received).toEqual([...ids].sort())
+    expect(after).toBeNull()
+  })
+
   test("async transformations are memoized independently of presentation limits", async () => {
     let calls = 0
     const enrichment = transform(
@@ -217,7 +286,7 @@ describe("URL and feed engine", () => {
   })
 
   test("explicit source selections have separate feed snapshots and shared raw content", async () => {
-    const { feed, state } = fixture([aggregator({ id: "combined", filter: () => true })])
+    const { feed, state } = fixture([create({ id: "combined", filter: () => true })])
     const one = await feed.api.createUrl(principal, { url: "https://example.com/one" })
     const two = await feed.api.createUrl(principal, { url: "https://example.com/two" })
     const input = {
@@ -257,30 +326,183 @@ describe("URL and feed engine", () => {
     expect(state.transforms).toBe(3)
   })
 
-  test("HTTP and in-process operations share policy; read tokens are revocable and feed-scoped", async () => {
+  test("feeds are public by default while URL management requires authentication", async () => {
     const { feed } = fixture()
     const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
     const path = `https://myfeed.test/f/${url.id}/rss.xml`
-    expect((await feed.handler(new Request(path))).status).toBe(401)
-    const grant = await feed.api.createReadToken(principal, url.id)
-    expect((await feed.handler(new Request(`${path}?token=${grant.token}`))).status).toBe(200)
+    const response = await feed.handler(new Request(path))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("cache-control")).toStartWith("public,")
     expect(
       (
         await feed.handler(
-          new Request(`https://myfeed.test/f/reading/rss.xml?token=${grant.token}`),
+          new Request(path, { headers: { "if-none-match": response.headers.get("etag")! } }),
         )
       ).status,
-    ).toBe(403)
-    const reader: Principal = {
-      subject: grant.id,
-      role: "reader",
-      feedId: url.id,
-    }
-    await expect(feed.api.createUrl(reader, { url: "https://example.com/two" })).rejects.toThrow(
+    ).toBe(304)
+    expect((await feed.handler(new Request("https://myfeed.test/f/reading/rss.xml"))).status).toBe(
+      200,
+    )
+    expect((await feed.handler(new Request(`https://myfeed.test/f/${url.id}`))).status).toBe(302)
+    expect((await feed.api.getFeed(anonymous, url.id)).visibility).toBe("public")
+    expect((await feed.handler(new Request("https://myfeed.test/api/urls"))).status).toBe(401)
+    await expect(feed.api.createUrl(anonymous, { url: "https://example.com/two" })).rejects.toThrow(
       "cannot perform",
     )
-    await feed.api.revokeReadToken(principal, grant.id)
-    expect((await feed.handler(new Request(`${path}?token=${grant.token}`))).status).toBe(401)
+    expect(
+      (await feed.handler(new Request("https://myfeed.test/api/tokens", { method: "POST" })))
+        .status,
+    ).toBe(404)
+    expect(
+      (await feed.handler(new Request("https://myfeed.test/api/tokens/old", { method: "DELETE" })))
+        .status,
+    ).toBe(404)
+  })
+
+  test("private feeds reuse HTTP Basic for rendering and redirects, including cached reads", async () => {
+    const { feed, state } = fixture([
+      sources({ visibility: "private" }),
+      create({ id: "private", filter: () => true, visibility: "private" }),
+    ])
+    const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
+    const path = `https://myfeed.test/f/${url.id}/rss.xml`
+    const denied = await feed.handler(new Request(path))
+    expect(denied.status).toBe(401)
+    expect(denied.headers.get("www-authenticate")).toBe('Basic realm="myfeed", charset="UTF-8"')
+    expect((await feed.handler(new Request(`${path}?token=old`))).status).toBe(401)
+    expect((await feed.handler(new Request(`https://myfeed.test/f/${url.id}`))).status).toBe(401)
+    await expect(feed.api.getFeed(anonymous, url.id)).rejects.toThrow("Authentication is required")
+    await expect(
+      feed.api.render(anonymous, { id: url.id, format: "rss.xml", selfUrl: path, limit: 10 }),
+    ).rejects.toThrow("Authentication is required")
+    expect(state.requests).toBe(0)
+    const headers = { authorization: `Basic ${btoa("admin:secret")}` }
+    const response = await feed.handler(new Request(path, { headers }))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("cache-control")).toStartWith("private,")
+    expect(
+      (await feed.handler(new Request("https://myfeed.test/f/private/rss.xml", { headers })))
+        .status,
+    ).toBe(200)
+    expect(
+      (await feed.handler(new Request(`https://myfeed.test/f/${url.id}`, { headers }))).status,
+    ).toBe(302)
+    const conditional = { "if-none-match": response.headers.get("etag")! }
+    expect((await feed.handler(new Request(path, { headers: conditional }))).status).toBe(401)
+    expect(
+      (
+        await feed.handler(
+          new Request(path, {
+            headers: { ...conditional, authorization: `Basic ${btoa("admin:wrong")}` },
+          }),
+        )
+      ).status,
+    ).toBe(401)
+    expect(
+      (await feed.handler(new Request(path, { headers: { ...headers, ...conditional } }))).status,
+    ).toBe(304)
+    expect(feed.openapi.components.securitySchemes).toEqual({
+      basic: { type: "http", scheme: "basic" },
+    })
+  })
+
+  test.each([
+    {
+      name: "Bearer by default",
+      auth: apiKey({ key: "secret" }),
+      headers: { authorization: "bEaReR secret" },
+      query: "",
+      rejected: ["?api_key=secret", "?token=secret"],
+    },
+    {
+      name: "opt-in query parameter",
+      auth: apiKey({ key: "secret", query: "access_key" }),
+      headers: {},
+      query: "?access_key=secret",
+      rejected: ["?access_key=", "?access_key=wrong", "?access_key=secret&access_key=wrong"],
+    },
+    {
+      name: "custom header",
+      auth: apiKey({ key: "secret", header: { name: "X-MyFeed-Key" } }),
+      headers: { "x-myfeed-key": "secret" },
+      query: "",
+      rejected: ["?api_key=secret"],
+    },
+    {
+      name: "custom header scheme",
+      auth: apiKey({ key: "secret", header: { name: "authorization", scheme: "Key" } }),
+      headers: { authorization: "Key secret" },
+      query: "",
+      rejected: ["?api_key=secret"],
+    },
+    {
+      name: "query only",
+      auth: apiKey({ key: "secret", header: false, query: "key" }),
+      headers: {},
+      query: "?key=secret",
+      rejected: ["?api_key=secret"],
+    },
+  ])("API-key authentication: $name", async ({ auth, headers, query, rejected }) => {
+    const { feed } = fixture([sources({ visibility: "private" })], auth)
+    const base = "https://myfeed.test"
+    const created = await feed.handler(
+      new Request(`${base}/api/urls${query}`, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: '{"url":"https://example.com/one"}',
+      }),
+    )
+    expect(created.status).toBe(200)
+    const url = Schema.decodeUnknownSync(UrlInfo)(await created.json())
+    const path = `${base}/f/${url.id}/rss.xml`
+    const response = await feed.handler(new Request(`${path}${query}`, { headers }))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("cache-control")).toStartWith("private,")
+    expect(
+      (
+        await feed.handler(
+          new Request(`${path}${query}`, {
+            headers: { ...headers, "if-none-match": response.headers.get("etag")! },
+          }),
+        )
+      ).status,
+    ).toBe(304)
+    const redirect = await feed.handler(new Request(`${base}/f/${url.id}${query}`, { headers }))
+    expect(redirect.status).toBe(302)
+    expect(redirect.headers.get("location")).toBe(`${path}${query}`)
+    expect(redirect.headers.get("cache-control")).toBe("no-store")
+    const denied = await feed.handler(new Request(path))
+    expect(denied.status).toBe(401)
+    expect(denied.headers.get("www-authenticate")).toBe(auth.challenge!)
+    for (const suffix of rejected) {
+      expect((await feed.handler(new Request(`${path}${suffix}`))).status).toBe(401)
+      expect((await feed.handler(new Request(`${base}/api/urls${suffix}`))).status).toBe(401)
+    }
+    const spec = feed.openapi
+    expect(spec.components.securitySchemes).toEqual(auth.security!)
+    expect(spec.paths["/api/urls"]?.get?.security).toEqual(
+      Object.keys(auth.security!).map((name) => ({ [name]: [] })),
+    )
+    expect(spec.paths["/f/{id}/{format}"]?.get?.security).toContainEqual({})
+    expect(spec.paths["/api/tokens"]).toBeUndefined()
+    expect(JSON.stringify(spec)).not.toContain("secret")
+    expect(await (await feed.handler(new Request(`${base}/openapi.json`))).json()).toEqual(spec)
+  })
+
+  test("invalid supplied API keys fail on public feeds; a bad header cannot fall back to a query key", async () => {
+    const { feed } = fixture([], apiKey({ key: "secret", query: "key" }))
+    const path = "https://myfeed.test/f/reading/rss.xml"
+    expect((await feed.handler(new Request(path))).status).toBe(200)
+    for (const authorization of ["Bearer wrong", "Basic secret", "Bearer"]) {
+      expect(
+        (await feed.handler(new Request(`${path}?key=secret`, { headers: { authorization } })))
+          .status,
+      ).toBe(401)
+    }
+    expect((await feed.handler(new Request(`${path}?key=wrong`))).status).toBe(401)
+    expect(
+      (await feed.handler(new Request(`${path}?key=secret`))).headers.get("cache-control"),
+    ).toStartWith("private,")
   })
 
   test("API accepts only URLs, generates links, and honors ETags", async () => {

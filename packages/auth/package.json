@@ -4,6 +4,7 @@
   "license": "MIT",
   "type": "module",
   "exports": {
+    "./api-key": "./src/api-key.ts",
     "./http-basic": "./src/http-basic.ts"
   },
   "dependencies": {

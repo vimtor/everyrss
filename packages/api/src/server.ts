@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
 import { HttpApiBuilder, HttpApiMiddleware } from "effect/unstable/httpapi"
-import { CreateUrl, Engine, InvalidInput } from "@myfeed/core"
+import { CreateUrl, Engine, InvalidInput, Unauthorized } from "@myfeed/core"
 import type { AuthAdapter, Registry } from "@myfeed/core"
 import {
   Authentication,
@@ -12,7 +12,7 @@ import {
 } from "./contract.ts"
 
 export function httpLayer(registry: Registry, auth: AuthAdapter) {
-  const api = createContract(registry.renderers)
+  const api = createContract(registry.renderers, auth)
   const validation = HttpApiMiddleware.layerSchemaErrorTransform(Validation, (error) => {
     const responseFailure = error.kind === "Body" || error.kind === "ResponseHeaders"
     return Effect.succeed(
@@ -27,37 +27,26 @@ export function httpLayer(registry: Registry, auth: AuthAdapter) {
       ),
     )
   })
+  const authenticate = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest
+    const web = yield* HttpServerRequest.toWeb(request).pipe(
+      Effect.mapError(() => new InvalidInput({ message: "Invalid HTTP request" })),
+    )
+    return yield* auth.authenticate(web)
+  })
   const authLayer = Layer.succeed(
     Authentication,
-    Authentication.of({
-      basic: Effect.fn("Authentication.basic")(function* (effect) {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const web = yield* HttpServerRequest.toWeb(request).pipe(
-          Effect.mapError(() => new InvalidInput({ message: "Invalid HTTP request" })),
-        )
-        const principal = yield* auth.authenticate(web)
-        return yield* Effect.provideService(effect, CurrentPrincipal, principal)
-      }),
+    Effect.fn("Authentication")(function* (effect) {
+      const principal = yield* authenticate
+      if (principal.role === "anonymous")
+        return yield* new Unauthorized({ message: "Authentication is required" })
+      return yield* Effect.provideService(effect, CurrentPrincipal, principal)
     }),
   )
-  const accessLayer = Layer.effect(
+  const accessLayer = Layer.succeed(
     FeedAccess,
-    Effect.gen(function* () {
-      const engine = yield* Engine
-      return Effect.fn("FeedAccess")(function* (effect) {
-        const request = yield* HttpServerRequest.HttpServerRequest
-        const web = yield* HttpServerRequest.toWeb(request).pipe(
-          Effect.mapError(() => new InvalidInput({ message: "Invalid HTTP request" })),
-        )
-        const token = new URL(web.url).searchParams.get("token")
-        const principal =
-          token !== null
-            ? yield* engine.tokenPrincipal(token)
-            : web.headers.has("authorization")
-              ? yield* auth.authenticate(web)
-              : { subject: "anonymous", role: "anonymous" as const }
-        return yield* Effect.provideService(effect, CurrentPrincipal, principal)
-      })
+    Effect.fn("FeedAccess")(function* (effect) {
+      return yield* Effect.provideService(effect, CurrentPrincipal, yield* authenticate)
     }),
   )
 
@@ -103,27 +92,6 @@ export function httpLayer(registry: Registry, auth: AuthAdapter) {
           "deleteUrl",
           Effect.fn(function* ({ params }) {
             return yield* engine.deleteUrl(yield* CurrentPrincipal, params.id)
-          }),
-        )
-    }),
-  ).pipe(Layer.provide(authLayer))
-
-  const tokens = HttpApiBuilder.group(
-    api,
-    "tokens",
-    Effect.fn(function* (handlers) {
-      const engine = yield* Engine
-      return handlers
-        .handle(
-          "createReadToken",
-          Effect.fn(function* ({ payload }) {
-            return yield* engine.createToken(yield* CurrentPrincipal, payload.feedId)
-          }),
-        )
-        .handle(
-          "revokeReadToken",
-          Effect.fn(function* ({ params }) {
-            return yield* engine.deleteToken(yield* CurrentPrincipal, params.id)
           }),
         )
     }),
@@ -176,7 +144,10 @@ export function httpLayer(registry: Registry, auth: AuthAdapter) {
             )
             const url = new URL(web.url)
             url.pathname = `${url.pathname.replace(/\/$/, "")}/${registry.renderers[0]!.id}`
-            return HttpServerResponse.redirect(url.toString(), { status: 302 })
+            return HttpServerResponse.redirect(url.toString(), {
+              status: 302,
+              headers: { "cache-control": "no-store" },
+            })
           }),
         )
     }),
@@ -186,7 +157,7 @@ export function httpLayer(registry: Registry, auth: AuthAdapter) {
     handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
   )
   return HttpApiBuilder.layer(api, { openapiPath: "/openapi.json" }).pipe(
-    Layer.provide(Layer.mergeAll(urls, tokens, feeds, system).pipe(Layer.provide(validation))),
+    Layer.provide(Layer.mergeAll(urls, feeds, system).pipe(Layer.provide(validation))),
     Layer.provide(HttpServer.layerServices),
     Layer.provide(HttpRouter.disableLogger),
   )

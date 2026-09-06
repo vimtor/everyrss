@@ -1,8 +1,8 @@
 import { Schema } from "effect"
-import { definePlugin, Identifier, InvalidInput } from "@myfeed/core"
+import { definePlugin, Identifier } from "@myfeed/core"
 import type { FeedDefinition, Source } from "@myfeed/core"
 
-export interface AggregatorOptions {
+export interface CreateOptions {
   readonly id: string
   readonly name?: string
   readonly description?: string
@@ -12,10 +12,8 @@ export interface AggregatorOptions {
   readonly filter: (source: Source) => boolean
 }
 
-export function aggregator(options: AggregatorOptions) {
+export function create(options: CreateOptions) {
   Schema.decodeSync(Identifier)(options.id)
-  if (options.id.startsWith("s_") || options.id.startsWith("u_"))
-    throw new InvalidInput({ message: "Feed IDs starting with s_ or u_ are reserved for URLs" })
   const definition = (sources: readonly Source[]): FeedDefinition => ({
     id: options.id,
     revision: options.revision ?? "1",
@@ -26,14 +24,14 @@ export function aggregator(options: AggregatorOptions) {
       .filter(options.filter)
       .map((source) => source.id)
       .sort(),
-    visibility: options.visibility ?? "private",
+    visibility: options.visibility ?? "public",
   })
   return definePlugin({
-    id: `aggregator:${options.id}`,
+    id: `create:${options.id}`,
     version: options.revision ?? "1",
     feeds: [
       {
-        id: `aggregator:${options.id}`,
+        id: `create:${options.id}`,
         resolve: (id, sources) => (id === options.id ? definition(sources) : undefined),
         list: (sources) => [definition(sources)],
       },

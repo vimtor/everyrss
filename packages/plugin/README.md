@@ -7,7 +7,7 @@ plugin; articles and newsletter issues use the same item contract.
 ## Fallback
 
 ```ts
-import { fallback } from "myfeed"
+import { fallback } from "@myfeed/plugin/fallback"
 import { youtubeRSS, youtubeAPI } from "@myfeed/plugin/youtube"
 
 const youtube = fallback([youtubeRSS(), youtubeAPI({ apiKey: "your-key" })])
@@ -100,7 +100,8 @@ and requires that backend's previous cached representation.
 All backends for a provider must use the same source and item `upstreamKey` values.
 Source keys identify a collection; item keys are namespaced content identities,
 such as `youtube:VIDEO_ID`. Backends return `FetchedItem` values without a local
-ID. Storage generates `Item.id` and preserves it when the upstream item updates.
+ID. The engine generates an alphanumeric Nano ID for `Item.id`; storage preserves
+it when the upstream item updates.
 Every item references the source being fetched. Keep provider-specific fields
 under schema-validated `metadata`. `image` remains an optional JSON object with
 `url`, `width`, and `height`. Pass backend settings and credentials through
@@ -108,23 +109,32 @@ plugin factories; the public registration request contains only a URL.
 
 ## Feed and renderer plugins
 
-`sourceFeeds()` generates one private feed per registered URL and is installed
-by the facade by default. Include `sourceFeeds({ visibility: "public" })` to
-configure it explicitly.
+`sources()` generates one public feed per registered URL and is installed
+by the SDK by default. Include `sources({ visibility: "private" })` to
+require the application's configured authentication.
 
-`aggregator()` selects from the source catalog supplied to feed generation:
+`create()` defines a feed from the source catalog supplied to feed generation:
 
 ```ts
-aggregator({
+import { create } from "@myfeed/plugin/create"
+import { sources } from "@myfeed/plugin/sources"
+
+sources()
+
+create({
   id: "science",
   name: "Science",
   filter: (source) => selectedUrls.includes(source.url),
 })
 ```
 
-Membership changes when URLs are added or removed. IDs beginning with `u_` and
-legacy `s_` are reserved for per-URL feeds. Aggregate names remain configuration
-of the generated view.
+Membership changes when URLs are added or removed. Per-URL feed IDs are the
+source's generated Nano ID. Aggregates use their configured `id`; aggregate names
+remain configuration of the generated view.
+
+Aggregates also default to public. Configure `visibility: "private"` independently
+for each aggregate. Low-level `FeedDefinition` values default to public when
+visibility is omitted.
 
 Low-level plugins can register `transforms`, `feedTransforms`, `feeds`, and
 `renderers` through `definePlugin()`. Effect callbacks and typed errors are
@@ -132,13 +142,14 @@ supported directly. RSS is an ordinary renderer plugin.
 
 ## Built-ins
 
-| Import                        | Exports                                           |
-| ----------------------------- | ------------------------------------------------- |
-| `myfeed` or `@myfeed/plugin`  | `fallback`, `transform`, `filter`, `definePlugin` |
-| `@myfeed/plugin/youtube`      | `youtubeRSS`, `youtubeAPI`, `hideShorts`          |
-| `@myfeed/plugin/source-feeds` | `sourceFeeds`                                     |
-| `@myfeed/plugin/aggregator`   | `aggregator`                                      |
-| `@myfeed/plugin/rss`          | `rss`                                             |
+| Import                       | Exports                                  |
+| ---------------------------- | ---------------------------------------- |
+| `myfeed` or `@myfeed/plugin` | `transform`, `filter`, `definePlugin`    |
+| `@myfeed/plugin/youtube`     | `youtubeRSS`, `youtubeAPI`, `hideShorts` |
+| `@myfeed/plugin/sources`     | `sources`                                |
+| `@myfeed/plugin/create`      | `create`                                 |
+| `@myfeed/plugin/fallback`    | `fallback`                               |
+| `@myfeed/plugin/rss`         | `rss`                                    |
 
 YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data
 API does not supply that classification; its items use `kind: "unknown"`.

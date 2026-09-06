@@ -78,7 +78,7 @@ export interface FeedDefinition {
   readonly description: string
   readonly link: string
   readonly sourceIds: readonly string[]
-  readonly visibility: "public" | "private"
+  readonly visibility?: "public" | "private"
 }
 
 export interface FeedProvider {

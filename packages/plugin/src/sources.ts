@@ -1,7 +1,7 @@
 import { definePlugin } from "@myfeed/core"
 import type { FeedDefinition, Source } from "@myfeed/core"
 
-export function sourceFeeds(options: { readonly visibility?: "public" | "private" } = {}) {
+export function sources(options: { readonly visibility?: "public" | "private" } = {}) {
   const definition = (source: Source): FeedDefinition => ({
     id: source.id,
     revision: "1",
@@ -9,20 +9,20 @@ export function sourceFeeds(options: { readonly visibility?: "public" | "private
     description: `Latest items from ${source.name}`,
     link: source.url,
     sourceIds: [source.id],
-    visibility: options.visibility ?? "private",
+    visibility: options.visibility ?? "public",
   })
 
   return definePlugin({
-    id: "source-feeds",
+    id: "sources",
     version: "1",
     feeds: [
       {
-        id: "source-feeds",
-        resolve: (id, sources) => {
-          const source = sources.find((entry) => entry.id === id)
+        id: "sources",
+        resolve: (id, catalog) => {
+          const source = catalog.find((entry) => entry.id === id)
           return source ? definition(source) : undefined
         },
-        list: (sources) => sources.map(definition),
+        list: (catalog) => catalog.map(definition),
       },
     ],
   })

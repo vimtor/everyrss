@@ -5,7 +5,6 @@ import {
   HttpApiGroup,
   HttpApiMiddleware,
   HttpApiSchema,
-  HttpApiSecurity,
   OpenApi,
 } from "effect/unstable/httpapi"
 import {
@@ -17,7 +16,7 @@ import {
   UrlInfo,
   UrlPage,
 } from "@myfeed/core"
-import type { Principal, Renderer } from "@myfeed/core"
+import type { AuthAdapter, Principal, Renderer } from "@myfeed/core"
 import { simplifySchema } from "./openapi.ts"
 
 export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principal>()(
@@ -29,7 +28,6 @@ export class Authentication extends HttpApiMiddleware.Service<
   { provides: CurrentPrincipal }
 >()("@myfeed/api/Authentication", {
   error: Errors,
-  security: { basic: HttpApiSecurity.basic },
 }) {}
 
 export class FeedAccess extends HttpApiMiddleware.Service<
@@ -43,9 +41,15 @@ export class Validation extends HttpApiMiddleware.Service<Validation>()("@myfeed
 export { UrlInfo, UrlPage, FeedLink } from "@myfeed/core"
 
 const limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
-const feedQuery = { limit: Schema.optionalKey(limit), token: Schema.optionalKey(Schema.String) }
+const feedQuery = { limit: Schema.optionalKey(limit) }
 
-export function createContract(renderers: readonly Renderer[] = []) {
+export function createContract(renderers: readonly Renderer[] = [], auth?: AuthAdapter) {
+  const security = Object.keys(auth?.security ?? {}).map((name) => ({ [name]: [] }))
+  const feedSecurity = {
+    security: [{}, ...security],
+    description:
+      "Feeds are public by default. Private feeds require the configured authentication.",
+  }
   const format =
     renderers.length === 0
       ? Schema.String
@@ -66,40 +70,22 @@ export function createContract(renderers: readonly Renderer[] = []) {
             payload: CreateUrl,
             success: UrlInfo,
             error: Errors,
-          }),
+          }).annotate(OpenApi.Override, { security }),
           HttpApiEndpoint.get("listUrls", "/api/urls", {
             query: { limit: Schema.optionalKey(limit), after: Schema.optionalKey(Identifier) },
             success: UrlPage,
             error: Errors,
-          }),
+          }).annotate(OpenApi.Override, { security }),
           HttpApiEndpoint.get("getUrl", "/api/urls/:id", {
             params: { id: Identifier },
             success: UrlInfo,
             error: Errors,
-          }),
+          }).annotate(OpenApi.Override, { security }),
           HttpApiEndpoint.delete("deleteUrl", "/api/urls/:id", {
             params: { id: Identifier },
             success: Schema.Void.pipe(HttpApiSchema.status(204)),
             error: Errors,
-          }),
-        )
-        .middleware(Authentication),
-      HttpApiGroup.make("tokens", { topLevel: true })
-        .add(
-          HttpApiEndpoint.post("createReadToken", "/api/tokens", {
-            payload: Schema.Struct({ feedId: Identifier }),
-            success: Schema.Struct({
-              id: Identifier,
-              token: Schema.String,
-              feedId: Identifier,
-            }).pipe(HttpApiSchema.status(201)),
-            error: Errors,
-          }),
-          HttpApiEndpoint.delete("revokeReadToken", "/api/tokens/:id", {
-            params: { id: Identifier },
-            success: Schema.Void.pipe(HttpApiSchema.status(204)),
-            error: Errors,
-          }),
+          }).annotate(OpenApi.Override, { security }),
         )
         .middleware(Authentication),
       HttpApiGroup.make("feeds", { topLevel: true })
@@ -109,13 +95,13 @@ export function createContract(renderers: readonly Renderer[] = []) {
             query: feedQuery,
             success: [...representations, Schema.Void.pipe(HttpApiSchema.status(304))],
             error: Errors,
-          }),
+          }).annotate(OpenApi.Override, feedSecurity),
           HttpApiEndpoint.get("defaultFeed", "/f/:id", {
             params: { id: Identifier },
             query: feedQuery,
             success: Schema.Void.pipe(HttpApiSchema.status(302)),
             error: Errors,
-          }),
+          }).annotate(OpenApi.Override, feedSecurity),
         )
         .middleware(FeedAccess),
       HttpApiGroup.make("system", { topLevel: true }).add(
@@ -125,7 +111,17 @@ export function createContract(renderers: readonly Renderer[] = []) {
       ),
     )
     .middleware(Validation)
-    .annotate(OpenApi.Transform, (spec) => simplifySchema(Schema.decodeSync(JsonObject)(spec)))
+    .annotate(OpenApi.Transform, (spec) =>
+      simplifySchema(
+        Schema.decodeSync(JsonObject)({
+          ...spec,
+          components: {
+            ...Schema.decodeSync(JsonObject)(spec.components),
+            securitySchemes: auth?.security ?? {},
+          },
+        }),
+      ),
+    )
 }
 
 export const Api = createContract()

@@ -12,7 +12,7 @@ CREATE TABLE sources (
 );
 
 CREATE TABLE items (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT PRIMARY KEY NOT NULL,
   source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
   upstream_key TEXT NOT NULL,
   url TEXT NOT NULL,
@@ -40,11 +40,4 @@ CREATE INDEX cache_expiration ON cache_entries(updated_at);
 CREATE TABLE backend_cooldowns (
   backend_key TEXT PRIMARY KEY NOT NULL,
   retry_at REAL NOT NULL
-);
-
-CREATE TABLE read_tokens (
-  id TEXT PRIMARY KEY NOT NULL,
-  feed_id TEXT NOT NULL,
-  digest TEXT NOT NULL UNIQUE,
-  created_at REAL NOT NULL
 );

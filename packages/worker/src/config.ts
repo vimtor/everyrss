@@ -1,24 +1,24 @@
-import { httpBasic } from "@myfeed/auth/http-basic"
-import { aggregator } from "@myfeed/plugin/aggregator"
+import { apiKey } from "@myfeed/auth/api-key"
+import { create } from "@myfeed/plugin/create"
+import { fallback } from "@myfeed/plugin/fallback"
 import { rss } from "@myfeed/plugin/rss"
-import { sourceFeeds } from "@myfeed/plugin/source-feeds"
+import { sources } from "@myfeed/plugin/sources"
 import { hideShorts, youtubeAPI, youtubeRSS } from "@myfeed/plugin/youtube"
 import { cloudflareD1 } from "@myfeed/storage/cloudflare-d1"
 import type { MyFeedOptions } from "myfeed"
-import { fallback } from "myfeed"
 
 export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeedOptions {
   return {
     storage: cloudflareD1(env.DB),
-    auth: httpBasic({ username: "admin", password: env.MYFEED_PASSWORD }),
+    auth: apiKey({ key: env.MYFEED_API_KEY }),
     plugins: [
       env.YOUTUBE_API_KEY
         ? fallback([youtubeRSS(), youtubeAPI({ apiKey: env.YOUTUBE_API_KEY })])
         : youtubeRSS(),
       hideShorts(),
-      sourceFeeds(),
+      sources(),
       rss(),
-      aggregator({
+      create({
         id: "youtube",
         name: "YouTube",
         filter: (source) => source.provider === "youtube",

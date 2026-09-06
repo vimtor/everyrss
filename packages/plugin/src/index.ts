@@ -1,1 +1,1 @@
-export { fallback, transform, filter, definePlugin } from "@myfeed/core"
+export { transform, filter, definePlugin } from "@myfeed/core"

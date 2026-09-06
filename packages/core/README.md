@@ -13,14 +13,14 @@ principal → authorize → select feed → load/revalidate URLs through ordered
 
 `Engine` is an Effect service. Infrastructure is supplied through `Storage`,
 `Http`, `Crypto`, and `Clock`. Expected failures are schema-defined errors.
-The public facade bridges operations to Promises and Fetch handlers.
+The `myfeed` SDK in `packages/sdk` bridges operations to Promises and Fetch handlers.
 
 ## URL registration
 
 Only `{ url }` is accepted. URL support and canonicalization are determined by
 the installed retrieval plugins during the POST operation. Backends supply
-canonical keys and upstream names. The facade installs one-feed-per-URL behavior
-by default; other plugins can add aggregate views.
+canonical keys and upstream names. The SDK installs `sources()` for one-feed-per-URL
+behavior by default; `create()` defines feeds from selected sources.
 
 Registration is idempotent by `(provider, upstream_key)`. Concurrent
 equivalent registrations return the same record. Public responses contain the
@@ -30,7 +30,7 @@ URL, ID, and generated feed links; backend identities stay internal.
 
 - Provider freshness drives revalidation. YouTube RSS uses HTTP cache headers,
   falling back to 15 minutes.
-- `fallback()` composes ordered retrieval backends for one canonical provider.
+- The `@myfeed/plugin/fallback` plugin composes ordered retrieval backends for one canonical provider.
   URL resolution and fetching both use the chain.
 - Backend cooldowns are shared by backend/configuration identity. Only the backend owning the
   cached representation receives its validators; a switch refetches content.
@@ -69,16 +69,17 @@ can cause that call to run again.
 | `items`             | Generated local ID, source ID, upstream key, content columns, JSON image and metadata. |
 | `cache_entries`     | Retrieval state, transformation results, snapshots, leases.                            |
 | `backend_cooldowns` | Retrieval backend retry times.                                                         |
-| `read_tokens`       | Feed-scoped read grants; hashed credentials.                                           |
 
 Deleting a URL cascades to retained items. Item upserts preserve newer upstream
 content and retain the existing local ID. D1 uses prepared statements and transactional batches; the storage
 contract exposes semantic operations. The memory adapter implements the same
-registration, item, lease, cooldown, and token contract.
+registration, item, lease, and cooldown contract.
 
-Sources are unique by `(provider, upstream_key)`. Items have an auto-incrementing
-integer `id` plus uniqueness on `(source_id, upstream_key)`. Backends return
-`FetchedItem` values without a local ID; storage assigns it. Item upstream keys
+Sources are unique by `(provider, upstream_key)`. Sources and items have
+21-character alphanumeric Nano IDs stored as text. Items additionally have
+uniqueness on `(source_id, upstream_key)`. Backends return `FetchedItem` values
+without a local ID; the engine assigns one through the injected `Crypto.id`
+service before writing. Storage preserves existing IDs during upserts. Item upstream keys
 are stable, namespaced content identities such as `youtube:VIDEO_ID` and remain
 the basis for deduplication and RSS GUIDs. A local item ID never replaces that
 upstream identity.
@@ -89,13 +90,36 @@ columns. There is no full-record JSON payload or persisted source revision.
 
 `cache_key` identifies a cached computation; `backend_key` identifies a retrieval
 backend/configuration for cooldowns. These differ from upstream identity.
+Cache lease owners use the same Nano ID generator as sources and items.
 The fresh schema is `packages/storage/migrations/0001_schema.sql`.
 
-## Hosting boundary
+## Authentication and visibility
 
-Each configured storage instance contains one shared source catalog. Authentication
-supplies a principal; policy runs inside application operations. Users, teams,
-and their registrations belong to the embedding/hosted application.
+Feed definitions default to public. `visibility: "private"` requires an
+authenticated principal. URL management requires authentication; the default
+policy permits administrators. Policy and visibility checks run before retrieval
+or serving cached content, for HTTP and in-process operations alike.
+
+The HTTP boundary uses one configured `AuthAdapter` for management and feeds.
+Adapters extract credentials, return an anonymous principal when absent, and
+reject invalid credentials. Built-in adapters support HTTP Basic and API keys
+via configurable headers or query parameters. Authentication credentials are
+application configuration, independent of core storage.
+
+## Application boundaries
+
+The **engine** is the embeddable library. Each configured storage instance contains
+one shared source catalog, with shared items, retrieval caches, and refresh leases.
+Authentication supplies a principal; policy runs inside engine operations.
+
+The **server** composes the engine with plugins, storage, and authentication to
+provide a self-hostable HTTP application. It manages URLs in its catalog and uses
+the whole catalog for feed generation. Cloudflare Workers and D1 are one server
+deployment target.
+
+**Managed cloud** is the future paid service built on the same engine. It will
+own accounts, teams, billing, and per-account registrations. Those registrations
+will reference shared engine sources and determine authorized source selections.
 
 An embedding application can supply its authorized catalog to feed operations:
 
@@ -113,9 +137,10 @@ Feed providers resolve against this selection. Omission uses the whole catalog;
 an empty array selects no sources. Missing source IDs fail explicitly. The
 selection affects feed snapshot keys, while raw source caches and refresh leases
 are shared across selections and callers. Selection is an in-process embedding
-option; the standalone HTTP handler uses its full catalog. A hosted application
-must authorize its selections and manage registration deletion separately from
-deleting shared core sources.
+option; the server's HTTP handler uses its full catalog. An application with
+per-account registrations authorizes its selections. Unfollowing a source removes
+that application's registration; deleting a shared engine source is a separate
+catalog lifecycle operation.
 
 The Cloudflare adapter owns the runtime lifecycle; other hosts can mount the
 standard handler and dispose the application runtime on shutdown.

@@ -22,7 +22,7 @@ export type Source = typeof Source.Type
 
 export const Image = Schema.Struct({ url: Schema.String, width: Schema.Int, height: Schema.Int })
 
-/** Content returned by a backend, before storage assigns its local ID. */
+/** Content returned by a backend, before the engine assigns its local ID. */
 export const FetchedItem = Schema.Struct({
   upstreamKey: Schema.String,
   sourceId: Identifier,
@@ -39,7 +39,7 @@ export type FetchedItem = typeof FetchedItem.Type
 export const FetchedItems = Schema.Array(FetchedItem)
 
 export const Item = Schema.Struct({
-  id: Schema.Int.check(Schema.isGreaterThan(0)),
+  id: Identifier,
   ...FetchedItem.fields,
 })
 export type Item = typeof Item.Type
@@ -62,18 +62,9 @@ export const CacheEntry = Schema.Struct({
 })
 export type CacheEntry = typeof CacheEntry.Type
 
-export const ReadToken = Schema.Struct({
-  id: Identifier,
-  feedId: Identifier,
-  digest: Schema.String,
-  createdAt: Schema.Finite,
-})
-export type ReadToken = typeof ReadToken.Type
-
 export const Principal = Schema.Struct({
   subject: Schema.String,
-  role: Schema.Literals(["admin", "reader", "anonymous"]),
-  feedId: Schema.optionalKey(Identifier),
+  role: Schema.Literals(["admin", "anonymous"]),
 })
 export type Principal = typeof Principal.Type
 

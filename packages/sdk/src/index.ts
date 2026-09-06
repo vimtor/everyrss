@@ -12,7 +12,7 @@ import type {
   StorageAdapter,
 } from "@myfeed/core"
 import { createContract, httpLayer } from "@myfeed/api"
-import { sourceFeeds } from "@myfeed/plugin/source-feeds"
+import { sources } from "@myfeed/plugin/sources"
 
 export interface MyFeedOptions {
   readonly storage: StorageAdapter
@@ -25,9 +25,9 @@ export interface MyFeedOptions {
 }
 
 export function createMyFeed(options: MyFeedOptions) {
-  const plugins = options.plugins.some((plugin) => plugin.id === "source-feeds")
+  const plugins = options.plugins.some((plugin) => plugin.id === "sources")
     ? options.plugins
-    : [...options.plugins, sourceFeeds()]
+    : [...options.plugins, sources()]
   const catalog = registry(plugins)
   const services = Layer.mergeAll(
     options.storage,
@@ -49,10 +49,14 @@ export function createMyFeed(options: MyFeedOptions) {
   return {
     handler: async (request: Request) => {
       const response = await web.handler(request)
-      if (response.status === 401)
-        response.headers.set("www-authenticate", 'Basic realm="myfeed", charset="UTF-8"')
+      if (response.status === 401 && options.auth.challenge !== undefined)
+        response.headers.set("www-authenticate", options.auth.challenge)
       if (response.status === 503) response.headers.set("retry-after", "5")
-      if (new URL(request.url).pathname.startsWith("/api/"))
+      if (
+        new URL(request.url).pathname.startsWith("/api/") ||
+        response.status === 401 ||
+        response.status === 403
+      )
         response.headers.set("cache-control", "no-store")
       return response
     },
@@ -67,12 +71,8 @@ export function createMyFeed(options: MyFeedOptions) {
         run((engine) => engine.render(principal, input)),
       getFeed: (principal: Principal, id: string, sourceIds?: readonly string[]) =>
         run((engine) => engine.getFeed(principal, id, sourceIds)),
-      createReadToken: (principal: Principal, feedId: string) =>
-        run((engine) => engine.createToken(principal, feedId)),
-      revokeReadToken: (principal: Principal, id: string) =>
-        run((engine) => engine.deleteToken(principal, id)),
     },
-    openapi: OpenApi.fromApi(createContract(catalog.renderers)),
+    openapi: OpenApi.fromApi(createContract(catalog.renderers, options.auth)),
     layer,
     dispose: async () => {
       await web.dispose()
@@ -82,7 +82,7 @@ export function createMyFeed(options: MyFeedOptions) {
 }
 
 export type MyFeed = ReturnType<typeof createMyFeed>
-export { definePlugin, fallback, transform, filter } from "@myfeed/core"
+export { definePlugin, transform, filter } from "@myfeed/core"
 export type {
   Plugin,
   Principal,
@@ -93,5 +93,4 @@ export type {
   UrlInfo,
   TransformOptions,
   TransformContext,
-  FallbackOptions,
 } from "@myfeed/core"

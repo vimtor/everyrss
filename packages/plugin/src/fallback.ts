@@ -1,7 +1,6 @@
 import { Schema } from "effect"
-import { InvalidInput } from "./errors.ts"
-import { definePlugin } from "./plugin.ts"
-import type { Plugin, SourceProvider } from "./plugin.ts"
+import { definePlugin, InvalidInput } from "@myfeed/core"
+import type { Plugin, SourceProvider } from "@myfeed/core"
 
 const Options = Schema.Struct({
   retryCount: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 }))),

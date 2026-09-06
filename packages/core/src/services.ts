@@ -1,8 +1,11 @@
 import { Context, Effect, Layer } from "effect"
+import { customAlphabet } from "nanoid"
 import { FetchHttpClient, HttpClient } from "effect/unstable/http"
 import { StorageError, UpstreamError } from "./errors.ts"
 import type { Forbidden } from "./errors.ts"
-import type { CacheEntry, FetchedItem, Item, Principal, ReadToken, Source } from "./schema.ts"
+import type { CacheEntry, Item, Principal, Source } from "./schema.ts"
+
+const nanoid = customAlphabet("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 21)
 
 export class Storage extends Context.Service<
   Storage,
@@ -12,7 +15,7 @@ export class Storage extends Context.Service<
     createSource(source: Source): Effect.Effect<Source, StorageError>
     deleteSource(id: string): Effect.Effect<boolean, StorageError>
     readItems(sourceId: string): Effect.Effect<readonly Item[], StorageError>
-    writeItems(sourceId: string, items: readonly FetchedItem[]): Effect.Effect<void, StorageError>
+    writeItems(sourceId: string, items: readonly Item[]): Effect.Effect<void, StorageError>
     getCache(cacheKey: string): Effect.Effect<CacheEntry | undefined, StorageError>
     putCache(entry: CacheEntry, owner: string): Effect.Effect<boolean, StorageError>
     claimCache(
@@ -25,9 +28,6 @@ export class Storage extends Context.Service<
     pruneCache(before: number): Effect.Effect<void, StorageError>
     getCooldown(backendKey: string): Effect.Effect<number, StorageError>
     setCooldown(backendKey: string, until: number): Effect.Effect<void, StorageError>
-    createToken(token: ReadToken): Effect.Effect<void, StorageError>
-    findToken(digest: string): Effect.Effect<ReadToken | undefined, StorageError>
-    deleteToken(id: string): Effect.Effect<boolean, StorageError>
   }
 >()("@myfeed/core/Storage") {}
 
@@ -79,8 +79,7 @@ export class Crypto extends Context.Service<
   }
 >()("@myfeed/core/Crypto") {
   static readonly layer = Layer.succeed(Crypto, {
-    // oxlint-disable-next-line effecttsgo/crypto-random-uuid-in-effect -- Credential entropy must be cryptographic; this service is the injection seam.
-    id: Effect.sync(() => crypto.randomUUID()),
+    id: Effect.sync(() => nanoid()),
     hash: (value) =>
       Effect.tryPromise({
         try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)),
@@ -93,7 +92,7 @@ export class Crypto extends Context.Service<
   })
 }
 
-export type Action = "urls:read" | "urls:write" | "feeds:read" | "tokens:write"
+export type Action = "urls:read" | "urls:write" | "feeds:read"
 export interface Policy {
   authorize(principal: Principal, action: Action, resource: string): Effect.Effect<void, Forbidden>
 }

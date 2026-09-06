@@ -7,8 +7,9 @@
     ".": "./src/index.ts",
     "./youtube": "./src/youtube.ts",
     "./rss": "./src/rss.ts",
-    "./source-feeds": "./src/source-feeds.ts",
-    "./aggregator": "./src/aggregator.ts"
+    "./sources": "./src/sources.ts",
+    "./create": "./src/create.ts",
+    "./fallback": "./src/fallback.ts"
   },
   "dependencies": {
     "@myfeed/core": "workspace:*",

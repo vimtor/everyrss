@@ -22,7 +22,7 @@ export default defineConfig({
   },
   overrides: [
     {
-      files: ["packages/adapter/src/**", "packages/myfeed/src/index.ts", "**/test/**"],
+      files: ["packages/adapter/src/**", "packages/sdk/src/index.ts", "**/test/**"],
       rules: { "effecttsgo/async-function": "off" },
     },
     // Bun's async matcher declarations return void; their promises still need awaiting.

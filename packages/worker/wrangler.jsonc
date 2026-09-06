@@ -1,13 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "myfeed",
+  "account_id": "9f9cd6a847d11de7829a694fa7eacbf9",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-06",
+  "workers_dev": true,
+  "minify": true,
   "d1_databases": [
     {
       "binding": "DB",
       "database_name": "myfeed",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "2177ce4e-4217-49c2-95b0-d3beafe16370",
       "migrations_dir": "../storage/migrations",
     },
   ],

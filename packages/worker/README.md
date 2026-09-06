@@ -44,9 +44,41 @@ The adapter is the integration boundary for future scheduled handlers or
 durable execution. The engine and standard `handler(Request)` remain reusable
 by Bun, Hono, and other Fetch-compatible hosts.
 
-## Self-hosting on Cloudflare
+## Deployment
 
-When deploying your own instance, create a D1 database, replace the local-only
-placeholder `database_id` in `wrangler.jsonc`, configure `MYFEED_API_KEY` as a
-Wrangler secret, apply migrations with `--remote`, then deploy with Wrangler.
-The supplied development scripts operate locally.
+The current instance is <https://myfeed.victor-navarro-f9c.workers.dev>.
+`wrangler.jsonc` targets Victor Navarro's account (`9f9cd6a847d11de7829a694fa7eacbf9`)
+and the `myfeed` D1 database (`2177ce4e-4217-49c2-95b0-d3beafe16370`).
+`MYFEED_API_KEY` is a Worker secret. Subsequent deployments retain it.
+
+Pushes to `main` run `.github/workflows/deploy.yml`: install pinned dependencies,
+run static checks and Bun tests, apply remote D1 migrations, deploy, and check
+`/health`. Deployments are serialized. The workflow also supports manual runs
+from GitHub Actions; only `main` can deploy.
+
+GitHub Actions uses the repository secret `CLOUDFLARE_API_TOKEN`. Create a
+Cloudflare API token scoped to this account with **Workers Scripts: Edit**,
+**D1: Edit**, and **Account Settings: Read**, then save it with:
+
+```sh
+gh secret set CLOUDFLARE_API_TOKEN --repo vimtor/myfeed
+```
+
+`MYFEED_API_KEY` remains in Cloudflare and is retained by each deployment.
+
+For a manual deployment, after `bun install` at the repository root, run from
+`packages/worker`:
+
+```sh
+bunx wrangler d1 migrations apply myfeed --remote
+bunx wrangler deploy
+```
+
+To rotate the API token, run `bunx wrangler secret put MYFEED_API_KEY`, then
+update CLI credentials with `myfeed auth "$TOKEN" --base-url https://myfeed.victor-navarro-f9c.workers.dev`.
+
+For your own instance, set your `account_id`, create a database with
+`bunx wrangler d1 create myfeed`, and replace `database_id` in `wrangler.jsonc`.
+Configure your `MYFEED_API_KEY` secret, apply remote migrations, and deploy.
+The supplied development scripts operate locally. Production deployment runs
+on `main` pushes or through the explicit commands above.

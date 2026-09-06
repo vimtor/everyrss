@@ -10,11 +10,13 @@ import {
 import {
   CreateUrl,
   Errors,
+  FeedPage,
   Identifier,
   InvalidInput,
   JsonObject,
   UrlInfo,
   UrlPage,
+  UrlReference,
 } from "@myfeed/core"
 import type { AuthAdapter, Principal, Renderer } from "@myfeed/core"
 import { simplifySchema } from "./openapi.ts"
@@ -38,7 +40,7 @@ export class Validation extends HttpApiMiddleware.Service<Validation>()("@myfeed
   error: InvalidInput,
 }) {}
 
-export { UrlInfo, UrlPage, FeedLink } from "@myfeed/core"
+export { UrlInfo, UrlPage, FeedLink, FeedPage } from "@myfeed/core"
 
 const limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
 const feedQuery = { limit: Schema.optionalKey(limit) }
@@ -58,9 +60,13 @@ export function createContract(renderers: readonly Renderer[] = [], auth?: AuthA
     renderers.length === 0
       ? [Schema.String.pipe(HttpApiSchema.asText({ contentType: "application/rss+xml" }))]
       : renderers.map((renderer) =>
-          Schema.String.pipe(
-            HttpApiSchema.asText({ contentType: renderer.contentType.split(";")[0]! }),
-          ),
+          renderer.schema
+            ? renderer.schema.pipe(
+                HttpApiSchema.asJson({ contentType: renderer.contentType.split(";")[0]! }),
+              )
+            : Schema.String.pipe(
+                HttpApiSchema.asText({ contentType: renderer.contentType.split(";")[0]! }),
+              ),
         )
   return HttpApi.make("MyFeed")
     .add(
@@ -82,8 +88,17 @@ export function createContract(renderers: readonly Renderer[] = [], auth?: AuthA
             error: Errors,
           }).annotate(OpenApi.Override, { security }),
           HttpApiEndpoint.delete("deleteUrl", "/api/urls/:id", {
-            params: { id: Identifier },
+            params: { id: UrlReference },
             success: Schema.Void.pipe(HttpApiSchema.status(204)),
+            error: Errors,
+          }).annotate(OpenApi.Override, { security }),
+        )
+        .middleware(Authentication),
+      HttpApiGroup.make("catalog", { topLevel: true })
+        .add(
+          HttpApiEndpoint.get("listFeeds", "/api/feeds", {
+            query: { limit: Schema.optionalKey(limit), after: Schema.optionalKey(Identifier) },
+            success: FeedPage,
             error: Errors,
           }).annotate(OpenApi.Override, { security }),
         )

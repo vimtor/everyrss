@@ -67,6 +67,8 @@ export function createMyFeed(options: MyFeedOptions) {
       getUrl: (principal: Principal, id: string) => run((engine) => engine.getUrl(principal, id)),
       deleteUrl: (principal: Principal, id: string) =>
         run((engine) => engine.deleteUrl(principal, id)),
+      listFeeds: (principal: Principal, sourceIds?: readonly string[]) =>
+        run((engine) => engine.listFeeds(principal, sourceIds)),
       render: (principal: Principal, input: RenderInput) =>
         run((engine) => engine.render(principal, input)),
       getFeed: (principal: Principal, id: string, sourceIds?: readonly string[]) =>

@@ -22,9 +22,16 @@ export default defineConfig({
   },
   overrides: [
     {
-      files: ["packages/adapter/src/**", "packages/sdk/src/index.ts", "**/test/**"],
+      files: [
+        "packages/adapter/src/**",
+        "packages/sdk/src/index.ts",
+        "packages/cli/src/**",
+        "**/test/**",
+      ],
       rules: { "effecttsgo/async-function": "off" },
     },
+    // Incur is a Promise-based application boundary using Bun/Node filesystem APIs.
+    { files: ["packages/cli/**"], rules: { "effecttsgo/node-builtin-import": "off" } },
     // Bun's async matcher declarations return void; their promises still need awaiting.
     { files: ["**/test/**"], rules: { "typescript/await-thenable": "off" } },
   ],

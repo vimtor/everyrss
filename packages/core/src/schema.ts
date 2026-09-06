@@ -9,6 +9,11 @@ export const CreateUrl = Schema.Struct({
 }).annotate({ identifier: "CreateUrl", parseOptions: { onExcessProperty: "error" } })
 export type CreateUrl = typeof CreateUrl.Type
 
+export const UrlReference = Schema.Union([
+  Identifier,
+  Schema.String.check(Schema.isMaxLength(2048), Schema.isPattern(/^https?:\/\//i)),
+]).annotate({ description: "Registered URL ID or an HTTP(S) URL (including provider aliases)" })
+
 export const Source = Schema.Struct({
   id: Identifier,
   provider: Identifier,
@@ -74,6 +79,11 @@ export const FeedLink = Schema.Struct({
   formats: Schema.Array(Schema.Struct({ format: Schema.String, path: Schema.String })),
 })
 export type FeedLink = typeof FeedLink.Type
+
+export const FeedPage = Schema.Struct({
+  items: Schema.Array(FeedLink),
+  next: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "FeedPage" })
 
 export const UrlInfo = Schema.Struct({
   id: Identifier,

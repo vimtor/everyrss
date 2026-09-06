@@ -5,6 +5,8 @@ import {
   Crypto,
   definePlugin,
   filter,
+  FeedDocument,
+  FeedPage,
   Http,
   transform,
   UpstreamError,
@@ -16,6 +18,7 @@ import { httpBasic } from "@myfeed/auth/http-basic"
 import { apiKey } from "@myfeed/auth/api-key"
 import { create } from "@myfeed/plugin/create"
 import { rss } from "@myfeed/plugin/rss"
+import { json } from "@myfeed/plugin/json"
 import { sources } from "@myfeed/plugin/sources"
 import { memory } from "@myfeed/storage/memory"
 import { createMyFeed } from "../src/index.ts"
@@ -32,7 +35,14 @@ function fixture(
   auth: AuthAdapter = httpBasic({ username: "admin", password: "secret" }),
   crypto: Layer.Layer<Crypto> = Crypto.layer,
 ) {
-  const state = { time: 1_000_000, requests: 0, transforms: 0, failure: false, title: "Original" }
+  const state = {
+    time: 1_000_000,
+    requests: 0,
+    resolutions: 0,
+    transforms: 0,
+    failure: false,
+    title: "Original",
+  }
   const realClock = Context.get(Context.empty(), Clock.Clock)
   const clock: Clock.Clock = {
     currentTimeMillisUnsafe: () => state.time,
@@ -56,10 +66,13 @@ function fixture(
             revision: "1",
             matches: (url) => url.hostname === "example.com",
             resolve: (url) =>
-              Effect.succeed({
-                upstreamKey: url.pathname,
-                url: url.toString(),
-                name: url.pathname.slice(1),
+              Effect.sync(() => {
+                state.resolutions++
+                return {
+                  upstreamKey: url.pathname,
+                  url: url.toString(),
+                  name: url.pathname.slice(1),
+                }
               }),
             fetch: (source) =>
               Effect.gen(function* () {
@@ -130,6 +143,99 @@ const render = (feed: MyFeed, id: string, limit = 100) =>
   })
 
 describe("URL and feed engine", () => {
+  test("feed catalog includes empty configured feeds and paginates without duplicating aggregates", async () => {
+    const { feed, state } = fixture([json()], apiKey({ key: "secret" }))
+    expect((await feed.api.listFeeds(principal)).map((entry) => entry.id)).toEqual(["reading"])
+    const one = await feed.api.createUrl(principal, { url: "https://example.com/one" })
+    const two = await feed.api.createUrl(principal, { url: "https://example.com/two" })
+    const ids: string[] = []
+    let after: string | null = null
+    do {
+      const response = await feed.handler(
+        new Request(`https://myfeed.test/api/feeds?limit=1${after ? `&after=${after}` : ""}`, {
+          headers: { authorization: "Bearer secret" },
+        }),
+      )
+      expect(response.status).toBe(200)
+      expect(response.headers.get("cache-control")).toBe("no-store")
+      const page = Schema.decodeUnknownSync(FeedPage)(await response.json())
+      ids.push(...page.items.map((entry) => entry.id))
+      after = page.next
+    } while (after !== null)
+    expect(ids).toEqual([one.id, two.id, "reading"].sort())
+    expect((await feed.api.listFeeds(principal, [one.id])).map((entry) => entry.id)).toEqual(
+      [one.id, "reading"].sort(),
+    )
+    expect(state.requests).toBe(0)
+    expect((await feed.handler(new Request("https://myfeed.test/api/feeds"))).status).toBe(401)
+  })
+
+  test("URL deletion resolves aliases without registering missing sources", async () => {
+    const { feed, state } = fixture([], apiKey({ key: "secret" }))
+    const one = await feed.api.createUrl(principal, { url: "https://example.com/one" })
+    const remove = (reference: string, authorization = "Bearer secret") =>
+      feed.handler(
+        new Request(`https://myfeed.test/api/urls/${encodeURIComponent(reference)}`, {
+          method: "DELETE",
+          headers: { authorization },
+        }),
+      )
+    expect((await remove("https://example.com/one?alias=another", "Bearer invalid")).status).toBe(
+      401,
+    )
+    expect(state.resolutions).toBe(1)
+    expect((await remove("https://example.com/missing")).status).toBe(404)
+    expect((await feed.api.listUrls(principal)).map((entry) => entry.id)).toEqual([one.id])
+    expect((await remove("https://example.com/one?alias=another")).status).toBe(204)
+    expect(await feed.api.listUrls(principal)).toEqual([])
+    const two = await feed.api.createUrl(principal, { url: "https://example.com/two" })
+    const resolved = state.resolutions
+    expect((await remove(two.url)).status).toBe(204)
+    expect(state.resolutions).toBe(resolved)
+    expect((await remove(two.id)).status).toBe(404)
+  })
+
+  test("JSON feeds expose transformed items, limits, cache validators, and private access", async () => {
+    const { feed } = fixture(
+      [json(), sources({ visibility: "private" })],
+      apiKey({ key: "secret" }),
+    )
+    const one = await feed.api.createUrl(principal, { url: "https://example.com/one" })
+    const path = `https://myfeed.test/f/${one.id}/feed.json?limit=1`
+    expect(one.feeds.find((entry) => entry.id === one.id)?.formats).toContainEqual({
+      format: "feed.json",
+      path: `/f/${one.id}/feed.json`,
+    })
+    const response = await feed.handler(
+      new Request(path, { headers: { authorization: "Bearer secret" } }),
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get("content-type")).toContain("application/json")
+    const document = Schema.decodeUnknownSync(FeedDocument)(await response.json())
+    expect(document.id).toBe(one.id)
+    expect(document.title).toBe("one")
+    expect(document.items.map((entry) => entry.title)).toEqual(["Original"])
+    expect(document.items[0]?.id).toMatch(/^[A-Za-z0-9]{21}$/)
+    const etag = response.headers.get("etag")!
+    expect(
+      (
+        await feed.handler(
+          new Request(path, {
+            headers: {
+              authorization: "Bearer secret",
+              "if-none-match": etag,
+            },
+          }),
+        )
+      ).status,
+    ).toBe(304)
+    expect(
+      (await feed.handler(new Request(path, { headers: { "if-none-match": etag } }))).status,
+    ).toBe(401)
+    const formats = feed.openapi.paths?.["/f/{id}/{format}"]?.get?.responses?.["200"]
+    expect(formats).toHaveProperty("content.application/json.schema.properties.items")
+  })
+
   test("alphanumeric source and item IDs survive registration and content refreshes", async () => {
     const seen = new Map<string, string>()
     const capture = transform((item) => {

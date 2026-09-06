@@ -4,8 +4,8 @@ import { defaultPolicy } from "./auth.ts"
 import { InvalidInput, NotFound, Unauthorized, Unavailable, UpstreamError } from "./errors.ts"
 import type { MyFeedError } from "./errors.ts"
 import type { FeedDefinition, PluginContext, Registry } from "./plugin.ts"
-import { CreateUrl, FeedDocument, Identifier, Item } from "./schema.ts"
-import type { Principal, Source, UrlInfo } from "./schema.ts"
+import { CreateUrl, FeedDocument, Identifier, Item, UrlReference } from "./schema.ts"
+import type { FeedLink, Principal, Source, UrlInfo } from "./schema.ts"
 import { retriever, SourceSnapshot } from "./retrieval.ts"
 import { Crypto, Http, Storage } from "./services.ts"
 import type { Policy } from "./services.ts"
@@ -26,6 +26,10 @@ export class Engine extends Context.Service<
     listUrls(principal: Principal): Effect.Effect<readonly UrlInfo[], MyFeedError>
     getUrl(principal: Principal, id: string): Effect.Effect<UrlInfo, MyFeedError>
     deleteUrl(principal: Principal, id: string): Effect.Effect<void, MyFeedError>
+    listFeeds(
+      principal: Principal,
+      sourceIds?: readonly string[],
+    ): Effect.Effect<readonly FeedLink[], MyFeedError>
     getFeed(
       principal: Principal,
       id: string,
@@ -68,24 +72,25 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
           : Effect.fail(new InvalidInput({ message: `Source provider is not installed: ${id}` }))
       }
 
+      const describeFeed = (definition: FeedDefinition): FeedLink => ({
+        id: definition.id,
+        title: definition.title,
+        formats: registry.renderers.map((renderer) => ({
+          format: renderer.id,
+          path: `/f/${encodeURIComponent(definition.id)}/${renderer.id}`,
+        })),
+      })
+
       const describeUrl = (source: Source, sources: readonly Source[]): UrlInfo => ({
         id: source.id,
         url: source.url,
         feeds: registry.feeds
           .flatMap((provider) => provider.list(sources))
           .filter((definition) => definition.sourceIds.includes(source.id))
-          .map((definition) => ({
-            id: definition.id,
-            title: definition.title,
-            formats: registry.renderers.map((renderer) => ({
-              format: renderer.id,
-              path: `/f/${encodeURIComponent(definition.id)}/${renderer.id}`,
-            })),
-          })),
+          .map(describeFeed),
       })
 
-      const resolveFeed = Effect.fn("Engine.resolveFeed")(function* (
-        id: string,
+      const selectSources = Effect.fn("Engine.selectSources")(function* (
         sourceIds?: readonly string[],
       ) {
         const catalog = yield* storage.listSources
@@ -100,6 +105,14 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
           selection === undefined ? catalog : catalog.filter((source) => selection.has(source.id))
         if (selection !== undefined && sources.length !== selection.size)
           return yield* new NotFound({ message: "Selected URL not found" })
+        return sources
+      })
+
+      const resolveFeed = Effect.fn("Engine.resolveFeed")(function* (
+        id: string,
+        sourceIds?: readonly string[],
+      ) {
+        const sources = yield* selectSources(sourceIds)
         const matches = registry.feeds.flatMap((provider) => {
           const definition = provider.resolve(id, sources)
           return definition ? [definition] : []
@@ -259,31 +272,38 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
         return yield* cache.memo(`feed:${stamp}`, FeedDocument, () => compute)
       })
 
+      const parseUrl = (value: string) =>
+        Effect.try({
+          try: () => new URL(value),
+          catch: () => new InvalidInput({ message: "Invalid URL" }),
+        })
+
+      const resolveUrl = Effect.fn("Engine.resolveUrl")(function* (url: URL) {
+        const matching = registry.sources.filter((provider) =>
+          provider.backends.some((backend) => backend.matches(url)),
+        )
+        if (matching.length !== 1)
+          return yield* new InvalidInput({
+            message:
+              matching.length === 0
+                ? "URL is not supported"
+                : "URL matches multiple providers; group compatible backends with fallback()",
+          })
+        const provider = matching[0]!
+        return { provider, resolved: yield* retrieval.resolve(provider, url) }
+      })
+
       return Engine.of({
         createUrl: Effect.fn("Engine.createUrl")(function* (principal, input) {
           yield* policy.authorize(principal, "urls:write", "*")
           const parsed = yield* Schema.decodeEffect(CreateUrl)(input).pipe(
             Effect.mapError((cause) => new InvalidInput({ message: cause.message })),
           )
-          const url = yield* Effect.try({
-            try: () => new URL(parsed.url),
-            catch: () => new InvalidInput({ message: "Invalid URL" }),
-          })
+          const url = yield* parseUrl(parsed.url)
           const current = yield* storage.listSources
           const existing = current.find((source) => source.url === url.toString())
           if (existing) return describeUrl(existing, current)
-          const matching = registry.sources.filter((provider) =>
-            provider.backends.some((backend) => backend.matches(url)),
-          )
-          if (matching.length !== 1)
-            return yield* new InvalidInput({
-              message:
-                matching.length === 0
-                  ? "URL is not supported"
-                  : "URL matches multiple providers; group compatible backends with fallback()",
-            })
-          const provider = matching[0]!
-          const resolved = yield* retrieval.resolve(provider, url)
+          const { provider, resolved } = yield* resolveUrl(url)
           const now = yield* Clock.currentTimeMillis
           const source = yield* storage.createSource({
             id: yield* crypto.id,
@@ -306,10 +326,46 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
           const source = yield* requireSource(id)
           return describeUrl(source, yield* storage.listSources)
         }),
-        deleteUrl: Effect.fn("Engine.deleteUrl")(function* (principal, id) {
-          yield* policy.authorize(principal, "urls:write", id)
+        deleteUrl: Effect.fn("Engine.deleteUrl")(function* (principal, reference) {
+          yield* policy.authorize(principal, "urls:write", reference)
+          yield* Schema.decodeEffect(UrlReference)(reference).pipe(
+            Effect.mapError((cause) => new InvalidInput({ message: cause.message })),
+          )
+          let id = reference
+          if (!Schema.is(Identifier)(reference)) {
+            const url = yield* parseUrl(reference)
+            const catalog = yield* storage.listSources
+            let source = catalog.find((entry) => entry.url === url.toString())
+            if (!source) {
+              const { provider, resolved } = yield* resolveUrl(url)
+              source = catalog.find(
+                (entry) =>
+                  entry.provider === provider.id && entry.upstreamKey === resolved.upstreamKey,
+              )
+            }
+            if (!source) return yield* new NotFound({ message: "URL not found" })
+            id = source.id
+            yield* policy.authorize(principal, "urls:write", id)
+          }
           if (!(yield* storage.deleteSource(id)))
             return yield* new NotFound({ message: "URL not found" })
+        }),
+        listFeeds: Effect.fn("Engine.listFeeds")(function* (principal, sourceIds) {
+          yield* policy.authorize(principal, "urls:read", "*")
+          const catalog = yield* selectSources(sourceIds)
+          const definitions = registry.feeds.flatMap((provider) => provider.list(catalog))
+          const ids = new Set<string>()
+          for (const definition of definitions) {
+            if (ids.has(definition.id))
+              return yield* new InvalidInput({
+                message: `Multiple plugins define feed ${definition.id}`,
+              })
+            ids.add(definition.id)
+            yield* policy.authorize(principal, "feeds:read", definition.id)
+          }
+          return definitions
+            .map(describeFeed)
+            .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
         }),
         getFeed: Effect.fn("Engine.getFeed")(function* (principal, id, sourceIds) {
           return (yield* accessFeed(principal, id, sourceIds)).definition

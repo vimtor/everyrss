@@ -11,6 +11,10 @@ Feeds are public by default; management uses `Authorization: Bearer KEY` with
 to require the same authentication. To enable query-string authentication, add
 `query: "api_key"` to `apiKey()` in the config; see [adapter options](../auth/README.md).
 
+The example installs RSS and JSON renderers: `/f/{id}/rss.xml` and
+`/f/{id}/feed.json`. Configure the CLI with `bun run cli auth`, then use `add`,
+`list`, `get`, and `remove`; see [CLI usage](../cli/README.md).
+
 ## Local development
 
 From the repository root:

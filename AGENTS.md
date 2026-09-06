@@ -7,6 +7,8 @@
 - Core operations return Effects; provide infrastructure at application boundaries.
 - Use Effect Schema at external boundaries and typed errors for expected failures.
 - Public API registers URLs; canonical sources stay internal. Plugins define feeds; RSS is a renderer plugin.
+- CLI uses API-key auth and local config. JSON is a renderer plugin; `get` reads `/f/{id}/feed.json`.
+- All CLI commands must support noninteractive use through arguments/options.
 - Retrieval backends share canonical identities. Compose ordered alternatives with `fallback()`.
 - URL registration accepts only a URL; configuration belongs in plugins.
 - Feeds default to public. Private feeds reuse the configured authentication adapter; credentials stay outside core storage.

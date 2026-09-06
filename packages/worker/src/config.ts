@@ -1,6 +1,7 @@
 import { apiKey } from "@myfeed/auth/api-key"
 import { create } from "@myfeed/plugin/create"
 import { fallback } from "@myfeed/plugin/fallback"
+import { json } from "@myfeed/plugin/json"
 import { rss } from "@myfeed/plugin/rss"
 import { sources } from "@myfeed/plugin/sources"
 import { hideShorts, youtubeAPI, youtubeRSS } from "@myfeed/plugin/youtube"
@@ -18,6 +19,7 @@ export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeed
       hideShorts(),
       sources(),
       rss(),
+      json(),
       create({
         id: "youtube",
         name: "YouTube",

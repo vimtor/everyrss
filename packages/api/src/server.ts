@@ -97,6 +97,28 @@ export function httpLayer(registry: Registry, auth: AuthAdapter) {
     }),
   ).pipe(Layer.provide(authLayer))
 
+  const catalog = HttpApiBuilder.group(
+    api,
+    "catalog",
+    Effect.fn(function* (handlers) {
+      const engine = yield* Engine
+      return handlers.handle(
+        "listFeeds",
+        Effect.fn(function* ({ query }) {
+          const feeds = yield* engine.listFeeds(yield* CurrentPrincipal)
+          const remaining = feeds.filter(
+            (feed) => query.after === undefined || feed.id > query.after,
+          )
+          const items = remaining.slice(0, query.limit ?? 50)
+          return {
+            items,
+            next: remaining.length > items.length ? (items.at(-1)?.id ?? null) : null,
+          }
+        }),
+      )
+    }),
+  ).pipe(Layer.provide(authLayer))
+
   const feeds = HttpApiBuilder.group(
     api,
     "feeds",
@@ -157,7 +179,7 @@ export function httpLayer(registry: Registry, auth: AuthAdapter) {
     handlers.handle("health", () => Effect.succeed({ status: "ok" as const })),
   )
   return HttpApiBuilder.layer(api, { openapiPath: "/openapi.json" }).pipe(
-    Layer.provide(Layer.mergeAll(urls, feeds, system).pipe(Layer.provide(validation))),
+    Layer.provide(Layer.mergeAll(urls, catalog, feeds, system).pipe(Layer.provide(validation))),
     Layer.provide(HttpServer.layerServices),
     Layer.provide(HttpRouter.disableLogger),
   )

@@ -40,13 +40,13 @@ persists in `packages/worker/.wrangler/state/`. These commands use local resourc
 In another terminal:
 
 ```sh
-export MYFEED_API_KEY=development-only-change-me
+bun run cli auth
+# Press Enter for localhost; enter the MYFEED_API_KEY from .dev.vars.
 
-bun run cli api createUrl \
-  --url https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA
-
-bun run cli api createUrl \
-  --url https://www.youtube.com/channel/UCYO_jab_esuFRV4b17AJtAw
+bun run cli add https://www.youtube.com/@veritasium
+bun run cli add https://www.youtube.com/@3blue1brown
+bun run cli list
+bun run cli get youtube --limit 10
 ```
 
 Subscribe directly:
@@ -67,16 +67,17 @@ curl 'http://localhost:8787/f/youtube/rss.xml?limit=10'
 
 ## API
 
-| Method | Path                          | Purpose                                        |
-| ------ | ----------------------------- | ---------------------------------------------- |
-| POST   | `/api/urls`                   | Register a URL and return generated feeds.     |
-| GET    | `/api/urls?limit=50&after=ID` | List URLs and feeds; response includes `next`. |
-| GET    | `/api/urls/{id}`              | URL details and generated feed links.          |
-| DELETE | `/api/urls/{id}`              | Delete the URL and retained items.             |
-| GET    | `/f/{id}/{format}`            | Render a plugin-defined feed.                  |
-| GET    | `/f/{id}`                     | Redirect to the first installed renderer.      |
-| GET    | `/openapi.json`               | Generated contract for this installation.      |
-| GET    | `/health`                     | Health response.                               |
+| Method | Path                           | Purpose                                        |
+| ------ | ------------------------------ | ---------------------------------------------- |
+| POST   | `/api/urls`                    | Register a URL and return generated feeds.     |
+| GET    | `/api/urls?limit=50&after=ID`  | List URLs and feeds; response includes `next`. |
+| GET    | `/api/urls/{id}`               | URL details and generated feed links.          |
+| DELETE | `/api/urls/{id}`               | Delete the URL and retained items.             |
+| GET    | `/api/feeds?limit=50&after=ID` | List individual and configured feeds.          |
+| GET    | `/f/{id}/{format}`             | Render a plugin-defined feed.                  |
+| GET    | `/f/{id}`                      | Redirect to the first installed renderer.      |
+| GET    | `/openapi.json`                | Generated contract for this installation.      |
+| GET    | `/health`                      | Health response.                               |
 
 Management requests require the configured authentication adapter. Feeds are
 public by default. Set a feed provider's `visibility: "private"` to require the
@@ -98,8 +99,14 @@ with `{ id, url, feeds }` for both new and existing records. Unsupported URLs
 fail with `400`; backend outages have separate typed errors. Feed titles come
 from upstream metadata. URL records have no PATCH operation or custom names.
 
+DELETE accepts a registered ID or a percent-encoded HTTP(S) URL in `{id}`.
+Provider aliases resolve to an existing registration. An unregistered URL returns
+`404`; deleting by URL never creates a registration. `myfeed remove` handles encoding.
+
 Feed `limit` defaults to 50 and accepts 1–100. Filtering and sorting happen before
 the limit. Responses include deterministic ETags and support `If-None-Match`.
+The Worker installs `rss()` and `json()`: `/f/{id}/rss.xml` serves RSS,
+and `/f/{id}/feed.json` serves feed information and transformed items as JSON.
 
 ## Authentication
 
@@ -135,10 +142,35 @@ custom-adapter contracts.
 
 ## CLI
 
-```sh
-export MYFEED_URL=http://localhost:8787
-export MYFEED_API_KEY=development-only-change-me
+The package provides the `myfeed` executable. In this repository, use `bun run cli`:
 
+```sh
+bun run cli auth
+bun run cli add https://www.youtube.com/@veritasium
+bun run cli list
+bun run cli get youtube --limit 10
+bun run cli remove https://www.youtube.com/@veritasium
+# remove also accepts the registered URL ID from add/list.
+```
+
+`auth` asks for the server URL first (pre-filled with `http://localhost:8787`),
+then a masked API token. It verifies access before saving
+`$XDG_CONFIG_HOME/myfeed/config.json` or `~/.config/myfeed/config.json`, with
+user-only permissions. The CLI uses API-key authentication, Bearer by default.
+For scripts, `MYFEED_URL` and `MYFEED_API_KEY` override saved settings.
+All CLI commands support noninteractive use. Authenticate without prompts with
+`myfeed auth "$TOKEN" [--base-url URL]`; the URL defaults to `MYFEED_URL` or
+`http://localhost:8787`. Bare `myfeed auth` keeps the interactive prompts.
+
+`list` returns all individual and configured feeds, following pagination.
+`get` returns `{ id, title, description, link, items }` as JSON by default and
+requires the server's `json()` renderer. Items include local and upstream IDs,
+timestamps, images, and provider metadata. `--limit` defaults to 50 (1–100).
+Incur supports `--json` and `--format toon|json|yaml|md|jsonl` on all commands.
+
+Generated API commands and the request gateway share the saved configuration:
+
+```sh
 bun run cli api --help
 bun run cli api createUrl --schema --json
 bun run cli api listUrls --json
@@ -152,12 +184,8 @@ bun run cli request api/urls -X POST -d '{"url":"https://www.youtube.com/@verita
 ```
 
 Incur reads the server's OpenAPI document to discover commands and schemas.
-The same CLI can target another deployment through `MYFEED_URL`.
-`MYFEED_API_KEY` uses Bearer by default and takes precedence over
-`MYFEED_PASSWORD`. For servers using HTTP Basic, set `MYFEED_USERNAME` and
-`MYFEED_PASSWORD`. Optional
-`MYFEED_API_KEY_HEADER` and `MYFEED_API_KEY_SCHEME` match custom header settings;
-custom headers default to the raw key.
+Optional `MYFEED_API_KEY_HEADER` and `MYFEED_API_KEY_SCHEME` match custom API-key
+header settings; custom headers default to the raw key. See [CLI details](packages/cli/README.md).
 
 ## Embed
 
@@ -169,12 +197,13 @@ import { createMyFeed } from "myfeed"
 import { httpBasic } from "@myfeed/auth/http-basic"
 import { memory } from "@myfeed/storage/memory"
 import { rss } from "@myfeed/plugin/rss"
+import { json } from "@myfeed/plugin/json"
 import { youtubeRSS, hideShorts } from "@myfeed/plugin/youtube"
 
 const feed = createMyFeed({
   storage: memory(),
   auth: httpBasic({ username: "admin", password: "example-password" }),
-  plugins: [youtubeRSS(), hideShorts(), rss()],
+  plugins: [youtubeRSS(), hideShorts(), rss(), json()],
 })
 
 // Bun
@@ -247,12 +276,12 @@ packages/
   core/       Schemas, services, plugin contracts, cache and feed engine
   api/        Effect HTTP contract, handlers, generated typed client
   sdk/        Public myfeed SDK: createMyFeed, Fetch handler, Promise and Effect APIs
-  plugin/     YouTube, hideShorts, sources, create, fallback, RSS
+  plugin/     YouTube, hideShorts, sources, create, fallback, RSS, JSON
   storage/    Memory and D1 adapters, SQL migrations
   auth/       HTTP Basic and API-key adapters
   adapter/    Cloudflare runtime adapter
   worker/     Self-hostable server for Cloudflare Workers and D1
-  cli/        Incur CLI
+  cli/        Authentication, URL management, feed reading, OpenAPI and HTTP commands
   tooling/    Vendored anti-slop rules
 ```
 

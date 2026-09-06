@@ -7,6 +7,9 @@
   },
   "type": "module",
   "dependencies": {
+    "@clack/prompts": "1.7.0",
+    "@myfeed/core": "workspace:*",
+    "effect": "4.0.0-beta.107",
     "incur": "0.5.1"
   }
 }

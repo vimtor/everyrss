@@ -1,4 +1,4 @@
-import type { Effect } from "effect"
+import type { Effect, Schema } from "effect"
 import { InvalidInput } from "./errors.ts"
 import type { MyFeedError } from "./errors.ts"
 import type { FeedDocument, FetchedItem, Item, Source } from "./schema.ts"
@@ -91,6 +91,8 @@ export interface Renderer {
   readonly id: string
   readonly revision: string
   readonly contentType: string
+  /** JSON response schema for API documentation and typed clients. */
+  readonly schema?: Schema.Codec<unknown>
   readonly render: (document: FeedDocument, selfUrl: string) => string
 }
 

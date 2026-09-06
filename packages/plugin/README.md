@@ -140,6 +140,14 @@ Low-level plugins can register `transforms`, `feedTransforms`, `feeds`, and
 `renderers` through `definePlugin()`. Effect callbacks and typed errors are
 supported directly. RSS is an ordinary renderer plugin.
 
+`json()` from `@myfeed/plugin/json` renders the native myfeed document at
+`/f/{id}/feed.json` with content type `application/json`. It returns
+`{ id, title, description, link, items }`; items preserve local/upstream IDs,
+provider metadata, images, and Unix-millisecond timestamps. Like RSS, it applies
+the feed's transformations, sorting, limit, visibility, and conditional ETags.
+The CLI's `get` command uses this representation. Its schema is included in
+OpenAPI. Custom JSON renderers can supply `Renderer.schema` for typed documentation.
+
 ## Built-ins
 
 | Import                       | Exports                                  |
@@ -150,6 +158,7 @@ supported directly. RSS is an ordinary renderer plugin.
 | `@myfeed/plugin/create`      | `create`                                 |
 | `@myfeed/plugin/fallback`    | `fallback`                               |
 | `@myfeed/plugin/rss`         | `rss`                                    |
+| `@myfeed/plugin/json`        | `json`                                   |
 
 YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data
 API does not supply that classification; its items use `kind: "unknown"`.

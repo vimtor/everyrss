@@ -18,7 +18,7 @@ export function createCli() {
         "base-url": z
           .string()
           .optional()
-          .describe("Server URL (default: MYFEED_URL or http://localhost:8787)"),
+          .describe("Server URL (default: MYFEED_URL, saved URL, or http://localhost:8787)"),
       }),
       run: ({ args, options }) => authenticate(args.token, options["base-url"]),
     })

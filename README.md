@@ -153,14 +153,15 @@ bun run cli remove https://www.youtube.com/@veritasium
 # remove also accepts the registered URL ID from add/list.
 ```
 
-`auth` asks for the server URL first (pre-filled with `http://localhost:8787`),
+`auth` asks for the server URL first (pre-filled with your saved URL, or `http://localhost:8787` on first use),
 then a masked API token. It verifies access before saving
 `$XDG_CONFIG_HOME/myfeed/config.json` or `~/.config/myfeed/config.json`, with
 user-only permissions. The CLI uses API-key authentication, Bearer by default.
 For scripts, `MYFEED_URL` and `MYFEED_API_KEY` override saved settings.
 All CLI commands support noninteractive use. Authenticate without prompts with
-`myfeed auth "$TOKEN" [--base-url URL]`; the URL defaults to `MYFEED_URL` or
-`http://localhost:8787`. Bare `myfeed auth` keeps the interactive prompts.
+`myfeed auth "$TOKEN" [--base-url URL]`; URL precedence is `--base-url`,
+`MYFEED_URL`, the saved URL, then `http://localhost:8787`.
+Bare `myfeed auth` keeps the interactive prompts.
 
 `list` returns all individual and configured feeds, following pagination.
 `get` returns `{ id, title, description, link, items }` as JSON by default and

@@ -2,7 +2,7 @@ import { isCancel, password, text } from "@clack/prompts"
 import { Schema } from "effect"
 import { Errors } from "incur"
 import { createClient } from "./client.ts"
-import { Config, configPath, defaultUrl, serverUrl, writeConfig } from "./config.ts"
+import { Config, configPath, defaultUrl, readConfig, serverUrl, writeConfig } from "./config.ts"
 
 function answer(value: string | symbol) {
   if (isCancel(value))
@@ -20,7 +20,16 @@ export async function authenticate(token?: string, baseUrl?: string) {
       code: "TOKEN_REQUIRED",
       message: "Pass an API token: myfeed auth <token> [--base-url URL].",
     })
-  let url = serverUrl(baseUrl ?? Bun.env.MYFEED_URL ?? defaultUrl)
+  let configuredUrl = baseUrl ?? Bun.env.MYFEED_URL
+  if (configuredUrl === undefined) {
+    try {
+      configuredUrl = (await readConfig())?.url
+    } catch (error) {
+      // auth can replace malformed config after verifying new credentials.
+      if (!(error instanceof Errors.IncurError) || error.code !== "INVALID_CONFIG") throw error
+    }
+  }
+  let url = serverUrl(configuredUrl ?? defaultUrl)
   if (token === undefined && baseUrl === undefined)
     url = serverUrl(
       answer(

@@ -214,6 +214,17 @@ test("noninteractive auth verifies and saves tokens, failed auth preserves confi
     url,
     apiKey: "script-token",
   })
+  const savedUrl = await invoke(home, ["auth", "script-token", "--json"])
+  expect(savedUrl.code).toBe(0)
+  expect(Schema.decodeSync(Schema.fromJsonString(JsonObject))(savedUrl.stdout).url).toBe(url)
+  await writeConfig({ url: "http://127.0.0.1:1", apiKey: "script-token" }, path)
+  const envOverride = await invoke(home, ["auth", "script-token", "--json"], { MYFEED_URL: url })
+  expect(envOverride.code).toBe(0)
+  expect((await readConfig(path))?.url).toBe(url)
+  await writeFile(path, "invalid JSON")
+  const repaired = await invoke(home, ["auth", "script-token", "--base-url", url, "--json"])
+  expect(repaired.code).toBe(0)
+  expect(await readConfig(path)).toEqual({ url, apiKey: "script-token" })
 }, 15_000)
 
 test("offline help works without config and noninteractive auth requires a token", async () => {

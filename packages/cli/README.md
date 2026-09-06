@@ -16,7 +16,7 @@ myfeed remove <url-id>
 
 Bare `auth` prompts in this order:
 
-1. **Feed server URL**, pre-filled with `http://localhost:8787` (or `MYFEED_URL`).
+1. **Feed server URL**, pre-filled with `MYFEED_URL`, your saved URL, or `http://localhost:8787`.
 2. **API token**, masked while typing.
 
 Pass a token to authenticate without prompts, including when stdin is closed:
@@ -26,8 +26,8 @@ myfeed auth "$TOKEN"
 myfeed auth "$TOKEN" --base-url https://feeds.example.com
 ```
 
-The URL defaults to `MYFEED_URL` or `http://localhost:8787`; `--base-url` takes
-precedence. With `--base-url` and no token, an interactive terminal prompts only
+URL precedence is `--base-url`, `MYFEED_URL`, the saved URL, then
+`http://localhost:8787`. With `--base-url` and no token, an interactive terminal prompts only
 for the token. Without a terminal, a missing token fails immediately with usage.
 
 It checks authenticated management access, then saves:

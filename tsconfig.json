@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["bun"] },
+  "include": ["oxlint.config.ts"],
+  "exclude": ["node_modules", "packages/tooling/anti-slop"]
+}

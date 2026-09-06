@@ -1,0 +1,5 @@
+{
+  "name": "@myfeed/tooling",
+  "private": true,
+  "type": "module"
+}

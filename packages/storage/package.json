@@ -1,0 +1,17 @@
+{
+  "name": "@myfeed/storage",
+  "version": "0.1.0",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./memory": "./src/memory.ts",
+    "./cloudflare-d1": "./src/cloudflare-d1.ts"
+  },
+  "dependencies": {
+    "@myfeed/core": "workspace:*",
+    "effect": "4.0.0-beta.107"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20260906.1"
+  }
+}

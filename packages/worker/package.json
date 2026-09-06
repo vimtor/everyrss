@@ -1,0 +1,20 @@
+{
+  "name": "@myfeed/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run db:migrate && wrangler dev",
+    "db:migrate": "wrangler d1 migrations apply myfeed --local",
+    "types": "wrangler types"
+  },
+  "dependencies": {
+    "@myfeed/adapter": "workspace:*",
+    "@myfeed/auth": "workspace:*",
+    "@myfeed/plugin": "workspace:*",
+    "@myfeed/storage": "workspace:*",
+    "myfeed": "workspace:*"
+  },
+  "devDependencies": {
+    "wrangler": "4.129.0"
+  }
+}

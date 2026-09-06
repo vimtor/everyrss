@@ -1,0 +1,28 @@
+{
+  "name": "myfeed-workspace",
+  "private": true,
+  "workspaces": [
+    "packages/*"
+  ],
+  "type": "module",
+  "scripts": {
+    "prepare": "effect-tsgo patch --oxlint",
+    "dev": "bun run --cwd packages/worker dev",
+    "check": "oxlint --type-aware --type-check",
+    "format": "oxfmt",
+    "test": "bun test packages",
+    "test:migration": "bun test packages/storage/test/migration.test.ts",
+    "cli": "bun packages/cli/src/index.ts",
+    "db:migrate": "bun run --cwd packages/worker db:migrate",
+    "types": "bun run --cwd packages/worker types"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.41.0",
+    "@oxlint/plugins": "1.81.0",
+    "@types/bun": "1.4.1",
+    "oxfmt": "0.66.0",
+    "oxlint": "1.81.0",
+    "oxlint-tsgolint": "7.0.2001",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "@myfeed/cli",
+  "version": "0.1.0",
+  "license": "MIT",
+  "bin": {
+    "myfeed": "./src/index.ts"
+  },
+  "type": "module",
+  "dependencies": {
+    "incur": "0.5.1"
+  }
+}

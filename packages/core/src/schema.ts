@@ -1,0 +1,97 @@
+import { Schema } from "effect"
+
+export const Identifier = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/))
+export const Name = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(200))
+export const JsonObject = Schema.Record(Schema.String, Schema.Json)
+export type JsonObject = typeof JsonObject.Type
+export const CreateUrl = Schema.Struct({
+  url: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(2048)),
+}).annotate({ identifier: "CreateUrl", parseOptions: { onExcessProperty: "error" } })
+export type CreateUrl = typeof CreateUrl.Type
+
+export const Source = Schema.Struct({
+  id: Identifier,
+  provider: Identifier,
+  upstreamKey: Schema.String,
+  url: Schema.String,
+  name: Name,
+  createdAt: Schema.Finite,
+  updatedAt: Schema.Finite,
+}).annotate({ identifier: "Source" })
+export type Source = typeof Source.Type
+
+export const Image = Schema.Struct({ url: Schema.String, width: Schema.Int, height: Schema.Int })
+
+/** Content returned by a backend, before storage assigns its local ID. */
+export const FetchedItem = Schema.Struct({
+  upstreamKey: Schema.String,
+  sourceId: Identifier,
+  url: Schema.String,
+  title: Schema.String,
+  description: Schema.String.check(Schema.isMaxLength(10000)),
+  author: Schema.String,
+  publishedAt: Schema.Finite,
+  updatedAt: Schema.Finite,
+  image: Schema.optionalKey(Image),
+  metadata: JsonObject,
+})
+export type FetchedItem = typeof FetchedItem.Type
+export const FetchedItems = Schema.Array(FetchedItem)
+
+export const Item = Schema.Struct({
+  id: Schema.Int.check(Schema.isGreaterThan(0)),
+  ...FetchedItem.fields,
+})
+export type Item = typeof Item.Type
+export const Items = Schema.Array(Item)
+
+export const FeedDocument = Schema.Struct({
+  id: Identifier,
+  title: Schema.String,
+  description: Schema.String,
+  link: Schema.String,
+  items: Items,
+})
+export type FeedDocument = typeof FeedDocument.Type
+
+export const CacheEntry = Schema.Struct({
+  cacheKey: Schema.String,
+  value: Schema.String,
+  freshUntil: Schema.Finite,
+  updatedAt: Schema.Finite,
+})
+export type CacheEntry = typeof CacheEntry.Type
+
+export const ReadToken = Schema.Struct({
+  id: Identifier,
+  feedId: Identifier,
+  digest: Schema.String,
+  createdAt: Schema.Finite,
+})
+export type ReadToken = typeof ReadToken.Type
+
+export const Principal = Schema.Struct({
+  subject: Schema.String,
+  role: Schema.Literals(["admin", "reader", "anonymous"]),
+  feedId: Schema.optionalKey(Identifier),
+})
+export type Principal = typeof Principal.Type
+
+export const FeedLink = Schema.Struct({
+  id: Identifier,
+  title: Schema.String,
+  formats: Schema.Array(Schema.Struct({ format: Schema.String, path: Schema.String })),
+})
+export type FeedLink = typeof FeedLink.Type
+
+export const UrlInfo = Schema.Struct({
+  id: Identifier,
+  url: Schema.String,
+  feeds: Schema.Array(FeedLink),
+}).annotate({ identifier: "UrlInfo" })
+export type UrlInfo = typeof UrlInfo.Type
+
+export const UrlPage = Schema.Struct({
+  items: Schema.Array(UrlInfo),
+  next: Schema.NullOr(Schema.String),
+}).annotate({ identifier: "UrlPage" })

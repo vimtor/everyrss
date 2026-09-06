@@ -1,0 +1,16 @@
+import { createMyFeed } from "myfeed"
+import type { MyFeedOptions } from "myfeed"
+
+/** Owns a runtime per invocation; persistence and cross-request coordination live in storage. */
+export function toCloudflare<Env>(configure: (env: Env) => MyFeedOptions) {
+  return {
+    async fetch(request: Request, env: Env): Promise<Response> {
+      const feed = createMyFeed(configure(env))
+      try {
+        return await feed.handler(request)
+      } finally {
+        await feed.dispose()
+      }
+    },
+  }
+}

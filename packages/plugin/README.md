@@ -142,9 +142,15 @@ supported directly. RSS is an ordinary renderer plugin.
 
 `rss({ limit: 1 })` caps RSS output at the newest item after transformations.
 Without a configured cap, `rss()` uses the request's limit. RSS emits
-`application/rss+xml; charset=utf-8`, the `content`, `dc`, and `media`
-namespaces, item thumbnails, and an RSS `<image>` block when the feed document
-has `image: { url }`. The image's title and link use the channel's title and link.
+`application/xml; charset=utf-8`. `XMLBuilder` serializes RSS 2.0 with CDATA
+titles and descriptions, item URLs as GUIDs, and publish dates. Item descriptions
+contain a plain-text summary (the first paragraph, at most 500 characters),
+HTML-escaped inside CDATA. Items omit `content:encoded`, `dc:creator`, and media
+thumbnails. Full descriptions, authors, and item images are available through JSON.
+
+The channel includes an RSS `<image>` block when the feed document has
+`image: { url }`. Its title and link use the channel's title and link. Build dates
+come from item timestamps, keeping output and ETags deterministic.
 
 ### YouTube feed-reader compatibility
 

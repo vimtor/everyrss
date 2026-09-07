@@ -340,9 +340,9 @@ describe("URL and feed engine", () => {
     const first = await render(feed, url.id, 1)
     expect(first.body).toContain("Original")
     expect(first.body).not.toContain("hidden")
-    expect(first.body).not.toContain("<title>Older</title>")
+    expect(first.body).not.toContain("<title><![CDATA[Older]]></title>")
     state.time += 2_000
-    expect((await render(feed, url.id, 2)).body).toContain("<title>Older</title>")
+    expect((await render(feed, url.id, 2)).body).toContain("<title><![CDATA[Older]]></title>")
     expect(state.requests).toBe(1)
     expect(state.transforms).toBe(3)
   })

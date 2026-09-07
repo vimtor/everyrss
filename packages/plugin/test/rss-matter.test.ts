@@ -36,9 +36,6 @@ const atom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.you
 const Rss = Schema.Struct({
   rss: Schema.Struct({
     version: Schema.Literal("2.0"),
-    "xmlns:content": Schema.Literal("http://purl.org/rss/1.0/modules/content/"),
-    "xmlns:dc": Schema.Literal("http://purl.org/dc/elements/1.1/"),
-    "xmlns:media": Schema.Literal("http://search.yahoo.com/mrss/"),
     channel: Schema.Struct({
       title: Schema.String,
       link: Schema.String,
@@ -48,7 +45,7 @@ const Rss = Schema.Struct({
         Schema.Struct({
           title: Schema.String,
           link: Schema.String,
-          "media:thumbnail": Schema.Struct({ url: Schema.String }),
+          guid: Schema.Struct({ isPermaLink: Schema.Literal("false"), "#text": Schema.String }),
         }),
       ),
     }),
@@ -95,7 +92,12 @@ test("Matter-style RSS has the channel logo and only the newest standard watch v
   )
   const renderer = rss({ limit: 1 }).renderers[0]
   const output = renderer.render(branded, "https://myfeed.test/f/channel/rss.xml")
-  expect(renderer.contentType).toBe("application/rss+xml; charset=utf-8")
+  expect(renderer.contentType).toBe("application/xml; charset=utf-8")
+  expect(output).toContain("<title><![CDATA[Example & Co]]></title>")
+  expect(output).toContain("<description><![CDATA[Latest videos]]></description>")
+  expect(output).not.toContain("<content:encoded>")
+  expect(output).not.toContain("<dc:creator>")
+  expect(output).not.toContain("<media:thumbnail")
   expect(XMLValidator.validate(output)).toBe(true)
   const parser = new XMLParser({
     ignoreAttributes: false,
@@ -116,7 +118,7 @@ test("Matter-style RSS has the channel logo and only the newest standard watch v
     {
       title: "newest & title",
       link: "https://www.youtube.com/watch?v=newest",
-      "media:thumbnail": { url: "https://i.ytimg.com/vi/newest/hqdefault.jpg" },
+      guid: { isPermaLink: "false", "#text": "https://www.youtube.com/watch?v=newest" },
     },
   ])
   expect(requests).toEqual([source.url])

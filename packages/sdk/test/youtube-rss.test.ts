@@ -56,12 +56,18 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
     available = true
     const response = await feed.handler(new Request(path))
     expect(response.status).toBe(200)
-    expect(response.headers.get("content-type")).toBe("application/rss+xml; charset=utf-8")
+    expect(response.headers.get("content-type")).toBe("application/xml; charset=utf-8")
     const body = await response.text()
     expect(body.match(/<item>/g)).toHaveLength(2)
-    expect(body).toContain("<title>Example</title>")
+    expect(body).toContain("<title><![CDATA[Example]]></title>")
     expect(body).toContain("<image><url>https://yt3.googleusercontent.com/logo</url>")
     expect(body).toContain("<link>https://www.youtube.com/watch?v=newest</link>")
+    expect(body).toContain(
+      '<guid isPermaLink="false">https://www.youtube.com/watch?v=newest</guid>',
+    )
+    expect(body).not.toContain("<content:encoded>")
+    expect(body).not.toContain("<dc:creator>")
+    expect(body).not.toContain("<media:thumbnail")
     expect(body).not.toContain("/shorts/")
     const jsonResponse = await feed.handler(
       new Request(`https://myfeed.test/f/${source.id}/feed.json`),

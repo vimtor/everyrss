@@ -112,6 +112,9 @@ RSS 2.0 with eligible videos in newest-first order, and `/f/{id}/feed.json`
 serves feed information and transformed items as JSON. Both use the normal
 request limit; RSS has no additional item cap.
 
+RSS uses `application/xml; charset=utf-8` and a compact RSS 2.0 structure:
+CDATA titles and summaries, URL GUIDs, publish dates, and a channel image.
+
 ## Authentication
 
 Choose an adapter in `createMyFeed({ auth, ... })`:

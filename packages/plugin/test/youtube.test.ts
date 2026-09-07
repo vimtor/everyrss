@@ -49,10 +49,10 @@ test("parses namespaces and entities, classifies Shorts, renders escaped valid R
     "https://myfeed.test/f/example/rss.xml?limit=10&api_key=test",
   )
   expect(XMLValidator.validate(rss)).toBe(true)
-  expect(rss).toContain("A &amp; B")
+  expect(rss).toContain("<![CDATA[A & B]]>")
   expect(rss).toContain("&lt;script&gt;")
   expect(rss).not.toContain("<script>")
-  expect(rss).toContain("youtube:video")
+  expect(rss).toContain('<guid isPermaLink="false">https://www.youtube.com/watch?v=video</guid>')
 })
 
 test("empty upstream feeds produce valid empty RSS; malformed XML fails", async () => {

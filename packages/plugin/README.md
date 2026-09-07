@@ -152,7 +152,7 @@ has `image: { url }`. The image's title and link use the channel's title and lin
 import { rss } from "@myfeed/plugin/rss"
 import { youtubeRSS, youtubeFeed } from "@myfeed/plugin/youtube"
 
-const plugins = [youtubeRSS(), youtubeFeed(), rss({ limit: 1 })]
+const plugins = [youtubeRSS(), youtubeFeed(), rss()]
 ```
 
 `youtubeFeed()` filters YouTube items to HTTPS `/watch?v=` URLs, rejecting
@@ -167,9 +167,10 @@ Install `youtubeFeed()` alongside retrieval plugins, including a
 are eligible when their URLs have the standard watch shape; URL-based filtering
 cannot identify a Short exposed only through a watch URL.
 
-The Worker uses this setup: RSS contains at most one item, selected by publish
-time after filtering. A channel with no eligible videos has an empty feed.
-JSON output includes the channel image and honors its own request limit.
+The Worker uses this setup: RSS includes eligible items sorted by publish time
+after filtering, using the normal request limit without an additional renderer
+cap. A channel with no eligible videos has an empty feed. JSON output includes
+the channel image and honors its own request limit.
 The RSS structure is covered by fixtures and local verification; ingestion
 inside Matter requires testing with Matter itself.
 

@@ -40,7 +40,7 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
         return Effect.fail(new UpstreamError({ message: "Unexpected request" }))
       },
     }),
-    plugins: [youtubeRSS(), youtubeFeed(), rss({ limit: 1 }), json()],
+    plugins: [youtubeRSS(), youtubeFeed(), rss(), json()],
   })
   try {
     const registered = await feed.handler(
@@ -58,7 +58,7 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
     expect(response.status).toBe(200)
     expect(response.headers.get("content-type")).toBe("application/rss+xml; charset=utf-8")
     const body = await response.text()
-    expect(body.match(/<item>/g)).toHaveLength(1)
+    expect(body.match(/<item>/g)).toHaveLength(2)
     expect(body).toContain("<title>Example</title>")
     expect(body).toContain("<image><url>https://yt3.googleusercontent.com/logo</url>")
     expect(body).toContain("<link>https://www.youtube.com/watch?v=newest</link>")

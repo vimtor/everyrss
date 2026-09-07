@@ -57,7 +57,7 @@ http://localhost:8787/f/youtube/rss.xml
 
 The example provides one public feed per URL and a public `youtube` aggregate.
 `youtubeFeed()` keeps standard `/watch?v=` videos and adds channel branding.
-`rss({ limit: 1 })` publishes the newest eligible video for feed-reader compatibility.
+`rss()` publishes eligible videos in newest-first order.
 URL responses include generated feed paths. Set `YOUTUBE_API_KEY` in `.dev.vars`
 to enable the official API as fallback.
 
@@ -107,10 +107,10 @@ Provider aliases resolve to an existing registration. An unregistered URL return
 
 Feed `limit` defaults to 50 and accepts 1–100. Filtering and sorting happen before
 the limit. Responses include deterministic ETags and support `If-None-Match`.
-The Worker installs `rss({ limit: 1 })` and `json()`: `/f/{id}/rss.xml` serves
-RSS 2.0 with the newest eligible video, and `/f/{id}/feed.json` serves feed
-information and transformed items as JSON. The RSS renderer's configured cap
-also applies when a larger request limit is supplied.
+The Worker installs `rss()` and `json()`: `/f/{id}/rss.xml` serves
+RSS 2.0 with eligible videos in newest-first order, and `/f/{id}/feed.json`
+serves feed information and transformed items as JSON. Both use the normal
+request limit; RSS has no additional item cap.
 
 ## Authentication
 
@@ -208,7 +208,7 @@ import { youtubeRSS, youtubeFeed } from "@myfeed/plugin/youtube"
 const feed = createMyFeed({
   storage: memory(),
   auth: httpBasic({ username: "admin", password: "example-password" }),
-  plugins: [youtubeRSS(), youtubeFeed(), rss({ limit: 1 }), json()],
+  plugins: [youtubeRSS(), youtubeFeed(), rss(), json()],
 })
 
 // Bun

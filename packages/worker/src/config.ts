@@ -18,7 +18,7 @@ export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeed
         : youtubeRSS(),
       youtubeFeed(),
       sources(),
-      rss({ limit: 1 }),
+      rss(),
       json(),
       create({
         id: "youtube",

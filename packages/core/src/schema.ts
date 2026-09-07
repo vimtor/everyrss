@@ -50,11 +50,14 @@ export const Item = Schema.Struct({
 export type Item = typeof Item.Type
 export const Items = Schema.Array(Item)
 
+export const FeedImage = Schema.Struct({ url: Schema.String })
+
 export const FeedDocument = Schema.Struct({
   id: Identifier,
   title: Schema.String,
   description: Schema.String,
   link: Schema.String,
+  image: Schema.optionalKey(FeedImage),
   items: Items,
 })
 export type FeedDocument = typeof FeedDocument.Type

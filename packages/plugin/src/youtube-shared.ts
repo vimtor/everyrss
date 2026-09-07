@@ -1,8 +1,20 @@
-import { DateTime } from "effect"
+import { DateTime, Schema } from "effect"
 import { NotFound, RateLimited, UpstreamError } from "@myfeed/core"
 import type { HttpReply } from "@myfeed/core"
 
 export const channelPattern = /^UC[a-zA-Z0-9_-]{22}$/
+export const YouTubeMetadata = Schema.Struct({
+  videoId: Schema.String,
+  channelId: Schema.String,
+  kind: Schema.Literals(["video", "short", "unknown"]),
+})
+
+export const isWatchVideo = (url: URL) =>
+  url.protocol === "https:" &&
+  ["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname) &&
+  url.pathname === "/watch" &&
+  (url.searchParams.get("v")?.trim().length ?? 0) > 0
+
 export const matchesYouTube = (url: URL) =>
   url.protocol === "https:" &&
   ["youtube.com", "www.youtube.com", "m.youtube.com"].includes(url.hostname) &&

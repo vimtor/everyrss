@@ -4,7 +4,7 @@ import { fallback } from "@myfeed/plugin/fallback"
 import { json } from "@myfeed/plugin/json"
 import { rss } from "@myfeed/plugin/rss"
 import { sources } from "@myfeed/plugin/sources"
-import { hideShorts, youtubeAPI, youtubeRSS } from "@myfeed/plugin/youtube"
+import { youtubeAPI, youtubeFeed, youtubeRSS } from "@myfeed/plugin/youtube"
 import { cloudflareD1 } from "@myfeed/storage/cloudflare-d1"
 import type { MyFeedOptions } from "myfeed"
 
@@ -16,9 +16,9 @@ export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeed
       env.YOUTUBE_API_KEY
         ? fallback([youtubeRSS(), youtubeAPI({ apiKey: env.YOUTUBE_API_KEY })])
         : youtubeRSS(),
-      hideShorts(),
+      youtubeFeed(),
       sources(),
-      rss(),
+      rss({ limit: 1 }),
       json(),
       create({
         id: "youtube",

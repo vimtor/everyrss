@@ -140,9 +140,42 @@ Low-level plugins can register `transforms`, `feedTransforms`, `feeds`, and
 `renderers` through `definePlugin()`. Effect callbacks and typed errors are
 supported directly. RSS is an ordinary renderer plugin.
 
+`rss({ limit: 1 })` caps RSS output at the newest item after transformations.
+Without a configured cap, `rss()` uses the request's limit. RSS emits
+`application/rss+xml; charset=utf-8`, the `content`, `dc`, and `media`
+namespaces, item thumbnails, and an RSS `<image>` block when the feed document
+has `image: { url }`. The image's title and link use the channel's title and link.
+
+### YouTube feed-reader compatibility
+
+```ts
+import { rss } from "@myfeed/plugin/rss"
+import { youtubeRSS, youtubeFeed } from "@myfeed/plugin/youtube"
+
+const plugins = [youtubeRSS(), youtubeFeed(), rss({ limit: 1 })]
+```
+
+`youtubeFeed()` filters YouTube items to HTTPS `/watch?v=` URLs, rejecting
+`/shorts/` links, known Shorts, and other link shapes. Individual feeds use the
+channel name as their title. It reads the channel's Open Graph logo from its
+canonical YouTube page. Aggregate feeds use the newest eligible video's channel
+logo. Branding is memoized for one hour per input document. Missing or invalid
+logos produce typed upstream errors; unsuccessful results are not cached.
+
+Install `youtubeFeed()` alongside retrieval plugins, including a
+`fallback([youtubeRSS(), youtubeAPI(...)])` chain. The Data API's `unknown` items
+are eligible when their URLs have the standard watch shape; URL-based filtering
+cannot identify a Short exposed only through a watch URL.
+
+The Worker uses this setup: RSS contains at most one item, selected by publish
+time after filtering. A channel with no eligible videos has an empty feed.
+JSON output includes the channel image and honors its own request limit.
+The RSS structure is covered by fixtures and local verification; ingestion
+inside Matter requires testing with Matter itself.
+
 `json()` from `@myfeed/plugin/json` renders the native myfeed document at
 `/f/{id}/feed.json` with content type `application/json`. It returns
-`{ id, title, description, link, items }`; items preserve local/upstream IDs,
+`{ id, title, description, link, image?, items }`; items preserve local/upstream IDs,
 provider metadata, images, and Unix-millisecond timestamps. Like RSS, it applies
 the feed's transformations, sorting, limit, visibility, and conditional ETags.
 The CLI's `get` command uses this representation. Its schema is included in
@@ -150,15 +183,15 @@ OpenAPI. Custom JSON renderers can supply `Renderer.schema` for typed documentat
 
 ## Built-ins
 
-| Import                       | Exports                                  |
-| ---------------------------- | ---------------------------------------- |
-| `myfeed` or `@myfeed/plugin` | `transform`, `filter`, `definePlugin`    |
-| `@myfeed/plugin/youtube`     | `youtubeRSS`, `youtubeAPI`, `hideShorts` |
-| `@myfeed/plugin/sources`     | `sources`                                |
-| `@myfeed/plugin/create`      | `create`                                 |
-| `@myfeed/plugin/fallback`    | `fallback`                               |
-| `@myfeed/plugin/rss`         | `rss`                                    |
-| `@myfeed/plugin/json`        | `json`                                   |
+| Import                       | Exports                                                 |
+| ---------------------------- | ------------------------------------------------------- |
+| `myfeed` or `@myfeed/plugin` | `transform`, `filter`, `definePlugin`                   |
+| `@myfeed/plugin/youtube`     | `youtubeRSS`, `youtubeAPI`, `youtubeFeed`, `hideShorts` |
+| `@myfeed/plugin/sources`     | `sources`                                               |
+| `@myfeed/plugin/create`      | `create`                                                |
+| `@myfeed/plugin/fallback`    | `fallback`                                              |
+| `@myfeed/plugin/rss`         | `rss`                                                   |
+| `@myfeed/plugin/json`        | `json`                                                  |
 
 YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data
 API does not supply that classification; its items use `kind: "unknown"`.

@@ -52,17 +52,19 @@ bun run cli get youtube --limit 10
 Subscribe directly:
 
 ```text
-http://localhost:8787/f/youtube/rss.xml?limit=10
+http://localhost:8787/f/youtube/rss.xml
 ```
 
 The example provides one public feed per URL and a public `youtube` aggregate.
-`hideShorts()` applies to YouTube items. URL responses include generated feed
-paths. Set `YOUTUBE_API_KEY` in `.dev.vars` to enable the official API as fallback.
+`youtubeFeed()` keeps standard `/watch?v=` videos and adds channel branding.
+`rss({ limit: 1 })` publishes the newest eligible video for feed-reader compatibility.
+URL responses include generated feed paths. Set `YOUTUBE_API_KEY` in `.dev.vars`
+to enable the official API as fallback.
 
 For a direct feed request:
 
 ```sh
-curl 'http://localhost:8787/f/youtube/rss.xml?limit=10'
+curl 'http://localhost:8787/f/youtube/rss.xml'
 ```
 
 ## API
@@ -105,8 +107,10 @@ Provider aliases resolve to an existing registration. An unregistered URL return
 
 Feed `limit` defaults to 50 and accepts 1–100. Filtering and sorting happen before
 the limit. Responses include deterministic ETags and support `If-None-Match`.
-The Worker installs `rss()` and `json()`: `/f/{id}/rss.xml` serves RSS,
-and `/f/{id}/feed.json` serves feed information and transformed items as JSON.
+The Worker installs `rss({ limit: 1 })` and `json()`: `/f/{id}/rss.xml` serves
+RSS 2.0 with the newest eligible video, and `/f/{id}/feed.json` serves feed
+information and transformed items as JSON. The RSS renderer's configured cap
+also applies when a larger request limit is supplied.
 
 ## Authentication
 
@@ -164,7 +168,7 @@ All CLI commands support noninteractive use. Authenticate without prompts with
 Bare `myfeed auth` keeps the interactive prompts.
 
 `list` returns all individual and configured feeds, following pagination.
-`get` returns `{ id, title, description, link, items }` as JSON by default and
+`get` returns `{ id, title, description, link, image?, items }` as JSON by default and
 requires the server's `json()` renderer. Items include local and upstream IDs,
 timestamps, images, and provider metadata. `--limit` defaults to 50 (1–100).
 Incur supports `--json` and `--format toon|json|yaml|md|jsonl` on all commands.
@@ -199,12 +203,12 @@ import { httpBasic } from "@myfeed/auth/http-basic"
 import { memory } from "@myfeed/storage/memory"
 import { rss } from "@myfeed/plugin/rss"
 import { json } from "@myfeed/plugin/json"
-import { youtubeRSS, hideShorts } from "@myfeed/plugin/youtube"
+import { youtubeRSS, youtubeFeed } from "@myfeed/plugin/youtube"
 
 const feed = createMyFeed({
   storage: memory(),
   auth: httpBasic({ username: "admin", password: "example-password" }),
-  plugins: [youtubeRSS(), hideShorts(), rss(), json()],
+  plugins: [youtubeRSS(), youtubeFeed(), rss({ limit: 1 }), json()],
 })
 
 // Bun
@@ -277,7 +281,7 @@ packages/
   core/       Schemas, services, plugin contracts, cache and feed engine
   api/        Effect HTTP contract, handlers, generated typed client
   sdk/        Public myfeed SDK: createMyFeed, Fetch handler, Promise and Effect APIs
-  plugin/     YouTube, hideShorts, sources, create, fallback, RSS, JSON
+  plugin/     YouTube retrieval/branding, hideShorts, sources, create, fallback, RSS, JSON
   storage/    Memory and D1 adapters, SQL migrations
   auth/       HTTP Basic and API-key adapters
   adapter/    Cloudflare runtime adapter

@@ -6,10 +6,14 @@ import {
   canonicalChannel,
   channelFromUrl,
   channelPattern,
+  isWatchVideo,
   matchesYouTube,
   youtubeError,
+  YouTubeMetadata,
 } from "./youtube-shared.ts"
 export { youtubeAPI } from "./youtube-api.ts"
+export { youtubeFeed } from "./youtube-feed.ts"
+export { YouTubeMetadata } from "./youtube-shared.ts"
 
 const Link = Schema.Struct({ rel: Schema.String, href: Schema.String })
 const Atom = Schema.Struct({
@@ -32,12 +36,6 @@ const Atom = Schema.Struct({
       ),
     ),
   }),
-})
-
-export const YouTubeMetadata = Schema.Struct({
-  videoId: Schema.String,
-  channelId: Schema.String,
-  kind: Schema.Literals(["video", "short", "unknown"]),
 })
 
 const parseAtom = Effect.fn("youtube.parseAtom")(function* (text: string) {
@@ -77,7 +75,7 @@ export const parseYouTube = Effect.fn("parseYouTube")(function* (text: string, s
       return yield* new UpstreamError({ message: "Unexpected YouTube video link" })
     const kind = url.pathname.startsWith("/shorts/")
       ? "short"
-      : url.pathname === "/watch"
+      : isWatchVideo(url)
         ? "video"
         : "unknown"
     const item: FetchedItem = {
@@ -91,11 +89,16 @@ export const parseYouTube = Effect.fn("parseYouTube")(function* (text: string, s
       updatedAt: DateTime.toEpochMillis(entry.updated),
       metadata: { youtube: { videoId: entry.videoId, channelId: source.upstreamKey, kind } },
     }
-    items.push(
-      entry.group.thumbnail
-        ? { ...item, image: { url: entry.group.thumbnail.url, width: 480, height: 360 } }
-        : item,
-    )
+    items.push({
+      ...item,
+      image: {
+        url:
+          entry.group.thumbnail?.url ??
+          `https://i.ytimg.com/vi/${encodeURIComponent(entry.videoId)}/hqdefault.jpg`,
+        width: 480,
+        height: 360,
+      },
+    })
   }
   return items
 })
@@ -128,7 +131,7 @@ const resolveChannel = Effect.fn("youtube.resolveChannel")(function* (
 export function youtubeRSS() {
   return definePlugin({
     id: "youtube-rss",
-    version: "2",
+    version: "3",
     sources: [
       {
         id: "youtube",

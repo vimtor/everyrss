@@ -1,0 +1,81 @@
+import { expect, test } from "bun:test"
+import { Effect, Layer, Schema } from "effect"
+import { FeedDocument, Http, UpstreamError, UrlInfo } from "@myfeed/core"
+import { apiKey } from "@myfeed/auth/api-key"
+import { youtubeFeed, youtubeRSS } from "@myfeed/plugin/youtube"
+import { rss } from "@myfeed/plugin/rss"
+import { json } from "@myfeed/plugin/json"
+import { memory } from "@myfeed/storage/memory"
+import { createMyFeed } from "../src/index.ts"
+
+test("YouTube RSS compatibility applies before limits and branding survives cached JSON reads", async () => {
+  const channel = "UCHnyfMqiRRG1u-2MsSQLbXA"
+  const canonical = `https://www.youtube.com/channel/${channel}`
+  let logoRequests = 0
+  let available = false
+  const entry = (id: string, path: string, day: number) => `<entry>
+    <yt:videoId>${id}</yt:videoId><title>${id}</title><link rel="alternate" href="https://www.youtube.com/${path}"/>
+    <published>2026-09-0${day}T12:00:00Z</published><updated>2026-09-07T12:00:00Z</updated>
+    <author><name>Example</name></author><media:group><media:description>Video</media:description>
+    <media:thumbnail url="https://i.ytimg.com/vi/${id}/hqdefault.jpg"/></media:group>
+  </entry>`
+  const atom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+    <title>Example</title>${entry("older", "watch?v=older", 1)}${entry("short", "shorts/short", 7)}${entry("newest", "watch?v=newest", 6)}
+  </feed>`
+  const feed = createMyFeed({
+    storage: memory(),
+    auth: apiKey({ key: "secret" }),
+    http: Layer.succeed(Http, {
+      get: (url) => {
+        if (url === canonical) {
+          logoRequests++
+          return Effect.succeed({
+            status: available ? 200 : 503,
+            headers: {},
+            text: '<meta property="og:image" content="https://yt3.googleusercontent.com/logo">',
+          })
+        }
+        if (url === `https://www.youtube.com/feeds/videos.xml?channel_id=${channel}`)
+          return Effect.succeed({ status: 200, headers: {}, text: atom })
+        return Effect.fail(new UpstreamError({ message: "Unexpected request" }))
+      },
+    }),
+    plugins: [youtubeRSS(), youtubeFeed(), rss({ limit: 1 }), json()],
+  })
+  try {
+    const registered = await feed.handler(
+      new Request("https://myfeed.test/api/urls", {
+        method: "POST",
+        headers: { authorization: "Bearer secret", "content-type": "application/json" },
+        body: JSON.stringify({ url: canonical }),
+      }),
+    )
+    const source = Schema.decodeUnknownSync(UrlInfo)(await registered.json())
+    const path = `https://myfeed.test/f/${source.id}/rss.xml?limit=100`
+    expect((await feed.handler(new Request(path))).status).toBe(502)
+    available = true
+    const response = await feed.handler(new Request(path))
+    expect(response.status).toBe(200)
+    expect(response.headers.get("content-type")).toBe("application/rss+xml; charset=utf-8")
+    const body = await response.text()
+    expect(body.match(/<item>/g)).toHaveLength(1)
+    expect(body).toContain("<title>Example</title>")
+    expect(body).toContain("<image><url>https://yt3.googleusercontent.com/logo</url>")
+    expect(body).toContain("<link>https://www.youtube.com/watch?v=newest</link>")
+    expect(body).not.toContain("/shorts/")
+    const jsonResponse = await feed.handler(
+      new Request(`https://myfeed.test/f/${source.id}/feed.json`),
+    )
+    const document = Schema.decodeUnknownSync(FeedDocument)(await jsonResponse.json())
+    expect(document.image).toEqual({ url: "https://yt3.googleusercontent.com/logo" })
+    expect(document.items.map((item) => item.title)).toEqual(["newest", "older"])
+    expect(logoRequests).toBe(2)
+    const conditional = await feed.handler(
+      new Request(path, { headers: { "if-none-match": response.headers.get("etag")! } }),
+    )
+    expect(conditional.status).toBe(304)
+    expect(logoRequests).toBe(2)
+  } finally {
+    await feed.dispose()
+  }
+})

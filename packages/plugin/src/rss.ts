@@ -1,6 +1,11 @@
-import { DateTime } from "effect"
+import { DateTime, Schema } from "effect"
 import { definePlugin } from "@myfeed/core"
 import type { FeedDocument, Item } from "@myfeed/core"
+
+const Options = Schema.Struct({
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
+})
+export type RssOptions = typeof Options.Type
 
 function xml(text: string) {
   // oxlint-disable-next-line no-control-regex -- XML 1.0 forbids these characters in upstream text.
@@ -37,32 +42,43 @@ ${image ? `<media:thumbnail url="${xml(image.url)}" width="${image.width}" heigh
 </item>`
 }
 
-export function renderRss(document: FeedDocument, selfUrl: string): string {
-  const updated = Math.max(0, ...document.items.map((item) => item.updatedAt))
+export function renderRss(
+  document: FeedDocument,
+  selfUrl: string,
+  options: RssOptions = {},
+): string {
+  const { limit } = Schema.decodeSync(Options)(options)
+  const items = [...document.items]
+    .sort((a, b) => b.publishedAt - a.publishedAt || a.upstreamKey.localeCompare(b.upstreamKey))
+    .slice(0, limit ?? document.items.length)
+  const updated = Math.max(0, ...items.map((item) => item.updatedAt))
+  const link = document.link || selfUrl
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:media="http://search.yahoo.com/mrss/">
 <channel>
 <title>${xml(document.title)}</title>
-<link>${xml(document.link || selfUrl)}</link>
+<link>${xml(link)}</link>
 <description>${xml(document.description)}</description>
+${document.image ? `<image><url>${xml(document.image.url)}</url><title>${xml(document.title)}</title><link>${xml(link)}</link></image>` : ""}
 <lastBuildDate>${DateTime.toDateUtc(DateTime.makeUnsafe(updated)).toUTCString()}</lastBuildDate>
 <atom:link href="${xml(selfUrl)}" rel="self" type="application/rss+xml" />
-${document.items.map(renderItem).join("\n")}
+${items.map(renderItem).join("\n")}
 </channel>
 </rss>
 `
 }
 
-export function rss() {
+export function rss(options: RssOptions = {}) {
+  const parsed = Schema.decodeSync(Options)(options)
   return definePlugin({
     id: "rss",
-    version: "1",
+    version: `2:${parsed.limit ?? "all"}`,
     renderers: [
       {
         id: "rss.xml",
-        revision: "1",
+        revision: `2:${parsed.limit ?? "all"}`,
         contentType: "application/rss+xml; charset=utf-8",
-        render: renderRss,
+        render: (document, selfUrl) => renderRss(document, selfUrl, parsed),
       },
     ],
   })

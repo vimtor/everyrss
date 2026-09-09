@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect"
 import { customAlphabet } from "nanoid"
-import { FetchHttpClient, HttpClient } from "effect/unstable/http"
+import { FetchHttpClient, HttpBody, HttpClient } from "effect/unstable/http"
 import { StorageError, UpstreamError } from "./errors.ts"
 import type { Forbidden } from "./errors.ts"
 import type { CacheEntry, Item, Principal, Source } from "./schema.ts"
@@ -46,6 +46,12 @@ export class Http extends Context.Service<
       url: string,
       headers?: Readonly<Record<string, string>>,
     ): Effect.Effect<HttpReply, UpstreamError>
+    /** Optional for existing read-only adapters; required by OAuth retrieval backends. */
+    post?(
+      url: string,
+      body: string,
+      headers?: Readonly<Record<string, string>>,
+    ): Effect.Effect<HttpReply, UpstreamError>
   }
 >()("@myfeed/core/Http") {
   static readonly layer = Layer.effect(
@@ -53,6 +59,22 @@ export class Http extends Context.Service<
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient
       return Http.of({
+        post: Effect.fn("Http.post")(
+          function* (url, body, headers = {}) {
+            const response = yield* client.post(url, {
+              headers,
+              body: HttpBody.text(body, headers["content-type"] ?? "text/plain"),
+            })
+            const text = yield* response.text
+            if (text.length > 8_000_000)
+              return yield* new UpstreamError({ message: "Upstream response is too large" })
+            return { status: response.status, headers: response.headers, text }
+          },
+          Effect.timeout("10 seconds"),
+          Effect.mapError(
+            () => new UpstreamError({ message: "Could not read the upstream response" }),
+          ),
+        ),
         get: Effect.fn("Http.get")(
           function* (url, headers = {}) {
             const response = yield* client.get(url, { headers })

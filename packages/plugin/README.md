@@ -217,10 +217,63 @@ OpenAPI. Custom JSON renderers can supply `Renderer.schema` for typed documentat
 
 ## Built-ins
 
+### Spotify podcasts
+
+```ts
+import { spotifyAPI, spotifyFeed } from "@myfeed/plugin/spotify"
+
+const plugins = [
+  spotifyAPI({ clientId: "your-client-id", clientSecret: "your-client-secret", market: "ES" }),
+  spotifyFeed(),
+  rss(),
+  matter(),
+  json(),
+]
+```
+
+`spotifyAPI()` accepts HTTPS `open.spotify.com/show/{id}` and `/episode/{id}`
+URLs, including `intl-…` locale prefixes and tracking queries. Episode links
+register the parent show. Canonical identity uses provider `spotify` and the show
+ID; item upstream keys are `spotify:EPISODE_ID`. Short links, music, playlists,
+and audiobooks are not supported.
+
+Create an app at <https://developer.spotify.com/dashboard>, select Web API, and
+configure its Client ID and Client Secret. The app owner needs Spotify Premium
+for development-mode API access. Client credentials require no user login,
+redirect callback, or user-library scopes. `market` defaults to `US`; the Worker
+uses `ES`. Set the market consistently per storage instance. Optional `revision`
+invalidates retrieval caches when configuration semantics change.
+
+Retrieval reads at most two 50-slot episode pages per refresh, not the entire
+archive. Null and unplayable entries are omitted. Only complete successful
+results are published; quota errors honor `Retry-After`, and the engine retains
+last-good content when revalidation fails. Content is fresh for 15 minutes.
+
+The injected HTTP adapter must support `post()` for token exchange (`Http.layer`
+does). Access tokens are renewed before expiry or once after a `401` and kept
+in memory per plugin/HTTP adapter, never in core storage. Cloudflare creates a
+plugin/runtime per request, so token reuse is within that request; cached feed
+reads need no token. Upstream errors never include token responses or credentials.
+
+Items link to Spotify playback pages; audio downloads/enclosures are not exposed.
+Descriptions are plain text, capped at 10,000 characters. Release dates use UTC
+midnight (January 1 for year-only dates, first of month for month-only dates).
+`metadata.spotify` preserves date precision, original release date, show/episode
+IDs, duration, languages, and explicit status. Spotify supplies no update time;
+`updatedAt` equals the normalized release date. The show name supplies the author
+because development-mode responses no longer include publisher.
+
+`spotifyFeed()` adds show artwork via the public oEmbed endpoint, including empty
+individual feeds. It needs no credentials and can be composed with retrieval
+fallbacks. Spotify-only aggregates use the newest episode's show artwork; mixed
+aggregates retain their existing branding. Artwork is cached for one hour;
+missing artwork is allowed, invalid responses are typed upstream errors.
+
 | Import                       | Exports                                                 |
 | ---------------------------- | ------------------------------------------------------- |
 | `myfeed` or `@myfeed/plugin` | `transform`, `filter`, `definePlugin`                   |
 | `@myfeed/plugin/youtube`     | `youtubeRSS`, `youtubeAPI`, `youtubeFeed`, `hideShorts` |
+| `@myfeed/plugin/spotify`     | `spotifyAPI`, `spotifyFeed`, `SpotifyMetadata`          |
 | `@myfeed/plugin/sources`     | `sources`                                               |
 | `@myfeed/plugin/create`      | `create`                                                |
 | `@myfeed/plugin/fallback`    | `fallback`                                              |

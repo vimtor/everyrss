@@ -42,6 +42,24 @@ Optional `YOUTUBE_API_KEY` enables `fallback([youtubeRSS(), youtubeAPI(...)])`
 from `@myfeed/plugin/fallback` in the example config. RSS stays first. Each
 backend uses its own validators and both normalize to the same channel/item identities.
 
+Optional `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` (both required) enable
+Spotify podcast shows and episode URLs with market `ES`. Create a Web API app
+at <https://developer.spotify.com/dashboard> using a Premium account, then set
+the secrets from `packages/worker`:
+
+```sh
+bunx wrangler secret put SPOTIFY_CLIENT_ID
+bunx wrangler secret put SPOTIFY_CLIENT_SECRET
+```
+
+For local development, add them to ignored `.dev.vars`. These credentials use
+server-to-server client credentials; no callback or user OAuth login is needed.
+Register a show with `bun run cli add https://open.spotify.com/show/SHOW_ID` from
+the repository root. Its RSS, Matter, and JSON links appear in the result.
+Spotify shows get their own feeds and do not join the YouTube aggregate.
+Retrieval reads up to 100 episode slots per refresh, caches them for 15 minutes,
+and skips unavailable episodes. See [Spotify plugin details](../plugin/README.md#spotify-podcasts).
+
 ## Adapter decision
 
 `toCloudflare()` constructs and disposes an Effect runtime within each fetch

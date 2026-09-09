@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./youtube": "./src/youtube.ts",
+    "./spotify": "./src/spotify.ts",
     "./rss": "./src/rss.ts",
     "./matter": "./src/matter.ts",
     "./json": "./src/json.ts",

@@ -5,11 +5,18 @@ import { json } from "@myfeed/plugin/json"
 import { matter } from "@myfeed/plugin/matter"
 import { rss } from "@myfeed/plugin/rss"
 import { sources } from "@myfeed/plugin/sources"
+import { spotifyAPI, spotifyFeed } from "@myfeed/plugin/spotify"
 import { youtubeAPI, youtubeFeed, youtubeRSS } from "@myfeed/plugin/youtube"
 import { cloudflareD1 } from "@myfeed/storage/cloudflare-d1"
 import type { MyFeedOptions } from "myfeed"
 
-export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeedOptions {
+export function config(
+  env: Env & {
+    readonly YOUTUBE_API_KEY?: string
+    readonly SPOTIFY_CLIENT_ID?: string
+    readonly SPOTIFY_CLIENT_SECRET?: string
+  },
+): MyFeedOptions {
   return {
     storage: cloudflareD1(env.DB),
     auth: apiKey({ key: env.MYFEED_API_KEY }),
@@ -18,6 +25,16 @@ export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeed
         ? fallback([youtubeRSS(), youtubeAPI({ apiKey: env.YOUTUBE_API_KEY })])
         : youtubeRSS(),
       youtubeFeed(),
+      ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
+        ? [
+            spotifyAPI({
+              clientId: env.SPOTIFY_CLIENT_ID,
+              clientSecret: env.SPOTIFY_CLIENT_SECRET,
+              market: "ES",
+            }),
+            spotifyFeed(),
+          ]
+        : []),
       sources(),
       rss(),
       matter(),

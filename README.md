@@ -5,6 +5,7 @@ content into feeds. TypeScript, Effect 4, Bun, Cloudflare Workers and D1.
 
 - Content-neutral items for videos, articles, newsletters, and other content.
 - YouTube RSS and Data API backends, Shorts filtering, and dynamic aggregates.
+- Spotify podcast API retrieval and artwork, with RSS, Matter, and JSON output.
 - Composable `fallback()`, `transform()`, and `filter()` plugins.
 - RSS is a plugin. Sources, transformations, feed providers, and renderers are extensible.
 - Provider-driven, cached-on-demand retrieval with persistent transformation results.
@@ -100,6 +101,11 @@ record per configured storage instance, including concurrent registrations. POST
 with `{ id, url, feeds }` for both new and existing records. Unsupported URLs
 fail with `400`; backend outages have separate typed errors. Feed titles come
 from upstream metadata. URL records have no PATCH operation or custom names.
+
+With Spotify credentials configured, `open.spotify.com/show/{id}` and
+`open.spotify.com/episode/{id}` URLs register a podcast show. Locale prefixes and
+tracking queries resolve to the same canonical show; episode URLs resolve their
+parent show. See [Spotify setup](packages/plugin/README.md#spotify-podcasts).
 
 DELETE accepts a registered ID or a percent-encoded HTTP(S) URL in `{id}`.
 Provider aliases resolve to an existing registration. An unregistered URL returns

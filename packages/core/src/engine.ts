@@ -377,7 +377,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
           const renderer = registry.renderers.find((entry) => entry.id === input.format)
           if (!renderer) return yield* new NotFound({ message: "Format is not installed" })
           const document = yield* materialize(definition, sources)
-          const body = yield* Effect.try({
+          const rendered = yield* Effect.try({
             try: () =>
               renderer.render(
                 { ...document, items: document.items.slice(0, input.limit) },
@@ -385,6 +385,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
               ),
             catch: () => new UpstreamError({ message: `Renderer ${renderer.id} failed` }),
           })
+          const body = Effect.isEffect(rendered) ? yield* rendered : rendered
           return {
             body,
             contentType: renderer.contentType,

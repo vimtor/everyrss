@@ -12,10 +12,17 @@ to require the same authentication. To enable query-string authentication, add
 `query: "api_key"` to `apiKey()` in the config; see [adapter options](../auth/README.md).
 
 The example installs `youtubeFeed()` for standard-video filtering and channel
-logos, `rss()` for RSS 2.0, and `json()` for JSON output. Both formats return
-eligible videos in newest-first order using the normal request limit.
-Feeds are available at `/f/{id}/rss.xml` and `/f/{id}/feed.json`. Configure the CLI with `bun run cli auth`, then use `add`,
+logos, `rss()` for RSS 2.0, `matter()` for Matter-compatible RSS, and `json()`
+for JSON output. All formats return eligible videos in newest-first order
+using the normal request limit. Feeds are available at `/f/{id}/rss.xml`,
+`/f/{id}/matter.xml`, and `/f/{id}/feed.json`. Configure the CLI with `bun run cli auth`, then use `add`,
 `list`, `get`, and `remove`; see [CLI usage](../cli/README.md).
+
+Matter output refreshes `lastBuildDate` on every render at one-second precision,
+without bypassing content caches or changing item dates. Standard RSS and JSON
+keep stable ETags; `/f/{id}` still redirects to standard RSS. Replace existing
+Matter subscriptions with their `matter.xml` URL to use this behavior. There is
+no longer a hardcoded Lourlo build-date override in standard RSS.
 
 ## Local development
 

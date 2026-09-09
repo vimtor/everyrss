@@ -107,10 +107,16 @@ Provider aliases resolve to an existing registration. An unregistered URL return
 
 Feed `limit` defaults to 50 and accepts 1–100. Filtering and sorting happen before
 the limit. Responses include deterministic ETags and support `If-None-Match`.
-The Worker installs `rss()` and `json()`: `/f/{id}/rss.xml` serves
+The Worker installs `rss()`, `matter()`, and `json()`: `/f/{id}/rss.xml` serves
 RSS 2.0 with eligible videos in newest-first order, and `/f/{id}/feed.json`
 serves feed information and transformed items as JSON. Both use the normal
 request limit; RSS has no additional item cap.
+
+`/f/{id}/matter.xml` is an opt-in Matter-compatible RSS format. Its build date
+uses the current render time (one-second precision), so its ETag changes each
+second even when content is unchanged. Retrieval and transformation caches stay
+shared with RSS and JSON; those formats retain stable ETags. No item dates are
+rewritten. Install it with `matter()` from `@myfeed/plugin/matter`.
 
 RSS uses `application/xml; charset=utf-8` and a compact RSS 2.0 structure:
 CDATA titles and summaries, URL GUIDs, publish dates, and a channel image.

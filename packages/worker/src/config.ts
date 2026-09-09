@@ -2,11 +2,12 @@ import { apiKey } from "@myfeed/auth/api-key"
 import { create } from "@myfeed/plugin/create"
 import { fallback } from "@myfeed/plugin/fallback"
 import { json } from "@myfeed/plugin/json"
+import { matter } from "@myfeed/plugin/matter"
+import { rss } from "@myfeed/plugin/rss"
 import { sources } from "@myfeed/plugin/sources"
 import { youtubeAPI, youtubeFeed, youtubeRSS } from "@myfeed/plugin/youtube"
 import { cloudflareD1 } from "@myfeed/storage/cloudflare-d1"
 import type { MyFeedOptions } from "myfeed"
-import { rss } from "./rss.ts"
 
 export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeedOptions {
   return {
@@ -19,6 +20,7 @@ export function config(env: Env & { readonly YOUTUBE_API_KEY?: string }): MyFeed
       youtubeFeed(),
       sources(),
       rss(),
+      matter(),
       json(),
       create({
         id: "youtube",

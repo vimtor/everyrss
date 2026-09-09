@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./youtube": "./src/youtube.ts",
     "./rss": "./src/rss.ts",
+    "./matter": "./src/matter.ts",
     "./json": "./src/json.ts",
     "./sources": "./src/sources.ts",
     "./create": "./src/create.ts",

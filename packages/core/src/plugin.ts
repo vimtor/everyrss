@@ -93,7 +93,10 @@ export interface Renderer {
   readonly contentType: string
   /** JSON response schema for API documentation and typed clients. */
   readonly schema?: Schema.Codec<unknown>
-  readonly render: (document: FeedDocument, selfUrl: string) => string
+  readonly render: (
+    document: FeedDocument,
+    selfUrl: string,
+  ) => string | Effect.Effect<string, MyFeedError>
 }
 
 export interface Plugin {

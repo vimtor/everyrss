@@ -139,6 +139,8 @@ visibility is omitted.
 Low-level plugins can register `transforms`, `feedTransforms`, `feeds`, and
 `renderers` through `definePlugin()`. Effect callbacks and typed errors are
 supported directly. RSS is an ordinary renderer plugin.
+Renderer callbacks can return a string or an Effect; Effects run in the engine's
+runtime, including its injected clock, and may fail with typed myfeed errors.
 
 `rss({ limit: 1 })` caps RSS output at the newest item after transformations.
 Without a configured cap, `rss()` uses the request's limit. RSS emits
@@ -151,6 +153,31 @@ thumbnails. Full descriptions, authors, and item images are available through JS
 The channel includes an RSS `<image>` block when the feed document has
 `image: { url }`. Its title and link use the channel's title and link. Build dates
 come from item timestamps, keeping output and ETags deterministic.
+
+### Matter renderer
+
+```ts
+import { matter } from "@myfeed/plugin/matter"
+import { rss } from "@myfeed/plugin/rss"
+
+const renderers = [rss(), matter()]
+```
+
+`matter()` adds `/f/{id}/matter.xml`, using the same RSS serializer and
+`application/xml; charset=utf-8` response type. It stamps `lastBuildDate` with
+the engine clock on every render, including empty feeds. RSS dates have
+one-second precision: requests in the same second can receive `304`, while
+requests in a later second receive a new ETag and body even if items are unchanged.
+
+Upstream retrieval, filtering, branding, and materialized documents stay cached.
+Only serialization is time-dependent; item dates, GUIDs, and JSON are unchanged.
+`matter({ limit: 1 })` optionally caps output after filtering; the default uses
+the normal request limit. Standard `rss()` retains item-based build dates and
+stable ETags. Keep `rss()` first if `/f/{id}` should continue redirecting to RSS.
+
+This isolates an experimental Matter freshness workaround, not a confirmed
+requirement of Matter's parser. Existing subscriptions must use `matter.xml`
+to opt in. The former Worker-specific Lourlo date override has been removed.
 
 ### YouTube feed-reader compatibility
 
@@ -198,6 +225,7 @@ OpenAPI. Custom JSON renderers can supply `Renderer.schema` for typed documentat
 | `@myfeed/plugin/create`      | `create`                                                |
 | `@myfeed/plugin/fallback`    | `fallback`                                              |
 | `@myfeed/plugin/rss`         | `rss`                                                   |
+| `@myfeed/plugin/matter`      | `matter`                                                |
 | `@myfeed/plugin/json`        | `json`                                                  |
 
 YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data

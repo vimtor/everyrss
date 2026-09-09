@@ -18,6 +18,7 @@ import { httpBasic } from "@myfeed/auth/http-basic"
 import { apiKey } from "@myfeed/auth/api-key"
 import { create } from "@myfeed/plugin/create"
 import { rss } from "@myfeed/plugin/rss"
+import { matter } from "@myfeed/plugin/matter"
 import { json } from "@myfeed/plugin/json"
 import { sources } from "@myfeed/plugin/sources"
 import { memory } from "@myfeed/storage/memory"
@@ -143,6 +144,90 @@ const render = (feed: MyFeed, id: string, limit = 100) =>
   })
 
 describe("URL and feed engine", () => {
+  test("Matter refreshes build dates on cached content while RSS and JSON stay stable", async () => {
+    const { feed, state } = fixture([matter(), json()])
+    state.time = 1_000_900
+    const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
+    expect(url.feeds[0]?.formats).toContainEqual({
+      format: "matter.xml",
+      path: `/f/${url.id}/matter.xml`,
+    })
+    expect(JSON.stringify(feed.openapi)).toContain("matter.xml")
+    const path = `https://myfeed.test/f/${url.id}/matter.xml`
+    const standard = await render(feed, url.id)
+    const jsonPath = `https://myfeed.test/f/${url.id}/feed.json`
+    const jsonResponse = await feed.handler(new Request(jsonPath))
+    const first = await feed.handler(new Request(path))
+    const body = await first.text()
+    expect(first.status).toBe(200)
+    expect(first.headers.get("content-type")).toBe("application/xml; charset=utf-8")
+    expect(first.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate")
+    expect(body).toBe(
+      standard.body
+        .replace(`/f/${url.id}/rss.xml`, `/f/${url.id}/matter.xml`)
+        .replace(
+          /<lastBuildDate>.*?<\/lastBuildDate>/,
+          "<lastBuildDate>Thu, 01 Jan 1970 00:16:40 GMT</lastBuildDate>",
+        ),
+    )
+    expect(body.match(/<item>/g)).toHaveLength(2)
+    expect(body).not.toContain("hidden")
+    const headers = { "if-none-match": `W/${first.headers.get("etag")!}` }
+    state.time += 50
+    expect((await feed.handler(new Request(path, { headers }))).status).toBe(304)
+    // Cross a second without expiring the one-second materialized-document cache.
+    state.time += 100
+    const second = await feed.handler(new Request(path, { headers }))
+    expect(second.status).toBe(200)
+    expect(second.headers.get("etag")).not.toBe(first.headers.get("etag"))
+    expect(await second.text()).toBe(body.replace("00:16:40 GMT", "00:16:41 GMT"))
+    expect(await render(feed, url.id)).toEqual(standard)
+    expect(
+      (
+        await feed.handler(
+          new Request(path.replace("matter.xml", "rss.xml"), {
+            headers: { "if-none-match": standard.etag },
+          }),
+        )
+      ).status,
+    ).toBe(304)
+    expect(
+      (
+        await feed.handler(
+          new Request(jsonPath, {
+            headers: { "if-none-match": jsonResponse.headers.get("etag")! },
+          }),
+        )
+      ).status,
+    ).toBe(304)
+    const document = Schema.decodeUnknownSync(FeedDocument)(await jsonResponse.json())
+    expect(document.items.map((item) => item.updatedAt)).toEqual([30, 10])
+    state.time += 2_000
+    expect((await feed.handler(new Request(path, { headers }))).status).toBe(200)
+    expect(state.requests).toBe(1)
+    expect(state.transforms).toBe(3)
+  })
+
+  test("Matter supports empty feeds and applies caps after filtering", async () => {
+    expect(() => matter({ limit: 0 })).toThrow()
+    expect(() => matter({ limit: 101 })).toThrow()
+    const { feed } = fixture([matter({ limit: 1 })])
+    const path = "https://myfeed.test/f/reading/matter.xml?limit=100"
+    const empty = await feed.handler(new Request(path))
+    expect(empty.status).toBe(200)
+    const body = await empty.text()
+    expect(body).toContain("<lastBuildDate>Thu, 01 Jan 1970 00:16:40 GMT</lastBuildDate>")
+    expect(body).not.toContain("<item>")
+    await feed.api.createUrl(principal, { url: "https://example.com/one" })
+    const populated = await feed.handler(new Request(path))
+    expect(populated.status).toBe(200)
+    const capped = await populated.text()
+    expect(capped.match(/<item>/g)).toHaveLength(1)
+    expect(capped).toContain("<title><![CDATA[Original]]></title>")
+    expect(capped).not.toContain("hidden")
+    expect(capped).not.toContain("Older")
+  })
+
   test("feed catalog includes empty configured feeds and paginates without duplicating aggregates", async () => {
     const { feed, state } = fixture([json()], apiKey({ key: "secret" }))
     expect((await feed.api.listFeeds(principal)).map((entry) => entry.id)).toEqual(["reading"])
@@ -465,52 +550,58 @@ describe("URL and feed engine", () => {
     ).toBe(404)
   })
 
-  test("private feeds reuse HTTP Basic for rendering and redirects, including cached reads", async () => {
-    const { feed, state } = fixture([
-      sources({ visibility: "private" }),
-      create({ id: "private", filter: () => true, visibility: "private" }),
-    ])
-    const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
-    const path = `https://myfeed.test/f/${url.id}/rss.xml`
-    const denied = await feed.handler(new Request(path))
-    expect(denied.status).toBe(401)
-    expect(denied.headers.get("www-authenticate")).toBe('Basic realm="myfeed", charset="UTF-8"')
-    expect((await feed.handler(new Request(`${path}?token=old`))).status).toBe(401)
-    expect((await feed.handler(new Request(`https://myfeed.test/f/${url.id}`))).status).toBe(401)
-    await expect(feed.api.getFeed(anonymous, url.id)).rejects.toThrow("Authentication is required")
-    await expect(
-      feed.api.render(anonymous, { id: url.id, format: "rss.xml", selfUrl: path, limit: 10 }),
-    ).rejects.toThrow("Authentication is required")
-    expect(state.requests).toBe(0)
-    const headers = { authorization: `Basic ${btoa("admin:secret")}` }
-    const response = await feed.handler(new Request(path, { headers }))
-    expect(response.status).toBe(200)
-    expect(response.headers.get("cache-control")).toStartWith("private,")
-    expect(
-      (await feed.handler(new Request("https://myfeed.test/f/private/rss.xml", { headers })))
-        .status,
-    ).toBe(200)
-    expect(
-      (await feed.handler(new Request(`https://myfeed.test/f/${url.id}`, { headers }))).status,
-    ).toBe(302)
-    const conditional = { "if-none-match": response.headers.get("etag")! }
-    expect((await feed.handler(new Request(path, { headers: conditional }))).status).toBe(401)
-    expect(
-      (
-        await feed.handler(
-          new Request(path, {
-            headers: { ...conditional, authorization: `Basic ${btoa("admin:wrong")}` },
-          }),
-        )
-      ).status,
-    ).toBe(401)
-    expect(
-      (await feed.handler(new Request(path, { headers: { ...headers, ...conditional } }))).status,
-    ).toBe(304)
-    expect(feed.openapi.components.securitySchemes).toEqual({
-      basic: { type: "http", scheme: "basic" },
-    })
-  })
+  test.each(["rss.xml", "matter.xml"])(
+    "private feeds protect rendering, redirects, and cached reads (%s)",
+    async (format) => {
+      const { feed, state } = fixture([
+        matter(),
+        sources({ visibility: "private" }),
+        create({ id: "private", filter: () => true, visibility: "private" }),
+      ])
+      const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
+      const path = `https://myfeed.test/f/${url.id}/${format}`
+      const denied = await feed.handler(new Request(path))
+      expect(denied.status).toBe(401)
+      expect(denied.headers.get("www-authenticate")).toBe('Basic realm="myfeed", charset="UTF-8"')
+      expect((await feed.handler(new Request(`${path}?token=old`))).status).toBe(401)
+      expect((await feed.handler(new Request(`https://myfeed.test/f/${url.id}`))).status).toBe(401)
+      await expect(feed.api.getFeed(anonymous, url.id)).rejects.toThrow(
+        "Authentication is required",
+      )
+      await expect(
+        feed.api.render(anonymous, { id: url.id, format, selfUrl: path, limit: 10 }),
+      ).rejects.toThrow("Authentication is required")
+      expect(state.requests).toBe(0)
+      const headers = { authorization: `Basic ${btoa("admin:secret")}` }
+      const response = await feed.handler(new Request(path, { headers }))
+      expect(response.status).toBe(200)
+      expect(response.headers.get("cache-control")).toStartWith("private,")
+      expect(
+        (await feed.handler(new Request(`https://myfeed.test/f/private/${format}`, { headers })))
+          .status,
+      ).toBe(200)
+      expect(
+        (await feed.handler(new Request(`https://myfeed.test/f/${url.id}`, { headers }))).status,
+      ).toBe(302)
+      const conditional = { "if-none-match": response.headers.get("etag")! }
+      expect((await feed.handler(new Request(path, { headers: conditional }))).status).toBe(401)
+      expect(
+        (
+          await feed.handler(
+            new Request(path, {
+              headers: { ...conditional, authorization: `Basic ${btoa("admin:wrong")}` },
+            }),
+          )
+        ).status,
+      ).toBe(401)
+      expect(
+        (await feed.handler(new Request(path, { headers: { ...headers, ...conditional } }))).status,
+      ).toBe(304)
+      expect(feed.openapi.components.securitySchemes).toEqual({
+        basic: { type: "http", scheme: "basic" },
+      })
+    },
+  )
 
   test.each([
     {

@@ -3,10 +3,10 @@ import { XMLBuilder } from "fast-xml-parser"
 import { definePlugin } from "@myfeed/core"
 import type { FeedDocument, Item } from "@myfeed/core"
 
-const Options = Schema.Struct({
+export const RssOptions = Schema.Struct({
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
 })
-export type RssOptions = typeof Options.Type
+export type RssOptions = typeof RssOptions.Type
 
 const builder = new XMLBuilder({
   ignoreAttributes: false,
@@ -44,8 +44,9 @@ export function renderRss(
   document: FeedDocument,
   selfUrl: string,
   options: RssOptions = {},
+  buildDate?: number,
 ): string {
-  const { limit } = Schema.decodeSync(Options)(options)
+  const { limit } = Schema.decodeSync(RssOptions)(options)
   const items = [...document.items]
     .sort((a, b) => b.publishedAt - a.publishedAt || a.upstreamKey.localeCompare(b.upstreamKey))
     .slice(0, limit ?? document.items.length)
@@ -64,7 +65,7 @@ export function renderRss(
           ? { url: text(document.image.url), title: text(document.title), link }
           : undefined,
         generator: "myfeed",
-        lastBuildDate: date(updated),
+        lastBuildDate: date(buildDate ?? updated),
         "atom:link": { "@_href": text(selfUrl), "@_rel": "self", "@_type": "application/rss+xml" },
         item: items.map(renderItem),
       },
@@ -73,7 +74,7 @@ export function renderRss(
 }
 
 export function rss(options: RssOptions = {}) {
-  const parsed = Schema.decodeSync(Options)(options)
+  const parsed = Schema.decodeSync(RssOptions)(options)
   return definePlugin({
     id: "rss",
     version: `3:${parsed.limit ?? "all"}`,

@@ -148,7 +148,7 @@ describe("URL and feed engine", () => {
     const { feed, state } = fixture([matter(), json()])
     state.time = 1_000_900
     const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
-    expect(url.feeds[0]?.formats).toContainEqual({
+    expect(url.feeds.find((entry) => entry.id === url.id)?.formats).toContainEqual({
       format: "matter.xml",
       path: `/f/${url.id}/matter.xml`,
     })

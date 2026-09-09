@@ -1,6 +1,6 @@
 import { DateTime, Effect, Schema } from "effect"
-import { definePlugin, InvalidInput, Name, UpstreamError } from "@myfeed/core"
-import type { FetchedItem } from "@myfeed/core"
+import { definePlugin, InvalidInput, Name, UpstreamError } from "@feedbrew/core"
+import type { FetchedItem } from "@feedbrew/core"
 import { spotifyClient } from "./spotify-client.ts"
 import type { SpotifyOptions } from "./spotify-client.ts"
 import {

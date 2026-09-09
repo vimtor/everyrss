@@ -1,6 +1,6 @@
 import { Effect } from "effect"
 import { Forbidden } from "./errors.ts"
-import type { MyFeedError } from "./errors.ts"
+import type { FeedBrewError } from "./errors.ts"
 import type { Principal } from "./schema.ts"
 import type { Policy } from "./services.ts"
 
@@ -16,7 +16,7 @@ export type AuthSecurity =
 
 export interface AuthAdapter {
   /** Missing credentials return anonymous; supplied invalid credentials fail. */
-  readonly authenticate: (request: Request) => Effect.Effect<Principal, MyFeedError>
+  readonly authenticate: (request: Request) => Effect.Effect<Principal, FeedBrewError>
   readonly security?: Readonly<Record<string, AuthSecurity>>
   readonly challenge?: string
 }

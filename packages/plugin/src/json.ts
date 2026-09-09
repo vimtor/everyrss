@@ -1,7 +1,7 @@
 import { Schema } from "effect"
-import { definePlugin, FeedDocument } from "@myfeed/core"
+import { definePlugin, FeedDocument } from "@feedbrew/core"
 
-/** The native myfeed document: feed information and transformed items. */
+/** The native FeedBrew document: feed information and transformed items. */
 export function json() {
   return definePlugin({
     id: "json",

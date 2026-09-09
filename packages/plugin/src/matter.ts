@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema } from "effect"
-import { definePlugin } from "@myfeed/core"
+import { definePlugin } from "@feedbrew/core"
 import { renderRss, rss, RssOptions } from "./rss.ts"
 
 export function matter(options: RssOptions = {}) {

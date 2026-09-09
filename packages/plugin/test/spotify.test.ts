@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import type { HttpReply, JsonObject, PluginContext, Source } from "@myfeed/core"
+import type { HttpReply, JsonObject, PluginContext, Source } from "@feedbrew/core"
 import { spotifyAPI, spotifyFeed } from "../src/spotify.ts"
 
 const showId = "2IqXAVFR4e0Bmyjsdc8QzF"

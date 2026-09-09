@@ -1,5 +1,5 @@
 {
-  "name": "@myfeed/worker",
+  "name": "@feedbrew/worker",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,11 +8,11 @@
     "types": "wrangler types"
   },
   "dependencies": {
-    "@myfeed/adapter": "workspace:*",
-    "@myfeed/auth": "workspace:*",
-    "@myfeed/plugin": "workspace:*",
-    "@myfeed/storage": "workspace:*",
-    "myfeed": "workspace:*"
+    "@feedbrew/adapter": "workspace:*",
+    "@feedbrew/auth": "workspace:*",
+    "@feedbrew/plugin": "workspace:*",
+    "@feedbrew/storage": "workspace:*",
+    "feedbrew": "workspace:*"
   },
   "devDependencies": {
     "wrangler": "4.129.0"

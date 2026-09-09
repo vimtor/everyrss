@@ -7,7 +7,7 @@ Feeds are public by default; `sources({ visibility: "private" })` and
 ## HTTP Basic
 
 ```ts
-import { httpBasic } from "@myfeed/auth/http-basic"
+import { httpBasic } from "@feedbrew/auth/http-basic"
 
 const auth = httpBasic({ username: "admin", password: "your-password" })
 ```
@@ -18,7 +18,7 @@ Send `Authorization: Basic BASE64(username:password)`, or use
 ## API key
 
 ```ts
-import { apiKey } from "@myfeed/auth/api-key"
+import { apiKey } from "@feedbrew/auth/api-key"
 
 const auth = apiKey({ key: "your-api-key", query: "api_key" })
 ```
@@ -55,7 +55,7 @@ key. Authentication does not use core storage.
 
 ## Custom adapters
 
-Implement `AuthAdapter` from `@myfeed/core`:
+Implement `AuthAdapter` from `@feedbrew/core`:
 
 - `authenticate(request)` returns an Effect containing a `Principal`. Missing
   credentials return `anonymous`; invalid supplied credentials fail with

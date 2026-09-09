@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "myfeed",
+      "name": "feedbrew-workspace",
       "devDependencies": {
         "@effect/tsgo": "0.41.0",
         "@oxlint/plugins": "1.81.0",
@@ -15,44 +15,44 @@
       },
     },
     "packages/adapter": {
-      "name": "@myfeed/adapter",
+      "name": "@feedbrew/adapter",
       "version": "0.1.0",
       "dependencies": {
         "effect": "4.0.0-beta.107",
-        "myfeed": "workspace:*",
+        "feedbrew": "workspace:*",
       },
     },
     "packages/api": {
-      "name": "@myfeed/api",
+      "name": "@feedbrew/api",
       "version": "0.1.0",
       "dependencies": {
-        "@myfeed/core": "workspace:*",
+        "@feedbrew/core": "workspace:*",
         "effect": "4.0.0-beta.107",
       },
     },
     "packages/auth": {
-      "name": "@myfeed/auth",
+      "name": "@feedbrew/auth",
       "version": "0.1.0",
       "dependencies": {
-        "@myfeed/core": "workspace:*",
+        "@feedbrew/core": "workspace:*",
         "effect": "4.0.0-beta.107",
       },
     },
     "packages/cli": {
-      "name": "@myfeed/cli",
+      "name": "@feedbrew/cli",
       "version": "0.1.0",
       "bin": {
-        "myfeed": "./src/index.ts",
+        "feedbrew": "./src/index.ts",
       },
       "dependencies": {
         "@clack/prompts": "1.7.0",
-        "@myfeed/core": "workspace:*",
+        "@feedbrew/core": "workspace:*",
         "effect": "4.0.0-beta.107",
         "incur": "0.5.1",
       },
     },
     "packages/core": {
-      "name": "@myfeed/core",
+      "name": "@feedbrew/core",
       "version": "0.1.0",
       "dependencies": {
         "effect": "4.0.0-beta.107",
@@ -60,33 +60,33 @@
       },
     },
     "packages/plugin": {
-      "name": "@myfeed/plugin",
+      "name": "@feedbrew/plugin",
       "version": "0.1.0",
       "dependencies": {
-        "@myfeed/core": "workspace:*",
+        "@feedbrew/core": "workspace:*",
         "effect": "4.0.0-beta.107",
         "fast-xml-parser": "5.11.1",
       },
     },
     "packages/sdk": {
-      "name": "myfeed",
+      "name": "feedbrew",
       "version": "0.1.0",
       "dependencies": {
-        "@myfeed/api": "workspace:*",
-        "@myfeed/core": "workspace:*",
-        "@myfeed/plugin": "workspace:*",
+        "@feedbrew/api": "workspace:*",
+        "@feedbrew/core": "workspace:*",
+        "@feedbrew/plugin": "workspace:*",
         "effect": "4.0.0-beta.107",
       },
       "devDependencies": {
-        "@myfeed/auth": "workspace:*",
-        "@myfeed/storage": "workspace:*",
+        "@feedbrew/auth": "workspace:*",
+        "@feedbrew/storage": "workspace:*",
       },
     },
     "packages/storage": {
-      "name": "@myfeed/storage",
+      "name": "@feedbrew/storage",
       "version": "0.1.0",
       "dependencies": {
-        "@myfeed/core": "workspace:*",
+        "@feedbrew/core": "workspace:*",
         "effect": "4.0.0-beta.107",
       },
       "devDependencies": {
@@ -94,16 +94,16 @@
       },
     },
     "packages/tooling": {
-      "name": "@myfeed/tooling",
+      "name": "@feedbrew/tooling",
     },
     "packages/worker": {
-      "name": "@myfeed/worker",
+      "name": "@feedbrew/worker",
       "dependencies": {
-        "@myfeed/adapter": "workspace:*",
-        "@myfeed/auth": "workspace:*",
-        "@myfeed/plugin": "workspace:*",
-        "@myfeed/storage": "workspace:*",
-        "myfeed": "workspace:*",
+        "@feedbrew/adapter": "workspace:*",
+        "@feedbrew/auth": "workspace:*",
+        "@feedbrew/plugin": "workspace:*",
+        "@feedbrew/storage": "workspace:*",
+        "feedbrew": "workspace:*",
       },
       "devDependencies": {
         "wrangler": "4.129.0",
@@ -205,6 +205,24 @@
 
     "@esbuild/win32-x64": ["@esbuild/win32-x64@0.28.1", "", { "os": "win32", "cpu": "x64" }, "sha512-bm4Mowrv+GXMlpWX++EcXw/iLyd1o3+bJkC2DkWXYVvgZCqD/bSj9ctZeAMC3cIxgjRVR2Dufaiu4YPxr5gW1A=="],
 
+    "@feedbrew/adapter": ["@feedbrew/adapter@workspace:packages/adapter"],
+
+    "@feedbrew/api": ["@feedbrew/api@workspace:packages/api"],
+
+    "@feedbrew/auth": ["@feedbrew/auth@workspace:packages/auth"],
+
+    "@feedbrew/cli": ["@feedbrew/cli@workspace:packages/cli"],
+
+    "@feedbrew/core": ["@feedbrew/core@workspace:packages/core"],
+
+    "@feedbrew/plugin": ["@feedbrew/plugin@workspace:packages/plugin"],
+
+    "@feedbrew/storage": ["@feedbrew/storage@workspace:packages/storage"],
+
+    "@feedbrew/tooling": ["@feedbrew/tooling@workspace:packages/tooling"],
+
+    "@feedbrew/worker": ["@feedbrew/worker@workspace:packages/worker"],
+
     "@img/colour": ["@img/colour@1.1.0", "", {}, "sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ=="],
 
     "@img/sharp-darwin-arm64": ["@img/sharp-darwin-arm64@0.35.2", "", { "optionalDependencies": { "@img/sharp-libvips-darwin-arm64": "1.3.1" }, "os": "darwin", "cpu": "arm64" }, "sha512-eEieHsMksAW4IiO5NzauESRl2D2qz3J/kwUxUrSfV06A93eEaRfMpHXyUb1mAqrR7i8U9A0GRqE9pjn6u1Jjpg=="],
@@ -278,24 +296,6 @@
     "@msgpackr-extract/msgpackr-extract-linux-x64": ["@msgpackr-extract/msgpackr-extract-linux-x64@3.0.4", "", { "os": "linux", "cpu": "x64" }, "sha512-8TNXMEjJc3QEy7R/x1INhgiU+XakDAFUzBhaz7+Rbrs8NH5UQeHQxxmzsSBJGyV6I1jW79undiQm8tOI+D+8FQ=="],
 
     "@msgpackr-extract/msgpackr-extract-win32-x64": ["@msgpackr-extract/msgpackr-extract-win32-x64@3.0.4", "", { "os": "win32", "cpu": "x64" }, "sha512-CmCXPQrkbwExx3j946/PtHWHbYJiCRBRDl4BlkRQcJB/YOwQxJRTpoo7aTsortjgoJ1x7opzTSxn7C+ASSLVjQ=="],
-
-    "@myfeed/adapter": ["@myfeed/adapter@workspace:packages/adapter"],
-
-    "@myfeed/api": ["@myfeed/api@workspace:packages/api"],
-
-    "@myfeed/auth": ["@myfeed/auth@workspace:packages/auth"],
-
-    "@myfeed/cli": ["@myfeed/cli@workspace:packages/cli"],
-
-    "@myfeed/core": ["@myfeed/core@workspace:packages/core"],
-
-    "@myfeed/plugin": ["@myfeed/plugin@workspace:packages/plugin"],
-
-    "@myfeed/storage": ["@myfeed/storage@workspace:packages/storage"],
-
-    "@myfeed/tooling": ["@myfeed/tooling@workspace:packages/tooling"],
-
-    "@myfeed/worker": ["@myfeed/worker@workspace:packages/worker"],
 
     "@nodable/entities": ["@nodable/entities@3.0.0", "", {}, "sha512-8L9xFeTYKhm49xfIypoe2W5wV1m/3Z58kT+7kR9A8OyFxcPduI4VmxaUMQyKYrRjUoLLSXv6EKKID5Tvj9cUVw=="],
 
@@ -477,6 +477,8 @@
 
     "fast-xml-parser": ["fast-xml-parser@5.11.1", "", { "dependencies": { "@nodable/entities": "^3.0.0", "fast-xml-builder": "^1.2.0", "is-unsafe": "^2.0.0", "path-expression-matcher": "^1.6.2", "strnum": "^2.4.2", "xml-naming": "^0.3.0" }, "bin": { "fxparser": "src/cli/cli.js" } }, "sha512-TBw6K/fxoQGGjCmZDw9w/ZwP3uDcnTM4YH/g+PFRWr8sbe5idXtxNN6vITh4+1ruCZaho6uBFurElsA7F0zzgw=="],
 
+    "feedbrew": ["feedbrew@workspace:packages/sdk"],
+
     "fsevents": ["fsevents@2.3.3", "", { "os": "darwin" }, "sha512-5xoDfX+fL7faATnagmWPpbFtwh/R77WmMMqqHGS65C3vvB0YHrgF+B1YmZ3441tMj5n63k0212XNoJwzlhffQw=="],
 
     "incur": ["incur@0.5.1", "", { "dependencies": { "@cfworker/json-schema": "^4.1.1", "@modelcontextprotocol/server": "2.0.0-alpha.4", "@scalar/openapi-types": "^0.8.0", "@toon-format/toon": "^2.1.0", "tokenx": "^1.3.0", "yaml": "^2.8.2", "zod": "^4.3.6" }, "bin": { "incur": "dist/cli/index.js", "incur.src": "src/cli/index.ts" } }, "sha512-gEwPg0Rwf+Oi8pwySLumYgWk//Xiv2wRJhwsOwVskt7ZHrfwFTR7oQmANnyDqudRYhqK3I5/dp489kPehPjIww=="],
@@ -492,8 +494,6 @@
     "msgpackr": ["msgpackr@2.1.0", "", { "optionalDependencies": { "msgpackr-extract": "^3.0.4" } }, "sha512-p/pBCVO63CsvvpkomUnNNag6+n38rULuDA6HHe70o2gtC8ODI52foF/4ko2qQcp6OiErJXTmrZeXmsGGHsIQNQ=="],
 
     "msgpackr-extract": ["msgpackr-extract@3.0.4", "", { "dependencies": { "node-gyp-build-optional-packages": "5.2.2" }, "optionalDependencies": { "@msgpackr-extract/msgpackr-extract-darwin-arm64": "3.0.4", "@msgpackr-extract/msgpackr-extract-darwin-x64": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-arm": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-arm64": "3.0.4", "@msgpackr-extract/msgpackr-extract-linux-x64": "3.0.4", "@msgpackr-extract/msgpackr-extract-win32-x64": "3.0.4" }, "bin": { "download-msgpackr-prebuilds": "bin/download-prebuilds.js" } }, "sha512-4kmO/MdyUIkLIvTPr8VHLil4AtoKIoniWPIEk5+CDy0xnWC84azhSFmuJ7PxZdsYtiP5kEeQsORAVIeMgxT+Hw=="],
-
-    "myfeed": ["myfeed@workspace:packages/sdk"],
 
     "nanoid": ["nanoid@6.0.1", "", { "bin": { "nanoid": "bin/nanoid.js" } }, "sha512-3wVS3i51pE2pi1k5FFL/95BGfVS0kSsvDVuGXHOtxox/TywUmtgq+3qiTOTbs9J7KfHaXPiN171k/A6dBnaXFw=="],
 

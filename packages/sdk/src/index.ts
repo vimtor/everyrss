@@ -1,7 +1,7 @@
 import { Clock, Effect, Layer, ManagedRuntime } from "effect"
 import { HttpRouter } from "effect/unstable/http"
 import { OpenApi } from "effect/unstable/httpapi"
-import { Crypto, Engine, engineLayer, Http, registry } from "@myfeed/core"
+import { Crypto, Engine, engineLayer, Http, registry } from "@feedbrew/core"
 import type {
   AuthAdapter,
   CreateUrl,
@@ -10,11 +10,11 @@ import type {
   Principal,
   RenderInput,
   StorageAdapter,
-} from "@myfeed/core"
-import { createContract, httpLayer } from "@myfeed/api"
-import { sources } from "@myfeed/plugin/sources"
+} from "@feedbrew/core"
+import { createContract, httpLayer } from "@feedbrew/api"
+import { sources } from "@feedbrew/plugin/sources"
 
-export interface MyFeedOptions {
+export interface FeedBrewOptions {
   readonly storage: StorageAdapter
   readonly auth: AuthAdapter
   readonly plugins: readonly Plugin[]
@@ -24,7 +24,7 @@ export interface MyFeedOptions {
   readonly clock?: Clock.Clock
 }
 
-export function createMyFeed(options: MyFeedOptions) {
+export function createFeedBrew(options: FeedBrewOptions) {
   const plugins = options.plugins.some((plugin) => plugin.id === "sources")
     ? options.plugins
     : [...options.plugins, sources()]
@@ -43,7 +43,9 @@ export function createMyFeed(options: MyFeedOptions) {
     disableLogger: true,
   })
   const run = <A>(
-    operation: (engine: Engine["Service"]) => Effect.Effect<A, import("@myfeed/core").MyFeedError>,
+    operation: (
+      engine: Engine["Service"],
+    ) => Effect.Effect<A, import("@feedbrew/core").FeedBrewError>,
   ) => runtime.runPromise(Effect.flatMap(Engine, operation))
 
   return {
@@ -83,8 +85,8 @@ export function createMyFeed(options: MyFeedOptions) {
   }
 }
 
-export type MyFeed = ReturnType<typeof createMyFeed>
-export { definePlugin, transform, filter } from "@myfeed/core"
+export type FeedBrew = ReturnType<typeof createFeedBrew>
+export { definePlugin, transform, filter } from "@feedbrew/core"
 export type {
   Plugin,
   Principal,
@@ -95,4 +97,4 @@ export type {
   UrlInfo,
   TransformOptions,
   TransformContext,
-} from "@myfeed/core"
+} from "@feedbrew/core"

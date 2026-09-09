@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect"
-import { definePlugin } from "@myfeed/core"
+import { definePlugin } from "@feedbrew/core"
 import { spotifyClient } from "./spotify-client.ts"
 import type { SpotifyOptions } from "./spotify-client.ts"
 import { SpotifyImages, SpotifyMetadata, spotifyReference } from "./spotify-shared.ts"

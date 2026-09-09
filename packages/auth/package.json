@@ -1,5 +1,5 @@
 {
-  "name": "@myfeed/auth",
+  "name": "@feedbrew/auth",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,7 @@
     "./http-basic": "./src/http-basic.ts"
   },
   "dependencies": {
-    "@myfeed/core": "workspace:*",
+    "@feedbrew/core": "workspace:*",
     "effect": "4.0.0-beta.107"
   }
 }

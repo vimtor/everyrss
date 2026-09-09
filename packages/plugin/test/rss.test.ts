@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
-import type { FeedDocument } from "@myfeed/core"
+import type { FeedDocument } from "@feedbrew/core"
 import { renderRss } from "../src/rss.ts"
 
 const Channel = Schema.Struct({
@@ -43,7 +43,7 @@ test("RSS round-trips CDATA terminators, Unicode, and URLs without injecting mar
       },
     ],
   }
-  const self = "https://myfeed.test/f/encoding/rss.xml?limit=50&key=a%26b"
+  const self = "https://feedbrew.test/f/encoding/rss.xml?limit=50&key=a%26b"
   const output = renderRss(document, self)
   expect(XMLValidator.validate(output)).toBe(true)
   expect(output).toContain("<![CDATA[")

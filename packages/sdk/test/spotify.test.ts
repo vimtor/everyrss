@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test"
 import { Clock, Context, Effect, Layer, Schema } from "effect"
-import { FeedDocument, Http, UrlInfo, UpstreamError } from "@myfeed/core"
-import type { JsonObject } from "@myfeed/core"
-import { apiKey } from "@myfeed/auth/api-key"
-import { spotifyAPI, spotifyFeed } from "@myfeed/plugin/spotify"
-import { rss } from "@myfeed/plugin/rss"
-import { matter } from "@myfeed/plugin/matter"
-import { json } from "@myfeed/plugin/json"
-import { memory } from "@myfeed/storage/memory"
-import { createMyFeed } from "../src/index.ts"
+import { FeedDocument, Http, UrlInfo, UpstreamError } from "@feedbrew/core"
+import type { JsonObject } from "@feedbrew/core"
+import { apiKey } from "@feedbrew/auth/api-key"
+import { spotifyAPI, spotifyFeed } from "@feedbrew/plugin/spotify"
+import { rss } from "@feedbrew/plugin/rss"
+import { matter } from "@feedbrew/plugin/matter"
+import { json } from "@feedbrew/plugin/json"
+import { memory } from "@feedbrew/storage/memory"
+import { createFeedBrew } from "../src/index.ts"
 
 test("Spotify shares canonical identity, content and branding across formats, retaining last-good pages", async () => {
   const show = "2IqXAVFR4e0Bmyjsdc8QzF"
@@ -32,7 +32,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
   }
   const response = (value: JsonObject, status = 200) =>
     Effect.succeed({ status, headers: {}, text: JSON.stringify(value) })
-  const feed = createMyFeed({
+  const feed = createFeedBrew({
     storage: memory(),
     auth: apiKey({ key: "management" }),
     clock,
@@ -94,7 +94,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
   })
   const register = (url: string, auth = true) =>
     feed.handler(
-      new Request("https://myfeed.test/api/urls", {
+      new Request("https://feedbrew.test/api/urls", {
         method: "POST",
         headers: auth
           ? { authorization: "Bearer management", "content-type": "application/json" }
@@ -110,7 +110,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
     const source = Schema.decodeUnknownSync(UrlInfo)(await created.json())
     const alias = await register(`https://open.spotify.com/intl-es/episode/${episode}`)
     expect(Schema.decodeUnknownSync(UrlInfo)(await alias.json()).id).toBe(source.id)
-    const base = `https://myfeed.test/f/${source.id}`
+    const base = `https://feedbrew.test/f/${source.id}`
     const first = await feed.handler(new Request(`${base}/feed.json`))
     expect(first.status).toBe(200)
     const document = Schema.decodeUnknownSync(FeedDocument)(await first.json())

@@ -1,8 +1,8 @@
 import { Effect, Layer, Schema } from "effect"
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/unstable/http"
 import { HttpApiBuilder, HttpApiMiddleware } from "effect/unstable/httpapi"
-import { CreateUrl, Engine, InvalidInput, Unauthorized } from "@myfeed/core"
-import type { AuthAdapter, Registry } from "@myfeed/core"
+import { CreateUrl, Engine, InvalidInput, Unauthorized } from "@feedbrew/core"
+import type { AuthAdapter, Registry } from "@feedbrew/core"
 import {
   Authentication,
   createContract,

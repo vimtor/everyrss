@@ -12,21 +12,21 @@ import {
   UpstreamError,
   UrlInfo,
   UrlPage,
-} from "@myfeed/core"
-import type { AuthAdapter, FetchedItem, Plugin, Principal, Source } from "@myfeed/core"
-import { httpBasic } from "@myfeed/auth/http-basic"
-import { apiKey } from "@myfeed/auth/api-key"
-import { create } from "@myfeed/plugin/create"
-import { rss } from "@myfeed/plugin/rss"
-import { matter } from "@myfeed/plugin/matter"
-import { json } from "@myfeed/plugin/json"
-import { sources } from "@myfeed/plugin/sources"
-import { memory } from "@myfeed/storage/memory"
-import { createMyFeed } from "../src/index.ts"
-import type { MyFeed } from "../src/index.ts"
+} from "@feedbrew/core"
+import type { AuthAdapter, FetchedItem, Plugin, Principal, Source } from "@feedbrew/core"
+import { httpBasic } from "@feedbrew/auth/http-basic"
+import { apiKey } from "@feedbrew/auth/api-key"
+import { create } from "@feedbrew/plugin/create"
+import { rss } from "@feedbrew/plugin/rss"
+import { matter } from "@feedbrew/plugin/matter"
+import { json } from "@feedbrew/plugin/json"
+import { sources } from "@feedbrew/plugin/sources"
+import { memory } from "@feedbrew/storage/memory"
+import { createFeedBrew } from "../src/index.ts"
+import type { FeedBrew } from "../src/index.ts"
 
 const principal: Principal = { subject: "admin", role: "admin" }
-const instances: MyFeed[] = []
+const instances: FeedBrew[] = []
 afterEach(async () => {
   await Promise.all(instances.splice(0).map((instance) => instance.dispose()))
 })
@@ -95,7 +95,7 @@ function fixture(
       },
     ],
   })
-  const feed = createMyFeed({
+  const feed = createFeedBrew({
     storage: memory(),
     auth,
     crypto,
@@ -135,11 +135,11 @@ function item(source: Source, title: string, time: number): FetchedItem {
   }
 }
 
-const render = (feed: MyFeed, id: string, limit = 100) =>
+const render = (feed: FeedBrew, id: string, limit = 100) =>
   feed.api.render(principal, {
     id,
     format: "rss.xml",
-    selfUrl: `https://myfeed.test/f/${id}/rss.xml`,
+    selfUrl: `https://feedbrew.test/f/${id}/rss.xml`,
     limit,
   })
 
@@ -153,9 +153,9 @@ describe("URL and feed engine", () => {
       path: `/f/${url.id}/matter.xml`,
     })
     expect(JSON.stringify(feed.openapi)).toContain("matter.xml")
-    const path = `https://myfeed.test/f/${url.id}/matter.xml`
+    const path = `https://feedbrew.test/f/${url.id}/matter.xml`
     const standard = await render(feed, url.id)
-    const jsonPath = `https://myfeed.test/f/${url.id}/feed.json`
+    const jsonPath = `https://feedbrew.test/f/${url.id}/feed.json`
     const jsonResponse = await feed.handler(new Request(jsonPath))
     const first = await feed.handler(new Request(path))
     const body = await first.text()
@@ -212,7 +212,7 @@ describe("URL and feed engine", () => {
     expect(() => matter({ limit: 0 })).toThrow()
     expect(() => matter({ limit: 101 })).toThrow()
     const { feed } = fixture([matter({ limit: 1 })])
-    const path = "https://myfeed.test/f/reading/matter.xml?limit=100"
+    const path = "https://feedbrew.test/f/reading/matter.xml?limit=100"
     const empty = await feed.handler(new Request(path))
     expect(empty.status).toBe(200)
     const body = await empty.text()
@@ -237,7 +237,7 @@ describe("URL and feed engine", () => {
     let after: string | null = null
     do {
       const response = await feed.handler(
-        new Request(`https://myfeed.test/api/feeds?limit=1${after ? `&after=${after}` : ""}`, {
+        new Request(`https://feedbrew.test/api/feeds?limit=1${after ? `&after=${after}` : ""}`, {
           headers: { authorization: "Bearer secret" },
         }),
       )
@@ -252,7 +252,7 @@ describe("URL and feed engine", () => {
       [one.id, "reading"].sort(),
     )
     expect(state.requests).toBe(0)
-    expect((await feed.handler(new Request("https://myfeed.test/api/feeds"))).status).toBe(401)
+    expect((await feed.handler(new Request("https://feedbrew.test/api/feeds"))).status).toBe(401)
   })
 
   test("URL deletion resolves aliases without registering missing sources", async () => {
@@ -260,7 +260,7 @@ describe("URL and feed engine", () => {
     const one = await feed.api.createUrl(principal, { url: "https://example.com/one" })
     const remove = (reference: string, authorization = "Bearer secret") =>
       feed.handler(
-        new Request(`https://myfeed.test/api/urls/${encodeURIComponent(reference)}`, {
+        new Request(`https://feedbrew.test/api/urls/${encodeURIComponent(reference)}`, {
           method: "DELETE",
           headers: { authorization },
         }),
@@ -286,7 +286,7 @@ describe("URL and feed engine", () => {
       apiKey({ key: "secret" }),
     )
     const one = await feed.api.createUrl(principal, { url: "https://example.com/one" })
-    const path = `https://myfeed.test/f/${one.id}/feed.json?limit=1`
+    const path = `https://feedbrew.test/f/${one.id}/feed.json?limit=1`
     expect(one.feeds.find((entry) => entry.id === one.id)?.formats).toContainEqual({
       format: "feed.json",
       path: `/f/${one.id}/feed.json`,
@@ -361,7 +361,7 @@ describe("URL and feed engine", () => {
     for (let page = 0; page < ids.length; page++) {
       const query = after === null ? "" : `&after=${after}`
       const response = await feed.handler(
-        new Request(`https://myfeed.test/api/urls?limit=1${query}`, {
+        new Request(`https://feedbrew.test/api/urls?limit=1${query}`, {
           headers: { authorization: `Basic ${btoa("admin:secret")}` },
         }),
       )
@@ -410,7 +410,7 @@ describe("URL and feed engine", () => {
     const { feed } = fixture([titles])
     const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
     const response = await feed.handler(
-      new Request(`https://myfeed.test/f/${url.id}/titles.json`, {
+      new Request(`https://feedbrew.test/f/${url.id}/titles.json`, {
         headers: { authorization: `Basic ${btoa("admin:secret")}` },
       }),
     )
@@ -470,7 +470,7 @@ describe("URL and feed engine", () => {
     await feed.api.render(other, {
       id: url.id,
       format: "rss.xml",
-      selfUrl: `https://myfeed.test/f/${url.id}/rss.xml`,
+      selfUrl: `https://feedbrew.test/f/${url.id}/rss.xml`,
       limit: 100,
     })
     expect(state.requests).toBe(1)
@@ -483,7 +483,7 @@ describe("URL and feed engine", () => {
     const input = {
       id: "combined",
       format: "rss.xml",
-      selfUrl: "https://myfeed.test/f/combined/rss.xml",
+      selfUrl: "https://feedbrew.test/f/combined/rss.xml",
       limit: 100,
     }
     const first = await feed.api.render(principal, { ...input, sourceIds: [one.id] })
@@ -520,7 +520,7 @@ describe("URL and feed engine", () => {
   test("feeds are public by default while URL management requires authentication", async () => {
     const { feed } = fixture()
     const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
-    const path = `https://myfeed.test/f/${url.id}/rss.xml`
+    const path = `https://feedbrew.test/f/${url.id}/rss.xml`
     const response = await feed.handler(new Request(path))
     expect(response.status).toBe(200)
     expect(response.headers.get("cache-control")).toStartWith("public,")
@@ -531,22 +531,25 @@ describe("URL and feed engine", () => {
         )
       ).status,
     ).toBe(304)
-    expect((await feed.handler(new Request("https://myfeed.test/f/reading/rss.xml"))).status).toBe(
-      200,
-    )
-    expect((await feed.handler(new Request(`https://myfeed.test/f/${url.id}`))).status).toBe(302)
+    expect(
+      (await feed.handler(new Request("https://feedbrew.test/f/reading/rss.xml"))).status,
+    ).toBe(200)
+    expect((await feed.handler(new Request(`https://feedbrew.test/f/${url.id}`))).status).toBe(302)
     expect((await feed.api.getFeed(anonymous, url.id)).visibility).toBe("public")
-    expect((await feed.handler(new Request("https://myfeed.test/api/urls"))).status).toBe(401)
+    expect((await feed.handler(new Request("https://feedbrew.test/api/urls"))).status).toBe(401)
     await expect(feed.api.createUrl(anonymous, { url: "https://example.com/two" })).rejects.toThrow(
       "cannot perform",
     )
     expect(
-      (await feed.handler(new Request("https://myfeed.test/api/tokens", { method: "POST" })))
+      (await feed.handler(new Request("https://feedbrew.test/api/tokens", { method: "POST" })))
         .status,
     ).toBe(404)
     expect(
-      (await feed.handler(new Request("https://myfeed.test/api/tokens/old", { method: "DELETE" })))
-        .status,
+      (
+        await feed.handler(
+          new Request("https://feedbrew.test/api/tokens/old", { method: "DELETE" }),
+        )
+      ).status,
     ).toBe(404)
   })
 
@@ -559,12 +562,14 @@ describe("URL and feed engine", () => {
         create({ id: "private", filter: () => true, visibility: "private" }),
       ])
       const url = await feed.api.createUrl(principal, { url: "https://example.com/one" })
-      const path = `https://myfeed.test/f/${url.id}/${format}`
+      const path = `https://feedbrew.test/f/${url.id}/${format}`
       const denied = await feed.handler(new Request(path))
       expect(denied.status).toBe(401)
-      expect(denied.headers.get("www-authenticate")).toBe('Basic realm="myfeed", charset="UTF-8"')
+      expect(denied.headers.get("www-authenticate")).toBe('Basic realm="feedbrew", charset="UTF-8"')
       expect((await feed.handler(new Request(`${path}?token=old`))).status).toBe(401)
-      expect((await feed.handler(new Request(`https://myfeed.test/f/${url.id}`))).status).toBe(401)
+      expect((await feed.handler(new Request(`https://feedbrew.test/f/${url.id}`))).status).toBe(
+        401,
+      )
       await expect(feed.api.getFeed(anonymous, url.id)).rejects.toThrow(
         "Authentication is required",
       )
@@ -577,11 +582,11 @@ describe("URL and feed engine", () => {
       expect(response.status).toBe(200)
       expect(response.headers.get("cache-control")).toStartWith("private,")
       expect(
-        (await feed.handler(new Request(`https://myfeed.test/f/private/${format}`, { headers })))
+        (await feed.handler(new Request(`https://feedbrew.test/f/private/${format}`, { headers })))
           .status,
       ).toBe(200)
       expect(
-        (await feed.handler(new Request(`https://myfeed.test/f/${url.id}`, { headers }))).status,
+        (await feed.handler(new Request(`https://feedbrew.test/f/${url.id}`, { headers }))).status,
       ).toBe(302)
       const conditional = { "if-none-match": response.headers.get("etag")! }
       expect((await feed.handler(new Request(path, { headers: conditional }))).status).toBe(401)
@@ -620,8 +625,8 @@ describe("URL and feed engine", () => {
     },
     {
       name: "custom header",
-      auth: apiKey({ key: "secret", header: { name: "X-MyFeed-Key" } }),
-      headers: { "x-myfeed-key": "secret" },
+      auth: apiKey({ key: "secret", header: { name: "X-FeedBrew-Key" } }),
+      headers: { "x-feedbrew-key": "secret" },
       query: "",
       rejected: ["?api_key=secret"],
     },
@@ -641,7 +646,7 @@ describe("URL and feed engine", () => {
     },
   ])("API-key authentication: $name", async ({ auth, headers, query, rejected }) => {
     const { feed } = fixture([sources({ visibility: "private" })], auth)
-    const base = "https://myfeed.test"
+    const base = "https://feedbrew.test"
     const created = await feed.handler(
       new Request(`${base}/api/urls${query}`, {
         method: "POST",
@@ -688,7 +693,7 @@ describe("URL and feed engine", () => {
 
   test("invalid supplied API keys fail on public feeds; a bad header cannot fall back to a query key", async () => {
     const { feed } = fixture([], apiKey({ key: "secret", query: "key" }))
-    const path = "https://myfeed.test/f/reading/rss.xml"
+    const path = "https://feedbrew.test/f/reading/rss.xml"
     expect((await feed.handler(new Request(path))).status).toBe(200)
     for (const authorization of ["Bearer wrong", "Basic secret", "Bearer"]) {
       expect(
@@ -709,7 +714,7 @@ describe("URL and feed engine", () => {
       "content-type": "application/json",
     }
     const invalid = await feed.handler(
-      new Request("https://myfeed.test/api/urls", {
+      new Request("https://feedbrew.test/api/urls", {
         method: "POST",
         headers,
         body: '{"url":"https://example.com/one","name":"Custom"}',
@@ -717,7 +722,7 @@ describe("URL and feed engine", () => {
     )
     expect(invalid.status).toBe(400)
     const response = await feed.handler(
-      new Request("https://myfeed.test/api/urls", {
+      new Request("https://feedbrew.test/api/urls", {
         method: "POST",
         headers,
         body: '{"url":"https://example.com/one"}',
@@ -728,7 +733,7 @@ describe("URL and feed engine", () => {
     expect(record.feeds.some((feed) => feed.formats[0]?.path === `/f/${record.id}/rss.xml`)).toBe(
       true,
     )
-    const url = `https://myfeed.test/f/${record.id}/rss.xml`
+    const url = `https://feedbrew.test/f/${record.id}/rss.xml`
     const first = await feed.handler(new Request(url, { headers }))
     const etag = first.headers.get("etag")!
     const conditional = await feed.handler(
@@ -740,7 +745,7 @@ describe("URL and feed engine", () => {
     expect(
       (
         await feed.handler(
-          new Request(`https://myfeed.test/api/urls/${record.id}`, {
+          new Request(`https://feedbrew.test/api/urls/${record.id}`, {
             method: "PATCH",
             headers,
             body: "{}",

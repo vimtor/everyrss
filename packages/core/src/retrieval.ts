@@ -1,6 +1,6 @@
 import { Clock, Effect, Schema } from "effect"
 import { FallbackError, RateLimited, RetrievalFailure, UpstreamError } from "./errors.ts"
-import type { MyFeedError } from "./errors.ts"
+import type { FeedBrewError } from "./errors.ts"
 import type { PluginContext, SourceBackend, SourceProvider } from "./plugin.ts"
 import { FetchedItems, Name } from "./schema.ts"
 import type { Source } from "./schema.ts"
@@ -26,7 +26,7 @@ export const retriever = Effect.gen(function* () {
     function* <A>(
       provider: SourceProvider,
       backends: readonly SourceBackend[],
-      run: (backend: SourceBackend) => Effect.Effect<A, MyFeedError>,
+      run: (backend: SourceBackend) => Effect.Effect<A, FeedBrewError>,
     ) {
       const failures: { backend: string; error: RetrievalFailure }[] = []
       let retryAt: number | undefined

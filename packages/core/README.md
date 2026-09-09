@@ -13,7 +13,7 @@ principal → authorize → select feed → load/revalidate URLs through ordered
 
 `Engine` is an Effect service. Infrastructure is supplied through `Storage`,
 `Http`, `Crypto`, and `Clock`. Expected failures are schema-defined errors.
-The `myfeed` SDK in `packages/sdk` bridges operations to Promises and Fetch handlers.
+The `feedbrew` SDK in `packages/sdk` bridges operations to Promises and Fetch handlers.
 
 ## URL registration
 
@@ -30,7 +30,7 @@ URL, ID, and generated feed links; backend identities stay internal.
 
 - Provider freshness drives revalidation. YouTube RSS uses HTTP cache headers,
   falling back to 15 minutes.
-- The `@myfeed/plugin/fallback` plugin composes ordered retrieval backends for one canonical provider.
+- The `@feedbrew/plugin/fallback` plugin composes ordered retrieval backends for one canonical provider.
   URL resolution and fetching both use the chain.
 - Backend cooldowns are shared by backend/configuration identity. Only the backend owning the
   cached representation receives its validators; a switch refetches content.

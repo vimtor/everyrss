@@ -1,14 +1,14 @@
 {
-  "name": "@myfeed/cli",
+  "name": "@feedbrew/cli",
   "version": "0.1.0",
   "license": "MIT",
   "bin": {
-    "myfeed": "./src/index.ts"
+    "feedbrew": "./src/index.ts"
   },
   "type": "module",
   "dependencies": {
     "@clack/prompts": "1.7.0",
-    "@myfeed/core": "workspace:*",
+    "@feedbrew/core": "workspace:*",
     "effect": "4.0.0-beta.107",
     "incur": "0.5.1"
   }

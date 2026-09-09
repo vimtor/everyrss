@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
-import type { FeedDocument, Item, PluginContext, Source } from "@myfeed/core"
+import type { FeedDocument, Item, PluginContext, Source } from "@feedbrew/core"
 import { renderRss, rss } from "../src/rss.ts"
 import { parseYouTube, youtubeFeed } from "../src/youtube.ts"
 
@@ -91,7 +91,7 @@ test("Matter-style RSS has the channel logo and only the newest standard watch v
     plugin.feedTransforms[0].apply(document(retained.filter((item) => item !== null)), context),
   )
   const renderer = rss({ limit: 1 }).renderers[0]
-  const output = renderer.render(branded, "https://myfeed.test/f/channel/rss.xml")
+  const output = renderer.render(branded, "https://feedbrew.test/f/channel/rss.xml")
   expect(renderer.contentType).toBe("application/xml; charset=utf-8")
   expect(output).toContain("<title><![CDATA[Example & Co]]></title>")
   expect(output).toContain("<description><![CDATA[Latest videos]]></description>")
@@ -123,9 +123,9 @@ test("Matter-style RSS has the channel logo and only the newest standard watch v
   ])
   expect(requests).toEqual([source.url])
   expect(branded.items).toHaveLength(2)
-  expect(renderRss(branded, "https://myfeed.test/f/channel/rss.xml").match(/<item>/g)).toHaveLength(
-    2,
-  )
+  expect(
+    renderRss(branded, "https://feedbrew.test/f/channel/rss.xml").match(/<item>/g),
+  ).toHaveLength(2)
 })
 
 test("an all-Shorts channel renders an empty feed with its logo", async () => {
@@ -143,7 +143,7 @@ test("an all-Shorts channel renders an empty feed with its logo", async () => {
   const branded = await Effect.runPromise(
     youtubeFeed().feedTransforms[0].apply(document([]), context),
   )
-  const output = renderRss(branded, "https://myfeed.test/f/channel/rss.xml", { limit: 1 })
+  const output = renderRss(branded, "https://feedbrew.test/f/channel/rss.xml", { limit: 1 })
   expect(XMLValidator.validate(output)).toBe(true)
   expect(output).toContain("<image>")
   expect(output).not.toContain("<item>")

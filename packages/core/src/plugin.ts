@@ -1,6 +1,6 @@
 import type { Effect, Schema } from "effect"
 import { InvalidInput } from "./errors.ts"
-import type { MyFeedError } from "./errors.ts"
+import type { FeedBrewError } from "./errors.ts"
 import type { FeedDocument, FetchedItem, Item, Source } from "./schema.ts"
 import type { Http } from "./services.ts"
 
@@ -31,12 +31,15 @@ export interface SourceBackend {
   readonly id: string
   readonly revision: string
   readonly matches: (url: URL) => boolean
-  readonly resolve: (url: URL, context: PluginContext) => Effect.Effect<ResolvedSource, MyFeedError>
+  readonly resolve: (
+    url: URL,
+    context: PluginContext,
+  ) => Effect.Effect<ResolvedSource, FeedBrewError>
   readonly fetch: (
     source: Source,
     state: FetchState,
     context: PluginContext,
-  ) => Effect.Effect<SourceResult, MyFeedError>
+  ) => Effect.Effect<SourceResult, FeedBrewError>
 }
 
 /** Backends within a provider share canonical source and item identities. */
@@ -58,7 +61,7 @@ export interface ItemTransform {
     item: Item,
     source: Source,
     context: PluginContext,
-  ) => Effect.Effect<Item | null, MyFeedError>
+  ) => Effect.Effect<Item | null, FeedBrewError>
 }
 
 export interface FeedTransform {
@@ -68,7 +71,7 @@ export interface FeedTransform {
   readonly apply: (
     document: FeedDocument,
     context: PluginContext,
-  ) => Effect.Effect<FeedDocument, MyFeedError>
+  ) => Effect.Effect<FeedDocument, FeedBrewError>
 }
 
 export interface FeedDefinition {
@@ -96,7 +99,7 @@ export interface Renderer {
   readonly render: (
     document: FeedDocument,
     selfUrl: string,
-  ) => string | Effect.Effect<string, MyFeedError>
+  ) => string | Effect.Effect<string, FeedBrewError>
 }
 
 export interface Plugin {

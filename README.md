@@ -1,4 +1,6 @@
-# myfeed
+# FeedBrew
+
+Your sources. Your recipe. <https://feedbrew.sh>
 
 An embeddable feed engine and self-hostable server. Add URLs; plugins turn their
 content into feeds. TypeScript, Effect 4, Bun, Cloudflare Workers and D1.
@@ -42,7 +44,7 @@ In another terminal:
 
 ```sh
 bun run cli auth
-# Press Enter for localhost; enter the MYFEED_API_KEY from .dev.vars.
+# Press Enter for localhost; enter the FEEDBREW_API_KEY from .dev.vars.
 
 bun run cli add https://www.youtube.com/@veritasium
 bun run cli add https://www.youtube.com/@3blue1brown
@@ -109,7 +111,7 @@ parent show. See [Spotify setup](packages/plugin/README.md#spotify-podcasts).
 
 DELETE accepts a registered ID or a percent-encoded HTTP(S) URL in `{id}`.
 Provider aliases resolve to an existing registration. An unregistered URL returns
-`404`; deleting by URL never creates a registration. `myfeed remove` handles encoding.
+`404`; deleting by URL never creates a registration. `feedbrew remove` handles encoding.
 
 Feed `limit` defaults to 50 and accepts 1–100. Filtering and sorting happen before
 the limit. Responses include deterministic ETags and support `If-None-Match`.
@@ -122,18 +124,18 @@ request limit; RSS has no additional item cap.
 uses the current render time (one-second precision), so its ETag changes each
 second even when content is unchanged. Retrieval and transformation caches stay
 shared with RSS and JSON; those formats retain stable ETags. No item dates are
-rewritten. Install it with `matter()` from `@myfeed/plugin/matter`.
+rewritten. Install it with `matter()` from `@feedbrew/plugin/matter`.
 
 RSS uses `application/xml; charset=utf-8` and a compact RSS 2.0 structure:
 CDATA titles and summaries, URL GUIDs, publish dates, and a channel image.
 
 ## Authentication
 
-Choose an adapter in `createMyFeed({ auth, ... })`:
+Choose an adapter in `createFeedBrew({ auth, ... })`:
 
 ```ts
-import { httpBasic } from "@myfeed/auth/http-basic"
-import { apiKey } from "@myfeed/auth/api-key"
+import { httpBasic } from "@feedbrew/auth/http-basic"
+import { apiKey } from "@feedbrew/auth/api-key"
 
 const basic = httpBasic({ username: "admin", password: "your-password" })
 const bearer = apiKey({ key: "your-api-key" })
@@ -161,7 +163,7 @@ custom-adapter contracts.
 
 ## CLI
 
-The package provides the `myfeed` executable. In this repository, use `bun run cli`:
+The package provides the `feedbrew` executable. In this repository, use `bun run cli`:
 
 ```sh
 bun run cli auth
@@ -174,13 +176,13 @@ bun run cli remove https://www.youtube.com/@veritasium
 
 `auth` asks for the server URL first (pre-filled with your saved URL, or `http://localhost:8787` on first use),
 then a masked API token. It verifies access before saving
-`$XDG_CONFIG_HOME/myfeed/config.json` or `~/.config/myfeed/config.json`, with
+`$XDG_CONFIG_HOME/feedbrew/config.json` or `~/.config/feedbrew/config.json`, with
 user-only permissions. The CLI uses API-key authentication, Bearer by default.
-For scripts, `MYFEED_URL` and `MYFEED_API_KEY` override saved settings.
+For scripts, `FEEDBREW_URL` and `FEEDBREW_API_KEY` override saved settings.
 All CLI commands support noninteractive use. Authenticate without prompts with
-`myfeed auth "$TOKEN" [--base-url URL]`; URL precedence is `--base-url`,
-`MYFEED_URL`, the saved URL, then `http://localhost:8787`.
-Bare `myfeed auth` keeps the interactive prompts.
+`feedbrew auth "$TOKEN" [--base-url URL]`; URL precedence is `--base-url`,
+`FEEDBREW_URL`, the saved URL, then `http://localhost:8787`.
+Bare `feedbrew auth` keeps the interactive prompts.
 
 `list` returns all individual and configured feeds, following pagination.
 `get` returns `{ id, title, description, link, image?, items }` as JSON by default and
@@ -204,23 +206,23 @@ bun run cli request api/urls -X POST -d '{"url":"https://www.youtube.com/@verita
 ```
 
 Incur reads the server's OpenAPI document to discover commands and schemas.
-Optional `MYFEED_API_KEY_HEADER` and `MYFEED_API_KEY_SCHEME` match custom API-key
+Optional `FEEDBREW_API_KEY_HEADER` and `FEEDBREW_API_KEY_SCHEME` match custom API-key
 header settings; custom headers default to the raw key. See [CLI details](packages/cli/README.md).
 
 ## Embed
 
-The `myfeed` SDK lives in `packages/sdk`. It exposes the engine through
-`createMyFeed()`, a Fetch handler, Promise APIs, and Effect services.
+The `feedbrew` SDK lives in `packages/sdk`. It exposes the engine through
+`createFeedBrew()`, a Fetch handler, Promise APIs, and Effect services.
 
 ```ts
-import { createMyFeed } from "myfeed"
-import { httpBasic } from "@myfeed/auth/http-basic"
-import { memory } from "@myfeed/storage/memory"
-import { rss } from "@myfeed/plugin/rss"
-import { json } from "@myfeed/plugin/json"
-import { youtubeRSS, youtubeFeed } from "@myfeed/plugin/youtube"
+import { createFeedBrew } from "feedbrew"
+import { httpBasic } from "@feedbrew/auth/http-basic"
+import { memory } from "@feedbrew/storage/memory"
+import { rss } from "@feedbrew/plugin/rss"
+import { json } from "@feedbrew/plugin/json"
+import { youtubeRSS, youtubeFeed } from "@feedbrew/plugin/youtube"
 
-const feed = createMyFeed({
+const feed = createFeedBrew({
   storage: memory(),
   auth: httpBasic({ username: "admin", password: "example-password" }),
   plugins: [youtubeRSS(), youtubeFeed(), rss(), json()],
@@ -237,7 +239,7 @@ await feed.dispose()
 ```
 
 `feed.api` exposes in-process operations. They accept an explicit `Principal`
-and apply the same policy as HTTP requests. `feed.layer` and `myfeed/effect`
+and apply the same policy as HTTP requests. `feed.layer` and `feedbrew/effect`
 expose the Effect services for native Effect applications.
 
 The engine owns one shared source catalog per storage instance. The server uses
@@ -248,18 +250,18 @@ registrations and supply these selections. See
 [application boundaries](packages/core/README.md#application-boundaries).
 
 `sources()` is included by default and generates one public feed per URL.
-Import it from `@myfeed/plugin/sources` and include
+Import it from `@feedbrew/plugin/sources` and include
 `sources({ visibility: "private" })` to require authentication. Use `create()`
-from `@myfeed/plugin/create` to define a feed from selected sources, with its own
+from `@feedbrew/plugin/create` to define a feed from selected sources, with its own
 visibility setting.
 
 ## Compose retrieval and transformations
 
 ```ts
-import { transform, filter } from "myfeed"
-import { fallback } from "@myfeed/plugin/fallback"
-import { youtubeRSS, youtubeAPI, hideShorts } from "@myfeed/plugin/youtube"
-import { rss } from "@myfeed/plugin/rss"
+import { transform, filter } from "feedbrew"
+import { fallback } from "@feedbrew/plugin/fallback"
+import { youtubeRSS, youtubeAPI, hideShorts } from "@feedbrew/plugin/youtube"
+import { rss } from "@feedbrew/plugin/rss"
 
 const plugins = [
   fallback([youtubeRSS(), youtubeAPI({ apiKey: "your-key" })]),
@@ -295,7 +297,7 @@ See [plugin development](packages/plugin/README.md),
 packages/
   core/       Schemas, services, plugin contracts, cache and feed engine
   api/        Effect HTTP contract, handlers, generated typed client
-  sdk/        Public myfeed SDK: createMyFeed, Fetch handler, Promise and Effect APIs
+  sdk/        Public FeedBrew SDK: createFeedBrew, Fetch handler, Promise and Effect APIs
   plugin/     YouTube retrieval/branding, hideShorts, sources, create, fallback, RSS, JSON
   storage/    Memory and D1 adapters, SQL migrations
   auth/       HTTP Basic and API-key adapters

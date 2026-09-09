@@ -3,7 +3,7 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { Schema } from "effect"
-import { FeedDocument, FeedLink, JsonObject, UrlInfo } from "@myfeed/core"
+import { FeedDocument, FeedLink, JsonObject, UrlInfo } from "@feedbrew/core"
 import { connection, readConfig, writeConfig } from "../src/config.ts"
 
 const directories: string[] = []
@@ -14,7 +14,7 @@ afterEach(async () => {
 })
 
 async function directory() {
-  const path = await mkdtemp(join(tmpdir(), "myfeed-cli-"))
+  const path = await mkdtemp(join(tmpdir(), "feedbrew-cli-"))
   directories.push(path)
   return path
 }
@@ -24,10 +24,10 @@ async function invoke(home: string, args: string[], overrides?: Readonly<Record<
     Object.entries({ ...Bun.env, XDG_CONFIG_HOME: home }).filter(
       ([key]) =>
         ![
-          "MYFEED_URL",
-          "MYFEED_API_KEY",
-          "MYFEED_API_KEY_HEADER",
-          "MYFEED_API_KEY_SCHEME",
+          "FEEDBREW_URL",
+          "FEEDBREW_API_KEY",
+          "FEEDBREW_API_KEY_HEADER",
+          "FEEDBREW_API_KEY_SCHEME",
         ].includes(key),
     ),
   )
@@ -49,7 +49,7 @@ async function invoke(home: string, args: string[], overrides?: Readonly<Record<
 }
 
 test("config persists privately, environment overrides it, malformed credentials stay out of errors", async () => {
-  const path = join(await directory(), "myfeed", "config.json")
+  const path = join(await directory(), "feedbrew", "config.json")
   expect(await readConfig(path)).toBeUndefined()
   await writeConfig({ url: "http://localhost:8787/", apiKey: "saved-token" }, path)
   expect((await stat(path)).mode & 0o777).toBe(0o600)
@@ -58,7 +58,10 @@ test("config persists privately, environment overrides it, malformed credentials
     apiKey: "saved-token",
   })
   expect(
-    await connection({ MYFEED_URL: "https://feeds.example.com", MYFEED_API_KEY: "override" }, path),
+    await connection(
+      { FEEDBREW_URL: "https://feeds.example.com", FEEDBREW_API_KEY: "override" },
+      path,
+    ),
   ).toEqual({ url: "https://feeds.example.com", apiKey: "override" })
   await writeConfig({ url: "http://localhost:8789", apiKey: "replacement" }, path)
   expect((await readConfig(path))?.apiKey).toBe("replacement")
@@ -66,7 +69,7 @@ test("config persists privately, environment overrides it, malformed credentials
   await expect(readConfig(path)).rejects.toMatchObject({ code: "INVALID_CONFIG" })
   await expect(readConfig(path)).rejects.not.toThrow("sensitive-value")
   await expect(
-    connection({ MYFEED_PASSWORD: "legacy" }, join(await directory(), "missing")),
+    connection({ FEEDBREW_PASSWORD: "legacy" }, join(await directory(), "missing")),
   ).rejects.toMatchObject({ code: "NOT_AUTHENTICATED" })
 })
 
@@ -130,7 +133,7 @@ test("commands share saved API-key auth, traverse feed pages, and preserve URL a
   const home = await directory()
   await writeConfig(
     { url: server.url.toString(), apiKey: "saved-token" },
-    join(home, "myfeed", "config.json"),
+    join(home, "feedbrew", "config.json"),
   )
   const add = await invoke(home, ["add", "https://www.youtube.com/@channel", "--json"])
   expect(add.code).toBe(0)
@@ -177,13 +180,13 @@ test("noninteractive auth verifies and saves tokens, failed auth preserves confi
   })
   servers.push(server)
   const home = await directory()
-  const path = join(home, "myfeed", "config.json")
+  const path = join(home, "feedbrew", "config.json")
   const url = server.url.toString().replace(/\/$/, "")
   const auth = await invoke(
     home,
     ["auth", "script-token", "--base-url", url, "--json", "--full-output"],
     {
-      MYFEED_URL: "http://127.0.0.1:1",
+      FEEDBREW_URL: "http://127.0.0.1:1",
     },
   )
   expect(auth.code).toBe(0)
@@ -207,10 +210,12 @@ test("noninteractive auth verifies and saves tokens, failed auth preserves confi
   expect(invalidUrl.code).toBe(1)
   expect(requests).toHaveLength(2)
   const freshHome = await directory()
-  const tokenOnly = await invoke(freshHome, ["auth", "script-token", "--json"], { MYFEED_URL: url })
+  const tokenOnly = await invoke(freshHome, ["auth", "script-token", "--json"], {
+    FEEDBREW_URL: url,
+  })
   expect(tokenOnly.code).toBe(0)
   expect(tokenOnly.stderr).toBe("")
-  expect(await readConfig(join(freshHome, "myfeed", "config.json"))).toEqual({
+  expect(await readConfig(join(freshHome, "feedbrew", "config.json"))).toEqual({
     url,
     apiKey: "script-token",
   })
@@ -218,7 +223,7 @@ test("noninteractive auth verifies and saves tokens, failed auth preserves confi
   expect(savedUrl.code).toBe(0)
   expect(Schema.decodeSync(Schema.fromJsonString(JsonObject))(savedUrl.stdout).url).toBe(url)
   await writeConfig({ url: "http://127.0.0.1:1", apiKey: "script-token" }, path)
-  const envOverride = await invoke(home, ["auth", "script-token", "--json"], { MYFEED_URL: url })
+  const envOverride = await invoke(home, ["auth", "script-token", "--json"], { FEEDBREW_URL: url })
   expect(envOverride.code).toBe(0)
   expect((await readConfig(path))?.url).toBe(url)
   await writeFile(path, "invalid JSON")
@@ -242,5 +247,5 @@ test("offline help works without config and noninteractive auth requires a token
   expect(Schema.decodeSync(Schema.fromJsonString(JsonObject))(auth.stdout).code).toBe(
     "TOKEN_REQUIRED",
   )
-  expect(await readConfig(join(home, "myfeed", "config.json"))).toBeUndefined()
+  expect(await readConfig(join(home, "feedbrew", "config.json"))).toBeUndefined()
 })

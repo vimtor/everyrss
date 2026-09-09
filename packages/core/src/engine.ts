@@ -2,7 +2,7 @@ import { Clock, Context, Effect, Layer, Schema } from "effect"
 import { cacheLayer } from "./cache.ts"
 import { defaultPolicy } from "./auth.ts"
 import { InvalidInput, NotFound, Unauthorized, Unavailable, UpstreamError } from "./errors.ts"
-import type { MyFeedError } from "./errors.ts"
+import type { FeedBrewError } from "./errors.ts"
 import type { FeedDefinition, PluginContext, Registry } from "./plugin.ts"
 import { CreateUrl, FeedDocument, Identifier, Item, UrlReference } from "./schema.ts"
 import type { FeedLink, Principal, Source, UrlInfo } from "./schema.ts"
@@ -22,28 +22,28 @@ export interface RenderInput {
 export class Engine extends Context.Service<
   Engine,
   {
-    createUrl(principal: Principal, input: CreateUrl): Effect.Effect<UrlInfo, MyFeedError>
-    listUrls(principal: Principal): Effect.Effect<readonly UrlInfo[], MyFeedError>
-    getUrl(principal: Principal, id: string): Effect.Effect<UrlInfo, MyFeedError>
-    deleteUrl(principal: Principal, id: string): Effect.Effect<void, MyFeedError>
+    createUrl(principal: Principal, input: CreateUrl): Effect.Effect<UrlInfo, FeedBrewError>
+    listUrls(principal: Principal): Effect.Effect<readonly UrlInfo[], FeedBrewError>
+    getUrl(principal: Principal, id: string): Effect.Effect<UrlInfo, FeedBrewError>
+    deleteUrl(principal: Principal, id: string): Effect.Effect<void, FeedBrewError>
     listFeeds(
       principal: Principal,
       sourceIds?: readonly string[],
-    ): Effect.Effect<readonly FeedLink[], MyFeedError>
+    ): Effect.Effect<readonly FeedLink[], FeedBrewError>
     getFeed(
       principal: Principal,
       id: string,
       sourceIds?: readonly string[],
-    ): Effect.Effect<FeedDefinition, MyFeedError>
+    ): Effect.Effect<FeedDefinition, FeedBrewError>
     render(
       principal: Principal,
       input: RenderInput,
     ): Effect.Effect<
       { body: string; contentType: string; etag: string; visibility: "public" | "private" },
-      MyFeedError
+      FeedBrewError
     >
   }
->()("@myfeed/core/Engine") {}
+>()("@feedbrew/core/Engine") {}
 
 export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) {
   return Layer.effect(

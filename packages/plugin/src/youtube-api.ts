@@ -1,6 +1,6 @@
 import { DateTime, Effect, Schema } from "effect"
-import { definePlugin, InvalidInput, NotFound, UpstreamError } from "@myfeed/core"
-import type { FetchedItem, PluginContext } from "@myfeed/core"
+import { definePlugin, InvalidInput, NotFound, UpstreamError } from "@feedbrew/core"
+import type { FetchedItem, PluginContext } from "@feedbrew/core"
 import {
   canonicalChannel,
   channelFromUrl,

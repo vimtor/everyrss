@@ -12,7 +12,7 @@ export const Config = Schema.Struct({
 export type Config = typeof Config.Type
 
 export function configPath() {
-  return join(Bun.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "myfeed", "config.json")
+  return join(Bun.env.XDG_CONFIG_HOME ?? join(homedir(), ".config"), "feedbrew", "config.json")
 }
 
 export function serverUrl(value: string): string {
@@ -43,7 +43,8 @@ function decodeConfig(value: Config): Config {
   } catch {
     throw new Errors.IncurError({
       code: "INVALID_CONFIG",
-      message: "Invalid myfeed configuration. Run myfeed auth to save a server URL and API token.",
+      message:
+        "Invalid FeedBrew configuration. Run feedbrew auth to save a server URL and API token.",
     })
   }
 }
@@ -61,7 +62,7 @@ export async function readConfig(path = configPath()): Promise<Config | undefine
   } catch {
     throw new Errors.IncurError({
       code: "INVALID_CONFIG",
-      message: `Invalid configuration in ${path}. Run myfeed auth to replace it.`,
+      message: `Invalid configuration in ${path}. Run feedbrew auth to replace it.`,
     })
   }
 }
@@ -88,14 +89,14 @@ export async function connection(
   path = configPath(),
 ) {
   const saved =
-    env.MYFEED_URL !== undefined && env.MYFEED_API_KEY !== undefined
+    env.FEEDBREW_URL !== undefined && env.FEEDBREW_API_KEY !== undefined
       ? undefined
       : await readConfig(path)
-  const apiKey = env.MYFEED_API_KEY ?? saved?.apiKey
+  const apiKey = env.FEEDBREW_API_KEY ?? saved?.apiKey
   if (apiKey === undefined)
     throw new Errors.IncurError({
       code: "NOT_AUTHENTICATED",
-      message: "No API token configured. Run myfeed auth.",
+      message: "No API token configured. Run feedbrew auth.",
     })
-  return decodeConfig({ url: env.MYFEED_URL ?? saved?.url ?? defaultUrl, apiKey })
+  return decodeConfig({ url: env.FEEDBREW_URL ?? saved?.url ?? defaultUrl, apiKey })
 }

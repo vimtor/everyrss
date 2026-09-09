@@ -29,7 +29,7 @@ export class Storage extends Context.Service<
     getCooldown(backendKey: string): Effect.Effect<number, StorageError>
     setCooldown(backendKey: string, until: number): Effect.Effect<void, StorageError>
   }
->()("@myfeed/core/Storage") {}
+>()("@feedbrew/core/Storage") {}
 
 export type StorageAdapter = Layer.Layer<Storage>
 
@@ -53,7 +53,7 @@ export class Http extends Context.Service<
       headers?: Readonly<Record<string, string>>,
     ): Effect.Effect<HttpReply, UpstreamError>
   }
->()("@myfeed/core/Http") {
+>()("@feedbrew/core/Http") {
   static readonly layer = Layer.effect(
     Http,
     Effect.gen(function* () {
@@ -99,7 +99,7 @@ export class Crypto extends Context.Service<
     id: Effect.Effect<string>
     hash(value: string): Effect.Effect<string, StorageError>
   }
->()("@myfeed/core/Crypto") {
+>()("@feedbrew/core/Crypto") {
   static readonly layer = Layer.succeed(Crypto, {
     id: Effect.sync(() => nanoid()),
     hash: (value) =>

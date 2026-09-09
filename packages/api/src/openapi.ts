@@ -1,5 +1,5 @@
 import { Schema } from "effect"
-import { JsonObject } from "@myfeed/core"
+import { JsonObject } from "@feedbrew/core"
 
 const constraints = new Set([
   "minLength",

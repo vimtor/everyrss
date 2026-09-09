@@ -7,13 +7,13 @@ plugin; articles and newsletter issues use the same item contract.
 ## Fallback
 
 ```ts
-import { fallback } from "@myfeed/plugin/fallback"
-import { youtubeRSS, youtubeAPI } from "@myfeed/plugin/youtube"
+import { fallback } from "@feedbrew/plugin/fallback"
+import { youtubeRSS, youtubeAPI } from "@feedbrew/plugin/youtube"
 
 const youtube = fallback([youtubeRSS(), youtubeAPI({ apiKey: "your-key" })])
 ```
 
-Use the resulting plugin in `createMyFeed({ plugins: [...] })`. Each child must
+Use the resulting plugin in `createFeedBrew({ plugins: [...] })`. Each child must
 provide exactly one logical provider, and all children must share its ID.
 Backends run in array order. The first complete, schema-valid result wins.
 
@@ -36,7 +36,7 @@ budget. Ordinary retrieval plugins work independently, without `fallback()`.
 ## Generic transformations
 
 ```ts
-import { transform, filter } from "myfeed"
+import { transform, filter } from "feedbrew"
 
 const plugins = [
   transform((item) => ({ ...item, title: item.title.trim() })),
@@ -116,8 +116,8 @@ require the application's configured authentication.
 `create()` defines a feed from the source catalog supplied to feed generation:
 
 ```ts
-import { create } from "@myfeed/plugin/create"
-import { sources } from "@myfeed/plugin/sources"
+import { create } from "@feedbrew/plugin/create"
+import { sources } from "@feedbrew/plugin/sources"
 
 sources()
 
@@ -140,7 +140,7 @@ Low-level plugins can register `transforms`, `feedTransforms`, `feeds`, and
 `renderers` through `definePlugin()`. Effect callbacks and typed errors are
 supported directly. RSS is an ordinary renderer plugin.
 Renderer callbacks can return a string or an Effect; Effects run in the engine's
-runtime, including its injected clock, and may fail with typed myfeed errors.
+runtime, including its injected clock, and may fail with typed FeedBrew errors.
 
 `rss({ limit: 1 })` caps RSS output at the newest item after transformations.
 Without a configured cap, `rss()` uses the request's limit. RSS emits
@@ -157,8 +157,8 @@ come from item timestamps, keeping output and ETags deterministic.
 ### Matter renderer
 
 ```ts
-import { matter } from "@myfeed/plugin/matter"
-import { rss } from "@myfeed/plugin/rss"
+import { matter } from "@feedbrew/plugin/matter"
+import { rss } from "@feedbrew/plugin/rss"
 
 const renderers = [rss(), matter()]
 ```
@@ -182,8 +182,8 @@ to opt in. The former Worker-specific Lourlo date override has been removed.
 ### YouTube feed-reader compatibility
 
 ```ts
-import { rss } from "@myfeed/plugin/rss"
-import { youtubeRSS, youtubeFeed } from "@myfeed/plugin/youtube"
+import { rss } from "@feedbrew/plugin/rss"
+import { youtubeRSS, youtubeFeed } from "@feedbrew/plugin/youtube"
 
 const plugins = [youtubeRSS(), youtubeFeed(), rss()]
 ```
@@ -207,7 +207,7 @@ the channel image and honors its own request limit.
 The RSS structure is covered by fixtures and local verification; ingestion
 inside Matter requires testing with Matter itself.
 
-`json()` from `@myfeed/plugin/json` renders the native myfeed document at
+`json()` from `@feedbrew/plugin/json` renders the native FeedBrew document at
 `/f/{id}/feed.json` with content type `application/json`. It returns
 `{ id, title, description, link, image?, items }`; items preserve local/upstream IDs,
 provider metadata, images, and Unix-millisecond timestamps. Like RSS, it applies
@@ -220,7 +220,7 @@ OpenAPI. Custom JSON renderers can supply `Renderer.schema` for typed documentat
 ### Spotify podcasts
 
 ```ts
-import { spotifyAPI, spotifyFeed } from "@myfeed/plugin/spotify"
+import { spotifyAPI, spotifyFeed } from "@feedbrew/plugin/spotify"
 
 const plugins = [
   spotifyAPI({ clientId: "your-client-id", clientSecret: "your-client-secret", market: "ES" }),
@@ -272,17 +272,17 @@ Spotify-only aggregates use the newest episode's parent show's profile artwork;
 mixed aggregates retain their existing branding. Artwork is cached for one hour;
 missing artwork is allowed, invalid responses are typed upstream errors.
 
-| Import                       | Exports                                                 |
-| ---------------------------- | ------------------------------------------------------- |
-| `myfeed` or `@myfeed/plugin` | `transform`, `filter`, `definePlugin`                   |
-| `@myfeed/plugin/youtube`     | `youtubeRSS`, `youtubeAPI`, `youtubeFeed`, `hideShorts` |
-| `@myfeed/plugin/spotify`     | `spotifyAPI`, `spotifyFeed`, `SpotifyMetadata`          |
-| `@myfeed/plugin/sources`     | `sources`                                               |
-| `@myfeed/plugin/create`      | `create`                                                |
-| `@myfeed/plugin/fallback`    | `fallback`                                              |
-| `@myfeed/plugin/rss`         | `rss`                                                   |
-| `@myfeed/plugin/matter`      | `matter`                                                |
-| `@myfeed/plugin/json`        | `json`                                                  |
+| Import                           | Exports                                                 |
+| -------------------------------- | ------------------------------------------------------- |
+| `feedbrew` or `@feedbrew/plugin` | `transform`, `filter`, `definePlugin`                   |
+| `@feedbrew/plugin/youtube`       | `youtubeRSS`, `youtubeAPI`, `youtubeFeed`, `hideShorts` |
+| `@feedbrew/plugin/spotify`       | `spotifyAPI`, `spotifyFeed`, `SpotifyMetadata`          |
+| `@feedbrew/plugin/sources`       | `sources`                                               |
+| `@feedbrew/plugin/create`        | `create`                                                |
+| `@feedbrew/plugin/fallback`      | `fallback`                                              |
+| `@feedbrew/plugin/rss`           | `rss`                                                   |
+| `@feedbrew/plugin/matter`        | `matter`                                                |
+| `@feedbrew/plugin/json`          | `json`                                                  |
 
 YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data
 API does not supply that classification; its items use `kind: "unknown"`.

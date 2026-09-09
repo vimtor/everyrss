@@ -85,7 +85,7 @@ export class StorageError extends Schema.TaggedError<StorageError>()(
   { httpApiStatus: 500 },
 ) {}
 
-export type MyFeedError =
+export type FeedBrewError =
   | InvalidInput
   | Unauthorized
   | Forbidden

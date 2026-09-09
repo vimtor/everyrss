@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
 import { XMLParser } from "fast-xml-parser"
-import { definePlugin, filter, UpstreamError } from "@myfeed/core"
+import { definePlugin, filter, UpstreamError } from "@feedbrew/core"
 import {
   canonicalChannel,
   channelFromUrl,

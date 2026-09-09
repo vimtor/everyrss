@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: myfeed-production
+  group: feedbrew-production
   cancel-in-progress: false
 
 jobs:
@@ -47,4 +47,4 @@ jobs:
           bunx wrangler d1 migrations apply myfeed --remote
           bunx wrangler deploy
       - name: Verify health
-        run: curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --max-time 20 https://myfeed.victor-navarro-f9c.workers.dev/health
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --max-time 20 https://feedbrew.sh/health

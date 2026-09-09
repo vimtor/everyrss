@@ -1,5 +1,5 @@
-import { definePlugin } from "@myfeed/core"
-import type { FeedDefinition, Source } from "@myfeed/core"
+import { definePlugin } from "@feedbrew/core"
+import type { FeedDefinition, Source } from "@feedbrew/core"
 
 export function sources(options: { readonly visibility?: "public" | "private" } = {}) {
   const definition = (source: Source): FeedDefinition => ({

@@ -1,16 +1,16 @@
 import { Schema } from "effect"
 import { Errors, Fetch } from "incur"
-import { FeedDocument, FeedPage, JsonObject, UrlInfo, UrlPage } from "@myfeed/core"
-import type { FeedLink } from "@myfeed/core"
+import { FeedDocument, FeedPage, JsonObject, UrlInfo, UrlPage } from "@feedbrew/core"
+import type { FeedLink } from "@feedbrew/core"
 import type { Config } from "./config.ts"
 
 export function createClient(
   config: Config,
   env: Readonly<Record<string, string | undefined>> = Bun.env,
 ) {
-  const header = env.MYFEED_API_KEY_HEADER ?? "authorization"
+  const header = env.FEEDBREW_API_KEY_HEADER ?? "authorization"
   const scheme =
-    env.MYFEED_API_KEY_SCHEME ?? (header.toLowerCase() === "authorization" ? "Bearer" : "")
+    env.FEEDBREW_API_KEY_SCHEME ?? (header.toLowerCase() === "authorization" ? "Bearer" : "")
   const source = Fetch.fromRequest(config.url, {
     headers: { [header]: scheme === "" ? config.apiKey : `${scheme} ${config.apiKey}` },
   })
@@ -21,7 +21,7 @@ export function createClient(
       throw new Errors.IncurError({
         code: "CONNECTION_FAILED",
         message: `Could not reach ${config.url}.`,
-        hint: "Check the server URL and connection; run myfeed auth to reconfigure.",
+        hint: "Check the server URL and connection; run feedbrew auth to reconfigure.",
       })
     }
   }
@@ -37,7 +37,7 @@ export function createClient(
         code: `HTTP_${response.status}`,
         message:
           response.status === 401 || response.status === 403
-            ? `${message}. Run myfeed auth to check your API token.`
+            ? `${message}. Run feedbrew auth to check your API token.`
             : message,
         retryable: response.status >= 500,
       })

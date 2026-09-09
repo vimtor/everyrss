@@ -5,6 +5,13 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-09-06",
   "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "feedbrew.sh",
+      "custom_domain": true,
+      "zone_id": "a6244e1ffab115d87f02151fd107d138",
+    },
+  ],
   "minify": true,
   "d1_databases": [
     {

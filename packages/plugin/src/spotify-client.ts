@@ -1,6 +1,6 @@
 import { Effect, Schema, Semaphore } from "effect"
-import { InvalidInput, UpstreamError } from "@myfeed/core"
-import type { PluginContext } from "@myfeed/core"
+import { InvalidInput, UpstreamError } from "@feedbrew/core"
+import type { PluginContext } from "@feedbrew/core"
 import { spotifyError } from "./spotify-shared.ts"
 
 const Options = Schema.Struct({

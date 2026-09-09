@@ -1,5 +1,5 @@
 {
-  "name": "@myfeed/api",
+  "name": "@feedbrew/api",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,7 @@
     "./client": "./src/client.ts"
   },
   "dependencies": {
-    "@myfeed/core": "workspace:*",
+    "@feedbrew/core": "workspace:*",
     "effect": "4.0.0-beta.107"
   }
 }

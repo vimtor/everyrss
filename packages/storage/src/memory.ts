@@ -1,6 +1,6 @@
 import { Clock, Effect, Layer } from "effect"
-import { Storage, StorageError } from "@myfeed/core"
-import type { CacheEntry, Item, Source } from "@myfeed/core"
+import { Storage, StorageError } from "@feedbrew/core"
+import type { CacheEntry, Item, Source } from "@feedbrew/core"
 
 // oxlint-disable-next-line effecttsgo/lazy-effect -- Each factory call must allocate a distinct storage layer identity.
 export function memory() {

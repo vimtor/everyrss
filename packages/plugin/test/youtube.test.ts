@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import type { Source } from "@myfeed/core"
+import type { Source } from "@feedbrew/core"
 import { parseYouTube, hideShorts } from "../src/youtube.ts"
 import { renderRss } from "../src/rss.ts"
 import { XMLValidator } from "fast-xml-parser"
@@ -46,7 +46,7 @@ test("parses namespaces and entities, classifies Shorts, renders escaped valid R
       link: source.url,
       items: retained.filter((item) => item !== null),
     },
-    "https://myfeed.test/f/example/rss.xml?limit=10&api_key=test",
+    "https://feedbrew.test/f/example/rss.xml?limit=10&api_key=test",
   )
   expect(XMLValidator.validate(rss)).toBe(true)
   expect(rss).toContain("<![CDATA[A & B]]>")
@@ -62,7 +62,7 @@ test("empty upstream feeds produce valid empty RSS; malformed XML fails", async 
   expect(items).toEqual([])
   const rss = renderRss(
     { id: "empty", title: "Empty", description: "", link: source.url, items: [] },
-    "https://myfeed.test/f/empty/rss.xml",
+    "https://feedbrew.test/f/empty/rss.xml",
   )
   expect(XMLValidator.validate(rss)).toBe(true)
   expect(rss).not.toContain("Invalid Date")

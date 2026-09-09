@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { Unauthorized } from "@myfeed/core"
+import { Unauthorized } from "@feedbrew/core"
 
 const digest = (value: string) =>
   Effect.tryPromise({

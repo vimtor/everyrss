@@ -1,5 +1,5 @@
 {
-  "name": "@myfeed/adapter",
+  "name": "@feedbrew/adapter",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
@@ -8,6 +8,6 @@
   },
   "dependencies": {
     "effect": "4.0.0-beta.107",
-    "myfeed": "workspace:*"
+    "feedbrew": "workspace:*"
   }
 }

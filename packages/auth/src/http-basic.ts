@@ -1,6 +1,6 @@
 import { Effect } from "effect"
-import { anonymous, Unauthorized } from "@myfeed/core"
-import type { AuthAdapter } from "@myfeed/core"
+import { anonymous, Unauthorized } from "@feedbrew/core"
+import type { AuthAdapter } from "@feedbrew/core"
 import { verifySecret } from "./credentials.ts"
 
 export interface HttpBasicOptions {
@@ -13,7 +13,7 @@ export function httpBasic(options: HttpBasicOptions): AuthAdapter {
     throw new Unauthorized({ message: "A management password is required" })
   return {
     security: { basic: { type: "http", scheme: "basic" } },
-    challenge: 'Basic realm="myfeed", charset="UTF-8"',
+    challenge: 'Basic realm="feedbrew", charset="UTF-8"',
     authenticate: Effect.fn("httpBasic.authenticate")(function* (request) {
       const authorization = request.headers.get("authorization")
       if (authorization === null) return anonymous

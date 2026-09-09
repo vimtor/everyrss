@@ -5,7 +5,7 @@ import { connection } from "./config.ts"
 
 export function createCli() {
   const client = async () => createClient(await connection())
-  return Cli.create("myfeed", {
+  return Cli.create("feedbrew", {
     version: "0.1.0",
     description: "Manage URLs and read generated feeds",
     update: false,
@@ -18,7 +18,7 @@ export function createCli() {
         "base-url": z
           .string()
           .optional()
-          .describe("Server URL (default: MYFEED_URL, saved URL, or http://localhost:8787)"),
+          .describe("Server URL (default: FEEDBREW_URL, saved URL, or http://localhost:8787)"),
       }),
       run: ({ args, options }) => authenticate(args.token, options["base-url"]),
     })

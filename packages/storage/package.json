@@ -1,5 +1,5 @@
 {
-  "name": "@myfeed/storage",
+  "name": "@feedbrew/storage",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
@@ -8,7 +8,7 @@
     "./cloudflare-d1": "./src/cloudflare-d1.ts"
   },
   "dependencies": {
-    "@myfeed/core": "workspace:*",
+    "@feedbrew/core": "workspace:*",
     "effect": "4.0.0-beta.107"
   },
   "devDependencies": {

@@ -1,5 +1,5 @@
 {
-  "name": "myfeed",
+  "name": "feedbrew",
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
@@ -8,13 +8,13 @@
     "./effect": "./src/effect.ts"
   },
   "dependencies": {
-    "@myfeed/api": "workspace:*",
-    "@myfeed/core": "workspace:*",
-    "@myfeed/plugin": "workspace:*",
+    "@feedbrew/api": "workspace:*",
+    "@feedbrew/core": "workspace:*",
+    "@feedbrew/plugin": "workspace:*",
     "effect": "4.0.0-beta.107"
   },
   "devDependencies": {
-    "@myfeed/auth": "workspace:*",
-    "@myfeed/storage": "workspace:*"
+    "@feedbrew/auth": "workspace:*",
+    "@feedbrew/storage": "workspace:*"
   }
 }

@@ -1,6 +1,6 @@
 import type { D1Database } from "@cloudflare/workers-types"
 import { Clock, Effect, Layer, Schema } from "effect"
-import { CacheEntry, Image, Item, JsonObject, Source, Storage, StorageError } from "@myfeed/core"
+import { CacheEntry, Image, Item, JsonObject, Source, Storage, StorageError } from "@feedbrew/core"
 
 const sourceColumns =
   "id, provider, upstream_key AS upstreamKey, url, name, created_at AS createdAt, updated_at AS updatedAt"

@@ -1,6 +1,6 @@
 import { DateTime, Schema } from "effect"
-import { NotFound, RateLimited, UpstreamError } from "@myfeed/core"
-import type { HttpReply } from "@myfeed/core"
+import { NotFound, RateLimited, UpstreamError } from "@feedbrew/core"
+import type { HttpReply } from "@feedbrew/core"
 
 export const channelPattern = /^UC[a-zA-Z0-9_-]{22}$/
 export const YouTubeMetadata = Schema.Struct({

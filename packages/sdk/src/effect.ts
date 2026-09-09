@@ -1,4 +1,4 @@
-export { Engine, engineLayer, Storage, Http, Crypto, registry, defaultPolicy } from "@myfeed/core"
+export { Engine, engineLayer, Storage, Http, Crypto, registry, defaultPolicy } from "@feedbrew/core"
 export type {
   Plugin,
   Principal,
@@ -8,4 +8,4 @@ export type {
   Policy,
   UrlInfo,
   CreateUrl,
-} from "@myfeed/core"
+} from "@feedbrew/core"

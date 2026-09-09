@@ -1,4 +1,4 @@
-MYFEED_API_KEY=development-only-change-me
+FEEDBREW_API_KEY=development-only-change-me
 # Optional official YouTube Data API fallback:
 # YOUTUBE_API_KEY=your-api-key
 # Optional Spotify podcast retrieval (both required):

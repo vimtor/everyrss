@@ -1,8 +1,8 @@
-# myfeed
+# FeedBrew
 
 - Engine: embeddable library. Server: self-hostable application. Managed cloud: future paid service.
 - Bun workspaces. Implementation lives under `packages/`.
-- The public myfeed SDK lives in packages/sdk. Built-in feed plugins are sources() and create(); fallback() is imported from @myfeed/plugin/fallback.
+- The public feedbrew SDK lives in packages/sdk. Built-in feed plugins are sources() and create(); fallback() is imported from @feedbrew/plugin/fallback.
 - `bun run check`: Oxlint, TypeScript, Effect diagnostics. `bun run format`: writes formatting.
 - Core operations return Effects; provide infrastructure at application boundaries.
 - Use Effect Schema at external boundaries and typed errors for expected failures.

@@ -1,6 +1,6 @@
 import { Clock, Effect, Schema } from "effect"
 import { StorageError, Unavailable } from "./errors.ts"
-import type { MyFeedError } from "./errors.ts"
+import type { FeedBrewError } from "./errors.ts"
 import { Crypto, Storage } from "./services.ts"
 
 export const json = Schema.encodeSync(Schema.fromJsonString(Schema.Json))
@@ -29,7 +29,7 @@ export const cacheLayer = Effect.gen(function* () {
   const memo = <A>(
     cacheKey: string,
     schema: Schema.Codec<A>,
-    compute: (previous: A | undefined) => Effect.Effect<Computed<A>, MyFeedError>,
+    compute: (previous: A | undefined) => Effect.Effect<Computed<A>, FeedBrewError>,
   ) =>
     Effect.gen(function* () {
       const codec = Schema.fromJsonString(schema)

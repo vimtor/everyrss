@@ -1,12 +1,12 @@
 import { expect, test } from "bun:test"
 import { Effect, Layer, Schema } from "effect"
-import { FeedDocument, Http, UpstreamError, UrlInfo } from "@myfeed/core"
-import { apiKey } from "@myfeed/auth/api-key"
-import { youtubeFeed, youtubeRSS } from "@myfeed/plugin/youtube"
-import { rss } from "@myfeed/plugin/rss"
-import { json } from "@myfeed/plugin/json"
-import { memory } from "@myfeed/storage/memory"
-import { createMyFeed } from "../src/index.ts"
+import { FeedDocument, Http, UpstreamError, UrlInfo } from "@feedbrew/core"
+import { apiKey } from "@feedbrew/auth/api-key"
+import { youtubeFeed, youtubeRSS } from "@feedbrew/plugin/youtube"
+import { rss } from "@feedbrew/plugin/rss"
+import { json } from "@feedbrew/plugin/json"
+import { memory } from "@feedbrew/storage/memory"
+import { createFeedBrew } from "../src/index.ts"
 
 test("YouTube RSS compatibility applies before limits and branding survives cached JSON reads", async () => {
   const channel = "UCHnyfMqiRRG1u-2MsSQLbXA"
@@ -22,7 +22,7 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
   const atom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
     <title>Example</title>${entry("older", "watch?v=older", 1)}${entry("short", "shorts/short", 7)}${entry("newest", "watch?v=newest", 6)}
   </feed>`
-  const feed = createMyFeed({
+  const feed = createFeedBrew({
     storage: memory(),
     auth: apiKey({ key: "secret" }),
     http: Layer.succeed(Http, {
@@ -44,14 +44,14 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
   })
   try {
     const registered = await feed.handler(
-      new Request("https://myfeed.test/api/urls", {
+      new Request("https://feedbrew.test/api/urls", {
         method: "POST",
         headers: { authorization: "Bearer secret", "content-type": "application/json" },
         body: JSON.stringify({ url: canonical }),
       }),
     )
     const source = Schema.decodeUnknownSync(UrlInfo)(await registered.json())
-    const path = `https://myfeed.test/f/${source.id}/rss.xml?limit=100`
+    const path = `https://feedbrew.test/f/${source.id}/rss.xml?limit=100`
     expect((await feed.handler(new Request(path))).status).toBe(502)
     available = true
     const response = await feed.handler(new Request(path))
@@ -70,7 +70,7 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
     expect(body).not.toContain("<media:thumbnail")
     expect(body).not.toContain("/shorts/")
     const jsonResponse = await feed.handler(
-      new Request(`https://myfeed.test/f/${source.id}/feed.json`),
+      new Request(`https://feedbrew.test/f/${source.id}/feed.json`),
     )
     const document = Schema.decodeUnknownSync(FeedDocument)(await jsonResponse.json())
     expect(document.image).toEqual({ url: "https://yt3.googleusercontent.com/logo" })

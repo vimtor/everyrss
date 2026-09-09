@@ -1,13 +1,13 @@
 # Server on Cloudflare
 
-This is the self-hostable server built on the myfeed engine, using Cloudflare
+This is the self-hostable server built on the FeedBrew engine, using Cloudflare
 Workers and D1. Cloudflare is a deployment target for the server. The future
 paid service is called **managed cloud**; see [terminology](../../README.md#engine-server-managed-cloud).
 
 `src/config.ts` is ordinary application code. It imports the plugins and binds
 D1 and API-key authentication. `src/index.ts` exports `toCloudflare(config)`.
 Feeds are public by default; management uses `Authorization: Bearer KEY` with
-`MYFEED_API_KEY`. Set `visibility: "private"` on `sources()` or a `create()` feed
+`FEEDBREW_API_KEY`. Set `visibility: "private"` on `sources()` or a `create()` feed
 to require the same authentication. To enable query-string authentication, add
 `query: "api_key"` to `apiKey()` in the config; see [adapter options](../auth/README.md).
 
@@ -39,7 +39,7 @@ The database survives restarts. Change the local API key in `.dev.vars`; this
 file is ignored by Git. `bun run types` regenerates environment declarations.
 
 Optional `YOUTUBE_API_KEY` enables `fallback([youtubeRSS(), youtubeAPI(...)])`
-from `@myfeed/plugin/fallback` in the example config. RSS stays first. Each
+from `@feedbrew/plugin/fallback` in the example config. RSS stays first. Each
 backend uses its own validators and both normalize to the same channel/item identities.
 
 Optional `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` (both required) enable
@@ -73,10 +73,13 @@ by Bun, Hono, and other Fetch-compatible hosts.
 
 ## Deployment
 
-The current instance is <https://myfeed.victor-navarro-f9c.workers.dev>.
+The current instance is <https://feedbrew.sh>. The custom domain is declared in
+`wrangler.jsonc`; Cloudflare manages its DNS and TLS certificate.
 `wrangler.jsonc` targets Victor Navarro's account (`9f9cd6a847d11de7829a694fa7eacbf9`)
 and the `myfeed` D1 database (`2177ce4e-4217-49c2-95b0-d3beafe16370`).
-`MYFEED_API_KEY` is a Worker secret. Subsequent deployments retain it.
+The existing Worker is named `myfeed`; its original
+<https://myfeed.victor-navarro-f9c.workers.dev> URLs also serve the same catalog.
+`FEEDBREW_API_KEY` is a Worker secret. Subsequent deployments retain it.
 
 Pushes to `main` run `.github/workflows/deploy.yml`: install pinned dependencies,
 run static checks and Bun tests, apply remote D1 migrations, deploy, and check
@@ -91,7 +94,7 @@ Cloudflare API token scoped to this account with **Workers Scripts: Edit**,
 gh secret set CLOUDFLARE_API_TOKEN --repo vimtor/myfeed
 ```
 
-`MYFEED_API_KEY` remains in Cloudflare and is retained by each deployment.
+`FEEDBREW_API_KEY` remains in Cloudflare and is retained by each deployment.
 
 For a manual deployment, after `bun install` at the repository root, run from
 `packages/worker`:
@@ -101,11 +104,13 @@ bunx wrangler d1 migrations apply myfeed --remote
 bunx wrangler deploy
 ```
 
-To rotate the API token, run `bunx wrangler secret put MYFEED_API_KEY`, then
-update CLI credentials with `myfeed auth "$TOKEN" --base-url https://myfeed.victor-navarro-f9c.workers.dev`.
+To rotate the API token, run `bunx wrangler secret put FEEDBREW_API_KEY`, then
+update CLI credentials with `feedbrew auth "$TOKEN" --base-url https://feedbrew.sh`.
 
-For your own instance, set your `account_id`, create a database with
-`bunx wrangler d1 create myfeed`, and replace `database_id` in `wrangler.jsonc`.
-Configure your `MYFEED_API_KEY` secret, apply remote migrations, and deploy.
+For your own instance, set your Worker `name` and `account_id`, replace or remove
+the custom-domain route, and create a database with `bunx wrangler d1 create feedbrew`.
+Set its `database_name` and `database_id` in `wrangler.jsonc`; use that database name
+in the migration commands and scripts. Configure your `FEEDBREW_API_KEY` secret,
+apply remote migrations, and deploy.
 The supplied development scripts operate locally. Production deployment runs
 on `main` pushes or through the explicit commands above.

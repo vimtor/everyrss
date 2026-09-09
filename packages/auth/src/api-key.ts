@@ -1,6 +1,6 @@
 import { Effect } from "effect"
-import { anonymous, InvalidInput, Unauthorized } from "@myfeed/core"
-import type { AuthAdapter, AuthSecurity } from "@myfeed/core"
+import { anonymous, InvalidInput, Unauthorized } from "@feedbrew/core"
+import type { AuthAdapter, AuthSecurity } from "@feedbrew/core"
 import { verifySecret } from "./credentials.ts"
 
 export interface ApiKeyOptions {
@@ -43,7 +43,7 @@ export function apiKey(options: ApiKeyOptions): AuthAdapter {
 
   return {
     security,
-    challenge: `${headerName === "authorization" && scheme !== undefined ? scheme : "ApiKey"} realm="myfeed"`,
+    challenge: `${headerName === "authorization" && scheme !== undefined ? scheme : "ApiKey"} realm="feedbrew"`,
     authenticate: Effect.fn("apiKey.authenticate")(function* (request) {
       const headerValue = headerName === undefined ? null : request.headers.get(headerName)
       let supplied: string | null

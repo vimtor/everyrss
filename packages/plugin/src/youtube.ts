@@ -1,7 +1,7 @@
 import { DateTime, Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
-import { definePlugin, filter, InvalidInput, UpstreamError } from "@myfeed/core"
-import type { FetchedItem, PluginContext, Source } from "@myfeed/core"
+import { definePlugin, filter, InvalidInput, UpstreamError } from "@feedbrew/core"
+import type { FetchedItem, PluginContext, Source } from "@feedbrew/core"
 import {
   canonicalChannel,
   channelFromUrl,

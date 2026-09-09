@@ -17,30 +17,33 @@ import {
   UrlInfo,
   UrlPage,
   UrlReference,
-} from "@myfeed/core"
-import type { AuthAdapter, Principal, Renderer } from "@myfeed/core"
+} from "@feedbrew/core"
+import type { AuthAdapter, Principal, Renderer } from "@feedbrew/core"
 import { simplifySchema } from "./openapi.ts"
 
 export class CurrentPrincipal extends Context.Service<CurrentPrincipal, Principal>()(
-  "@myfeed/api/CurrentPrincipal",
+  "@feedbrew/api/CurrentPrincipal",
 ) {}
 
 export class Authentication extends HttpApiMiddleware.Service<
   Authentication,
   { provides: CurrentPrincipal }
->()("@myfeed/api/Authentication", {
+>()("@feedbrew/api/Authentication", {
   error: Errors,
 }) {}
 
 export class FeedAccess extends HttpApiMiddleware.Service<
   FeedAccess,
   { provides: CurrentPrincipal }
->()("@myfeed/api/FeedAccess", { error: Errors }) {}
-export class Validation extends HttpApiMiddleware.Service<Validation>()("@myfeed/api/Validation", {
-  error: InvalidInput,
-}) {}
+>()("@feedbrew/api/FeedAccess", { error: Errors }) {}
+export class Validation extends HttpApiMiddleware.Service<Validation>()(
+  "@feedbrew/api/Validation",
+  {
+    error: InvalidInput,
+  },
+) {}
 
-export { UrlInfo, UrlPage, FeedLink, FeedPage } from "@myfeed/core"
+export { UrlInfo, UrlPage, FeedLink, FeedPage } from "@feedbrew/core"
 
 const limit = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))
 const feedQuery = { limit: Schema.optionalKey(limit) }
@@ -68,7 +71,8 @@ export function createContract(renderers: readonly Renderer[] = [], auth?: AuthA
                 HttpApiSchema.asText({ contentType: renderer.contentType.split(";")[0]! }),
               ),
         )
-  return HttpApi.make("MyFeed")
+  return HttpApi.make("FeedBrew")
+    .annotate(OpenApi.Title, "FeedBrew")
     .add(
       HttpApiGroup.make("urls", { topLevel: true })
         .add(

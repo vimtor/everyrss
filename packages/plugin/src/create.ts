@@ -1,6 +1,6 @@
 import { Schema } from "effect"
-import { definePlugin, Identifier } from "@myfeed/core"
-import type { FeedDefinition, Source } from "@myfeed/core"
+import { definePlugin, Identifier } from "@feedbrew/core"
+import type { FeedDefinition, Source } from "@feedbrew/core"
 
 export interface CreateOptions {
   readonly id: string

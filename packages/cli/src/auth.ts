@@ -18,9 +18,9 @@ export async function authenticate(token?: string, baseUrl?: string) {
   if (token === undefined && !process.stdin.isTTY)
     throw new Errors.IncurError({
       code: "TOKEN_REQUIRED",
-      message: "Pass an API token: myfeed auth <token> [--base-url URL].",
+      message: "Pass an API token: feedbrew auth <token> [--base-url URL].",
     })
-  let configuredUrl = baseUrl ?? Bun.env.MYFEED_URL
+  let configuredUrl = baseUrl ?? Bun.env.FEEDBREW_URL
   if (configuredUrl === undefined) {
     try {
       configuredUrl = (await readConfig())?.url

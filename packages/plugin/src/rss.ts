@@ -1,7 +1,7 @@
 import { DateTime, Schema } from "effect"
 import { XMLBuilder } from "fast-xml-parser"
-import { definePlugin } from "@myfeed/core"
-import type { FeedDocument, Item } from "@myfeed/core"
+import { definePlugin } from "@feedbrew/core"
+import type { FeedDocument, Item } from "@feedbrew/core"
 
 export const RssOptions = Schema.Struct({
   limit: Schema.optionalKey(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 100 }))),
@@ -64,7 +64,7 @@ export function renderRss(
         image: document.image
           ? { url: text(document.image.url), title: text(document.title), link }
           : undefined,
-        generator: "myfeed",
+        generator: "FeedBrew",
         lastBuildDate: date(buildDate ?? updated),
         "atom:link": { "@_href": text(selfUrl), "@_rel": "self", "@_type": "application/rss+xml" },
         item: items.map(renderItem),
@@ -77,11 +77,11 @@ export function rss(options: RssOptions = {}) {
   const parsed = Schema.decodeSync(RssOptions)(options)
   return definePlugin({
     id: "rss",
-    version: `3:${parsed.limit ?? "all"}`,
+    version: `4:${parsed.limit ?? "all"}`,
     renderers: [
       {
         id: "rss.xml",
-        revision: `3:${parsed.limit ?? "all"}`,
+        revision: `4:${parsed.limit ?? "all"}`,
         contentType: "application/xml; charset=utf-8",
         render: (document, selfUrl) => renderRss(document, selfUrl, parsed),
       },

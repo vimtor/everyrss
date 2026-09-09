@@ -224,7 +224,7 @@ import { spotifyAPI, spotifyFeed } from "@myfeed/plugin/spotify"
 
 const plugins = [
   spotifyAPI({ clientId: "your-client-id", clientSecret: "your-client-secret", market: "ES" }),
-  spotifyFeed(),
+  spotifyFeed({ clientId: "your-client-id", clientSecret: "your-client-secret", market: "ES" }),
   rss(),
   matter(),
   json(),
@@ -263,10 +263,13 @@ IDs, duration, languages, and explicit status. Spotify supplies no update time;
 `updatedAt` equals the normalized release date. The show name supplies the author
 because development-mode responses no longer include publisher.
 
-`spotifyFeed()` adds show artwork via the public oEmbed endpoint, including empty
-individual feeds. It needs no credentials and can be composed with retrieval
-fallbacks. Spotify-only aggregates use the newest episode's show artwork; mixed
-aggregates retain their existing branding. Artwork is cached for one hour;
+`spotifyFeed(options)` adds the actual show profile artwork from the show API's
+top-level `images` field, including empty individual feeds. Pass the same client
+credentials and market as `spotifyAPI()`; no-argument `spotifyFeed()` is no longer
+supported. Spotify's oEmbed player can return the latest episode's thumbnail for
+a show URL, so it is not used for branding. Episode images remain item images.
+Spotify-only aggregates use the newest episode's parent show's profile artwork;
+mixed aggregates retain their existing branding. Artwork is cached for one hour;
 missing artwork is allowed, invalid responses are typed upstream errors.
 
 | Import                       | Exports                                                 |

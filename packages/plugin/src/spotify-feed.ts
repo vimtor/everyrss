@@ -1,23 +1,19 @@
 import { Effect, Schema } from "effect"
-import { definePlugin, UpstreamError } from "@myfeed/core"
-import { spotifyError, SpotifyMetadata, spotifyReference, spotifyShow } from "./spotify-shared.ts"
+import { definePlugin } from "@myfeed/core"
+import { spotifyClient } from "./spotify-client.ts"
+import type { SpotifyOptions } from "./spotify-client.ts"
+import { SpotifyImages, SpotifyMetadata, spotifyReference } from "./spotify-shared.ts"
 
-const Embed = Schema.fromJsonString(
-  Schema.Struct({
-    title: Schema.String,
-    thumbnail_url: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  }),
-)
-
-/** Show artwork via Spotify's public oEmbed endpoint, independent of retrieval credentials. */
-export function spotifyFeed() {
+/** Profile artwork from the show catalog, not the episode selected by Spotify's embed player. */
+export function spotifyFeed(options: SpotifyOptions) {
+  const client = spotifyClient(options)
   return definePlugin({
     id: "spotify-feed",
-    version: "1",
+    version: `2:${client.revision}`,
     feedTransforms: [
       {
         id: "show-branding",
-        revision: "1",
+        revision: "2",
         freshFor: 3_600_000,
         apply: Effect.fn("spotifyFeed.brand")(function* (document, context) {
           const reference = URL.canParse(document.link)
@@ -34,24 +30,13 @@ export function spotifyFeed() {
             if (metadata._tag === "None" || metadata.value.length === 0) return document
             showId = metadata.value[0]!.showId
           }
-          const response = yield* context.http.get(
-            `https://open.spotify.com/oembed?url=${encodeURIComponent(spotifyShow(showId))}`,
+          const show = yield* client.get(
+            `shows/${showId}`,
+            Schema.Struct({ id: Schema.Literal(showId), images: SpotifyImages }),
+            context,
           )
-          if (response.status !== 200) return yield* spotifyError(response, yield* context.now)
-          const embed = yield* Schema.decodeEffect(Embed)(response.text).pipe(
-            Effect.mapError(
-              () => new UpstreamError({ message: "Spotify returned invalid show artwork data" }),
-            ),
-          )
-          if (!embed.thumbnail_url) return document
-          if (
-            !URL.canParse(embed.thumbnail_url) ||
-            new URL(embed.thumbnail_url).protocol !== "https:"
-          )
-            return yield* new UpstreamError({
-              message: "Spotify returned an invalid show artwork URL",
-            })
-          return { ...document, image: { url: embed.thumbnail_url } }
+          const image = show.images[0]
+          return image ? { ...document, image: { url: image.url } } : document
         }),
       },
     ],

@@ -32,7 +32,11 @@ export function config(
               clientSecret: env.SPOTIFY_CLIENT_SECRET,
               market: "ES",
             }),
-            spotifyFeed(),
+            spotifyFeed({
+              clientId: env.SPOTIFY_CLIENT_ID,
+              clientSecret: env.SPOTIFY_CLIENT_SECRET,
+              market: "ES",
+            }),
           ]
         : []),
       sources(),

@@ -17,7 +17,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
   let now = Date.UTC(2026, 8, 9)
   let tokenRequests = 0
   let pages = 0
-  let artwork = 0
+  let shows = 0
   let fail = false
   let title = "Latest episode"
   const realClock = Context.get(Context.empty(), Clock.Clock)
@@ -43,11 +43,19 @@ test("Spotify shares canonical identity, content and branding across formats, re
       },
       get: (value) => {
         const url = new URL(value)
-        if (url.hostname === "open.spotify.com" && url.pathname === "/oembed") {
-          artwork++
-          return response({ title: "All-In", thumbnail_url: "https://i.scdn.co/image/show" })
+        if (url.pathname === `/v1/shows/${show}`) {
+          shows++
+          return response({
+            id: show,
+            name: "All-In",
+            images: [{ url: "https://i.scdn.co/image/show-profile", width: 640, height: 640 }],
+            episodes: {
+              items: [
+                { images: [{ url: "https://i.scdn.co/image/episode", width: 300, height: 300 }] },
+              ],
+            },
+          })
         }
-        if (url.pathname === `/v1/shows/${show}`) return response({ id: show, name: "All-In" })
         if (url.pathname === `/v1/episodes/${episode}`)
           return response({ id: episode, show: { id: show, name: "All-In" } })
         if (url.pathname !== `/v1/shows/${show}/episodes`)
@@ -78,7 +86,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
     }),
     plugins: [
       spotifyAPI({ clientId: "client", clientSecret: "secret", market: "ES" }),
-      spotifyFeed(),
+      spotifyFeed({ clientId: "client", clientSecret: "secret", market: "ES" }),
       rss(),
       matter(),
       json(),
@@ -107,7 +115,8 @@ test("Spotify shares canonical identity, content and branding across formats, re
     expect(first.status).toBe(200)
     const document = Schema.decodeUnknownSync(FeedDocument)(await first.json())
     expect(document.title).toBe("All-In")
-    expect(document.image).toEqual({ url: "https://i.scdn.co/image/show" })
+    expect(document.image).toEqual({ url: "https://i.scdn.co/image/show-profile" })
+    expect(document.items[0]?.image?.url).toBe("https://i.scdn.co/image/episode")
     expect(document.items.map((item) => item.title)).toEqual(["Latest episode", "Older episode"])
     expect(document.items[0]?.id).toMatch(/^[a-zA-Z0-9]{21}$/)
     expect(JSON.stringify(document)).not.toContain("private-token")
@@ -117,7 +126,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
     expect(body).toContain(
       `<guid isPermaLink="false">https://open.spotify.com/episode/${episode}</guid>`,
     )
-    expect(body).toContain("<image><url>https://i.scdn.co/image/show</url>")
+    expect(body).toContain("<image><url>https://i.scdn.co/image/show-profile</url>")
     expect((await feed.handler(new Request(`${base}/matter.xml`))).status).toBe(200)
     expect(
       (
@@ -129,8 +138,8 @@ test("Spotify shares canonical identity, content and branding across formats, re
       ).status,
     ).toBe(304)
     expect(pages).toBe(2)
-    expect(artwork).toBe(1)
-    expect(tokenRequests).toBe(1)
+    expect(shows).toBe(2)
+    expect(tokenRequests).toBe(2)
     now += 901_000
     fail = true
     title = "Changed title"

@@ -3,6 +3,15 @@ import { NotFound, RateLimited, UpstreamError } from "@myfeed/core"
 import type { HttpReply } from "@myfeed/core"
 
 export const SpotifyId = Schema.String.check(Schema.isPattern(/^[a-zA-Z0-9]{22}$/))
+export const SpotifyImages = Schema.Array(
+  Schema.Struct({
+    url: Schema.String.check(
+      Schema.makeFilter((value) => URL.canParse(value) && new URL(value).protocol === "https:"),
+    ),
+    width: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+    height: Schema.NullOr(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  }),
+)
 export const SpotifyMetadata = Schema.Struct({
   showId: SpotifyId,
   episodeId: SpotifyId,

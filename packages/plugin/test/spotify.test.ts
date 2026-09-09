@@ -244,7 +244,7 @@ test("Spotify token failures are redacted, not cached, and read-only HTTP adapte
   ).rejects.toThrow("POST support")
 })
 
-test("Spotify brands empty individual feeds through public oEmbed without credentials", async () => {
+test("Spotify uses show profile images even when the show embeds a different episode image", async () => {
   const document = {
     id: "local",
     title: "All-In",
@@ -252,30 +252,85 @@ test("Spotify brands empty individual feeds through public oEmbed without creden
     link: showUrl,
     items: [],
   }
-  const transform = spotifyFeed().feedTransforms[0]
+  const transform = spotifyFeed({ clientId: "client", clientSecret: "secret", market: "ES" })
+    .feedTransforms[0]
+  let showImage = "https://i.scdn.co/image/show-profile"
+  let responseId = showId
+  let missing = false
+  let calls = 0
   const context: PluginContext = {
     now: Effect.succeed(0),
     http: {
+      post: () =>
+        Effect.succeed(reply({ access_token: "token", token_type: "Bearer", expires_in: 3600 })),
       get: (url, headers) => {
-        expect(url).toBe(`https://open.spotify.com/oembed?url=${encodeURIComponent(showUrl)}`)
-        expect(headers).toBeUndefined()
+        calls++
+        expect(url).toBe(`https://api.spotify.com/v1/shows/${showId}?market=ES`)
+        expect(headers?.authorization).toBe("Bearer token")
         return Effect.succeed(
-          reply({ title: "All-In", thumbnail_url: "https://i.scdn.co/image/show" }),
+          reply({
+            id: responseId,
+            images: missing ? [] : [{ url: showImage, width: 640, height: 640 }],
+            episodes: {
+              items: [
+                { images: [{ url: "https://i.scdn.co/image/episode", width: 640, height: 360 }] },
+              ],
+            },
+          }),
         )
       },
     },
   }
   const result = await Effect.runPromise(transform.apply(document, context))
-  expect(result.image).toEqual({ url: "https://i.scdn.co/image/show" })
+  expect(result.image).toEqual({ url: "https://i.scdn.co/image/show-profile" })
   expect(document).not.toHaveProperty("image")
-  const invalid = {
-    ...context,
-    http: {
-      get: () =>
-        Effect.succeed(reply({ title: "All-In", thumbnail_url: "http://bad.example/image" })),
-    },
+  const populated = {
+    ...document,
+    items: [
+      {
+        id: "item",
+        sourceId: "local",
+        upstreamKey: `spotify:${episodeId}`,
+        title: "Episode",
+        description: "Notes",
+        author: "All-In",
+        url: `https://open.spotify.com/episode/${episodeId}`,
+        publishedAt: 0,
+        updatedAt: 0,
+        image: { url: "https://i.scdn.co/image/episode", width: 640, height: 360 },
+        metadata: {
+          spotify: {
+            showId,
+            episodeId,
+            releaseDate: "2026-09-04",
+            releaseDatePrecision: "day",
+            durationMs: 1000,
+            explicit: false,
+            languages: ["en"],
+          },
+        },
+      },
+    ],
   }
-  await expect(Effect.runPromise(transform.apply(document, invalid))).rejects.toThrow(
-    "invalid show artwork URL",
+  expect((await Effect.runPromise(transform.apply(populated, context))).image).toEqual(result.image)
+  expect(
+    (await Effect.runPromise(transform.apply({ ...populated, link: "", id: "aggregate" }, context)))
+      .image,
+  ).toEqual(result.image)
+  expect(populated.items[0]?.image.url).toBe("https://i.scdn.co/image/episode")
+  const before = calls
+  await Effect.runPromise(transform.apply({ ...document, link: "https://example.com" }, context))
+  expect(calls).toBe(before)
+  missing = true
+  expect(await Effect.runPromise(transform.apply(document, context))).toEqual(document)
+  missing = false
+  showImage = "http://bad.example/image"
+  await expect(Effect.runPromise(transform.apply(document, context))).rejects.toThrow(
+    "invalid catalog data",
+  )
+  showImage = "https://i.scdn.co/image/show-profile"
+  responseId = "0000000000000000000002"
+  await expect(Effect.runPromise(transform.apply(document, context))).rejects.toThrow(
+    "invalid catalog data",
   )
 })

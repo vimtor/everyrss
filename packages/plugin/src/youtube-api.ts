@@ -80,9 +80,46 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
     if (!result.items[0]) return yield* new NotFound({ message: "YouTube channel not found" })
     return result.items[0]
   })
+  const membership = Effect.fn("youtubeAPI.membership")(function* (
+    playlistId: string,
+    context: PluginContext,
+  ) {
+    const response = yield* context.http.get(
+      endpoint(
+        "playlistItems",
+        new URLSearchParams({
+          part: "snippet,contentDetails",
+          playlistId,
+          maxResults: "50",
+          fields: "items(snippet/playlistId,contentDetails/videoId)",
+        }),
+      ),
+    )
+    // These generated playlists are not available for every channel.
+    if (response.status === 404) return new Set<string>()
+    if (response.status !== 200) return yield* youtubeError(response, yield* context.now)
+    const result = yield* Schema.decodeEffect(
+      Schema.fromJsonString(
+        Schema.Struct({
+          items: Schema.Array(
+            Schema.Struct({
+              snippet: Schema.Struct({ playlistId: Schema.Literal(playlistId) }),
+              contentDetails: Schema.Struct({ videoId: Schema.String }),
+            }),
+          ).check(Schema.isMaxLength(50)),
+        }),
+      ),
+    )(response.text).pipe(
+      Effect.mapError(
+        () => new UpstreamError({ message: "YouTube API returned invalid classification data" }),
+      ),
+    )
+    // Only positive membership is evidence; absence from this page is inconclusive.
+    return new Set(result.items.map((item) => item.contentDetails.videoId))
+  })
   return definePlugin({
     id: "youtube-api",
-    version: `4:${options.revision ?? "1"}`,
+    version: `5:${options.revision ?? "1"}`,
     sources: [
       {
         id: "youtube",
@@ -178,6 +215,33 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
               )
               const details = new Map(responses.flatMap((response) => [...response]))
               const removed = ids.filter((id) => !details.has(id)).map((id) => `youtube:${id}`)
+              const [shorts, videos] =
+                details.size === 0
+                  ? ([new Set<string>(), new Set<string>()] as const)
+                  : yield* Effect.all(
+                      [
+                        membership(`UUSH${source.upstreamKey.slice(2)}`, context),
+                        membership(`UULF${source.upstreamKey.slice(2)}`, context),
+                      ],
+                      { concurrency: 2 },
+                    )
+              const previousKinds = new Map<string, (typeof YouTubeMetadata.Type)["kind"]>()
+              for (const item of state.items ?? []) {
+                const metadata = Schema.decodeUnknownOption(YouTubeMetadata)(item.metadata.youtube)
+                if (
+                  item.sourceId === source.id &&
+                  metadata._tag === "Some" &&
+                  metadata.value.channelId === source.upstreamKey &&
+                  item.upstreamKey === `youtube:${metadata.value.videoId}`
+                )
+                  previousKinds.set(metadata.value.videoId, metadata.value.kind)
+              }
+              const kindFor = (id: string) =>
+                shorts.has(id)
+                  ? "short"
+                  : videos.has(id)
+                    ? "video"
+                    : (previousKinds.get(id) ?? "unknown")
               const observedAt = yield* context.now
               for (const entry of result.items) {
                 const videoId = entry.contentDetails.videoId
@@ -206,7 +270,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                     youtube: {
                       videoId,
                       channelId: source.upstreamKey,
-                      kind: "unknown",
+                      kind: kindFor(videoId),
                       liveStatus: video.liveStatus,
                     },
                   },
@@ -216,7 +280,6 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                 const video = details.get(entry.videoId)
                 if (!video) continue
                 const { id: _id, ...item } = entry.item
-                const metadata = Schema.decodeUnknownOption(YouTubeMetadata)(item.metadata.youtube)
                 items.push({
                   ...item,
                   updatedAt: Math.max(item.updatedAt, observedAt),
@@ -226,7 +289,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                     youtube: {
                       videoId: entry.videoId,
                       channelId: source.upstreamKey,
-                      kind: metadata._tag === "Some" ? metadata.value.kind : "unknown",
+                      kind: kindFor(entry.videoId),
                       liveStatus: video.liveStatus,
                     },
                   },

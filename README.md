@@ -283,8 +283,10 @@ const plugins = [
 Fallback tries compatible backends in order for both URL resolution and content
 retrieval. Rate-limit cooldowns persist across requests. Both YouTube backends
 share canonical channel/video identities; validators remain backend-specific.
-The Data API doesn't classify Shorts, so its items are `unknown`; configure
-`hideShorts({ unknown: "drop" })` to remove those too.
+The API backend classifies Shorts through YouTube's generated Shorts/video
+playlists. `hideShorts()` excludes confirmed Shorts; unmatched items keep their
+previous classification or remain `unknown`. Configure `hideShorts({ unknown: "drop" })`
+to exclude unclassified items too.
 
 Items expose `duration` in milliseconds, or `null` when unknown. Spotify and the
 YouTube API supply it; YouTube RSS does not. Older/custom plugin values may omit

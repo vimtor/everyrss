@@ -53,6 +53,11 @@ test("API recovery removes unavailable retained RSS entries only after a complet
           )
         }
         if (phase === "rss") return reply("Unavailable", 503)
+        if (
+          url.pathname.endsWith("/playlistItems") &&
+          url.searchParams.get("playlistId") !== "uploads"
+        )
+          return reply("Missing generated playlist", 404)
         if (url.pathname.endsWith("/channels"))
           return reply(
             JSON.stringify({

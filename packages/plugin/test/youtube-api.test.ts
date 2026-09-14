@@ -24,6 +24,9 @@ function fixture(
   videos: readonly (JsonObject & { readonly id: string })[],
 ) {
   const batches: string[][] = []
+  const shortIds: string[] = []
+  const videoIds: string[] = []
+  const classificationRequests: string[] = []
   const state = {
     videos,
     status: 200,
@@ -32,6 +35,12 @@ function fixture(
     batches,
     filterBatches: false,
     failBatch: -1,
+    shortIds,
+    videoIds,
+    shortStatus: 404,
+    videoStatus: 404,
+    wrongPlaylist: false,
+    classificationRequests,
   }
   const context: PluginContext = {
     now: Effect.sync(() => state.now),
@@ -41,6 +50,24 @@ function fixture(
         expect(url.origin).toBe("https://www.googleapis.com")
         expect(url.searchParams.get("key")).toBe("secret")
         expect(headers?.["if-none-match"]).toBeUndefined()
+        const playlistId = url.searchParams.get("playlistId")
+        if (url.pathname.endsWith("/playlistItems") && playlistId !== "uploads") {
+          expect(url.searchParams.get("maxResults")).toBe("50")
+          expect(playlistId).toMatch(/^UU(SH|LF)/)
+          state.classificationRequests.push(playlistId!)
+          const shorts = playlistId!.startsWith("UUSH")
+          return Effect.succeed({
+            status: shorts ? state.shortStatus : state.videoStatus,
+            headers: { "retry-after": "12" },
+            text: JSON.stringify({
+              items: (shorts ? state.shortIds : state.videoIds).map((id) => ({
+                snippet: { playlistId: state.wrongPlaylist ? "wrong" : playlistId },
+                contentDetails: { videoId: id },
+              })),
+              nextPageToken: "more-classification-items",
+            }),
+          })
+        }
         let body: JsonObject
         if (url.pathname.endsWith("/channels"))
           body = {
@@ -224,6 +251,7 @@ test("YouTube handles the 50-video batch boundary and skips video requests for e
     (await Effect.runPromise(empty.backend.fetch(source, emptyState, empty.context))).items,
   ).toEqual([])
   expect(empty.state.detailCalls).toBe(0)
+  expect(empty.state.classificationRequests).toEqual([])
 })
 
 const retainedItem = (id: string, updatedAt: number): Item => ({
@@ -298,4 +326,104 @@ test("YouTube bounds archive checks and aborts the whole refresh when either bat
   await expect(
     Effect.runPromise(backend.fetch(source, { ...emptyState, items: archived }, context)),
   ).rejects.toThrow("YouTube returned 503")
+})
+
+test("YouTube classifies positive playlist membership without guessing from duration or page absence", async () => {
+  const ids = ["short", "regular", "unlisted", "overlap"]
+  const { backend, context, state } = fixture(
+    ids,
+    ids.map((id) => ordinary(id, "PT58S")),
+  )
+  state.shortStatus = 200
+  state.videoStatus = 200
+  state.shortIds = ["short", "overlap"]
+  state.videoIds = ["regular", "overlap"]
+  const result = await Effect.runPromise(backend.fetch(source, emptyState, context))
+  expect(result.items?.map((item) => item.metadata.youtube)).toEqual(
+    (
+      [
+        ["short", "short"],
+        ["regular", "video"],
+        ["unlisted", "unknown"],
+        ["overlap", "short"],
+      ] as const
+    ).map(([videoId, kind]) => ({
+      videoId,
+      channelId: source.upstreamKey,
+      kind,
+      liveStatus: "none",
+    })),
+  )
+  expect(result.items).toHaveLength(4)
+  expect(result.removed).toEqual([])
+  expect(state.classificationRequests.sort()).toEqual([
+    `UULF${source.upstreamKey.slice(2)}`,
+    `UUSH${source.upstreamKey.slice(2)}`,
+  ])
+})
+
+test("missing classification playlists preserve known current and archived Shorts", async () => {
+  const { backend, context } = fixture(
+    ["current", "new"],
+    [ordinary("current"), ordinary("new"), ordinary("archive")],
+  )
+  const retained = ["current", "archive"].map((id) => ({
+    ...retainedItem(id, 1),
+    metadata: { youtube: { videoId: id, channelId: source.upstreamKey, kind: "short" } },
+  }))
+  const result = await Effect.runPromise(
+    backend.fetch(source, { ...emptyState, items: retained }, context),
+  )
+  expect(result.items?.map((item) => item.metadata.youtube)).toEqual(
+    (
+      [
+        ["current", "short"],
+        ["new", "unknown"],
+        ["archive", "short"],
+      ] as const
+    ).map(([videoId, kind]) => ({
+      videoId,
+      channelId: source.upstreamKey,
+      kind,
+      liveStatus: "none",
+    })),
+  )
+})
+
+test("fresh playlist membership updates previously retained classification", async () => {
+  const { backend, context, state } = fixture(["video"], [ordinary("video")])
+  state.shortStatus = 200
+  state.videoStatus = 200
+  state.videoIds = ["video"]
+  const previous = {
+    ...retainedItem("video", 1),
+    metadata: { youtube: { videoId: "video", channelId: source.upstreamKey, kind: "short" } },
+  }
+  const result = await Effect.runPromise(
+    backend.fetch(source, { ...emptyState, items: [previous] }, context),
+  )
+  expect(result.items?.[0]?.metadata.youtube).toMatchObject({ kind: "video" })
+})
+
+test("classification failures retain typed errors rather than publishing guessed labels", async () => {
+  const { backend, context, state } = fixture(["video"], [ordinary("video")])
+  state.shortStatus = 429
+  expect(
+    await Effect.runPromise(backend.fetch(source, emptyState, context).pipe(Effect.flip)),
+  ).toMatchObject({ _tag: "RateLimited", retryAfter: 12_000 })
+  state.shortStatus = 503
+  await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
+    "YouTube returned 503",
+  )
+  state.shortStatus = 200
+  state.shortIds = ["video"]
+  state.wrongPlaylist = true
+  await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
+    "invalid classification data",
+  )
+  state.wrongPlaylist = false
+  state.shortIds = Array.from({ length: 51 }, (_, index) => `short${index}`)
+  await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
+    "invalid classification data",
+  )
 })

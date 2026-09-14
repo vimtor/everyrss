@@ -44,8 +44,9 @@ from `@feedbrew/plugin/fallback` in the example config. The API is preferred so
 duration and live status are available; RSS is the key-free fallback. Both supply
 channel artwork and normalize to the same channel/item identities. RSS supplies
 neither duration nor live status. The livestream filter passes through items
-without live metadata. The API also leaves Shorts classification
-unknown; `hideShorts()` cannot identify those from API data alone.
+without live metadata. The API uses YouTube's generated Shorts/video playlists
+to classify items for `hideShorts()`. Missing classification playlists are
+inconclusive; known labels are retained and unclassified items pass through by default.
 
 For a YouTube API key:
 
@@ -63,7 +64,9 @@ For local Wrangler, set `YOUTUBE_API_KEY` in ignored `packages/worker/.dev.vars`
 An uncached channel refresh uses a channel lookup, an uploads-playlist request,
 and up to two batches of video details: 50 current uploads plus up to 50 retained
 videos outside the uploads page. Oldest retained observations are rechecked first;
-videos confirmed unavailable are removed. No search requests are needed.
+videos confirmed unavailable are removed. Two additional playlist requests
+classify Shorts and regular videos, with up to 50 entries each. No search
+requests are needed.
 See [Google's API setup and quota guide](https://developers.google.com/youtube/v3/getting-started).
 
 Optional `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` (both required) enable

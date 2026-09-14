@@ -223,9 +223,23 @@ RSS revalidation checks artwork even if the Atom response is 304. Missing or inv
 RSS logos fail the backend attempt; API channels without thumbnails omit artwork.
 
 Retrieval preserves Shorts. Add `hideShorts()` explicitly to remove known Shorts;
-it keeps unknown items by default, including the Data API's unclassified videos.
-Use `hideShorts({ unknown: "drop" })` to remove unknown items too. URL-based
-classification cannot identify a Short exposed only through a watch URL.
+it keeps unclassified items by default. Use `hideShorts({ unknown: "drop" })` to
+remove those too. RSS classifies upstream `/shorts/` links; watch URLs alone do
+not distinguish Shorts.
+
+The API backend reads YouTube's generated Shorts (`UUSH…`) and regular-video
+(`UULF…`) playlists to populate `metadata.youtube.kind`. Each refresh reads up
+to 50 entries from each playlist, shared across every feed using the source.
+Positive Shorts membership takes precedence; positive regular-video membership
+marks `video`. Absence from a partial page proves neither. Unmatched current and
+archived items retain their previous classification or use `unknown` when none
+exists. Duration is never used to guess whether a video is a Short.
+
+The playlist prefixes are undocumented. A missing playlist (404) supplies no
+classification evidence. Other HTTP failures, malformed pages, or mismatched
+playlist identities abort the refresh, preserving last-good content through the
+normal cache/fallback behavior. The existing `hideShorts()` filter remains optional;
+retrieval keeps classified Shorts in storage.
 
 `youtubeAPI()` fetches `videos.list` details for up to 50 playlist videos and
 rechecks up to 50 retained videos outside that page, in batches of 50. Archive
@@ -356,6 +370,6 @@ instead of inheriting the newest item's channel or show image.
 | `@feedbrew/plugin/matter`        | `matter`                                                                              |
 | `@feedbrew/plugin/json`          | `json`                                                                                |
 
-YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data
-API does not supply that classification; its items use `kind: "unknown"`.
+YouTube RSS classifies Shorts from upstream `/shorts/` links. The API backend
+uses generated-playlist membership; the public video resource has no Shorts flag.
 `hideShorts()` keeps unknown items by default; `{ unknown: "drop" } removes them.

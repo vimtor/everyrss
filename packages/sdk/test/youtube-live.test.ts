@@ -38,6 +38,11 @@ test("live metadata refreshes despite unchanged playlist ETags; duration filteri
       get: (value, headers) => {
         const url = new URL(value)
         expect(headers?.["if-none-match"]).toBeUndefined()
+        if (
+          url.pathname.endsWith("/playlistItems") &&
+          url.searchParams.get("playlistId") !== "uploads"
+        )
+          return response({ items: [] }, 404)
         if (url.pathname.endsWith("/channels"))
           return response({
             items: [

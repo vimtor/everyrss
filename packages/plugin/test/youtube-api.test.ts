@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import type { JsonObject, PluginContext, Source } from "@feedbrew/core"
+import type { Item, JsonObject, PluginContext, Source } from "@feedbrew/core"
 import { youtubeAPI } from "../src/youtube.ts"
 
 const source: Source = {
@@ -19,8 +19,20 @@ const ordinary = (id: string, duration = "PT15M33S") => ({
   contentDetails: { duration },
 })
 
-function fixture(ids: readonly string[], videos: readonly JsonObject[]) {
-  const state = { videos, status: 200, now: Date.UTC(2026, 8, 14), detailCalls: 0 }
+function fixture(
+  ids: readonly string[],
+  videos: readonly (JsonObject & { readonly id: string })[],
+) {
+  const batches: string[][] = []
+  const state = {
+    videos,
+    status: 200,
+    now: Date.UTC(2026, 8, 14),
+    detailCalls: 0,
+    batches,
+    filterBatches: false,
+    failBatch: -1,
+  }
   const context: PluginContext = {
     now: Effect.sync(() => state.now),
     http: {
@@ -50,12 +62,18 @@ function fixture(ids: readonly string[], videos: readonly JsonObject[]) {
         else {
           expect(url.pathname).toBe("/youtube/v3/videos")
           expect(url.searchParams.get("part")).toBe("snippet,contentDetails,liveStreamingDetails")
-          expect(url.searchParams.get("id")?.split(",")).toEqual([...new Set(ids)])
+          const batch = url.searchParams.get("id")!.split(",")
+          expect(batch.length).toBeLessThanOrEqual(50)
+          state.batches.push(batch)
           state.detailCalls++
           return Effect.succeed({
-            status: state.status,
+            status: state.detailCalls === state.failBatch ? 503 : state.status,
             headers: { "retry-after": "12" },
-            text: JSON.stringify({ items: state.videos }),
+            text: JSON.stringify({
+              items: state.filterBatches
+                ? state.videos.filter((video) => batch.includes(video.id))
+                : state.videos,
+            }),
           })
         }
         return Effect.succeed({
@@ -109,7 +127,6 @@ test("YouTube batches metadata by ID, recognizes ended broadcasts and preserves 
         ["upcoming", null, "upcoming"],
         ["live", null, "live"],
         ["ended", 7_200_000, "ended"],
-        ["missing", null, "unknown"],
         ["partial", null, "unknown"],
       ] as const
     ).map(([id, duration, liveStatus]) => ({
@@ -124,6 +141,8 @@ test("YouTube batches metadata by ID, recognizes ended broadcasts and preserves 
     })),
   )
   expect(state.detailCalls).toBe(1)
+  expect(state.batches[0]).toEqual(["normal", "upcoming", "live", "ended", "missing", "partial"])
+  expect(result.removed).toEqual(["youtube:missing"])
   state.videos = [ordinary("live", "PT1H"), { ...ordinary("ended"), liveStreamingDetails: {} }]
   state.now += 901_000
   const refreshed = await Effect.runPromise(
@@ -205,4 +224,78 @@ test("YouTube handles the 50-video batch boundary and skips video requests for e
     (await Effect.runPromise(empty.backend.fetch(source, emptyState, empty.context))).items,
   ).toEqual([])
   expect(empty.state.detailCalls).toBe(0)
+})
+
+const retainedItem = (id: string, updatedAt: number): Item => ({
+  id: `local-${id}`,
+  sourceId: source.id,
+  upstreamKey: `youtube:${id}`,
+  url: `https://www.youtube.com/watch?v=${id}`,
+  title: id,
+  description: "",
+  author: source.name,
+  publishedAt: 1,
+  updatedAt,
+  duration: null,
+  metadata: { youtube: { videoId: id, channelId: source.upstreamKey, kind: "video" } },
+})
+
+test("YouTube rechecks retained RSS videos and removes only confirmed unavailable IDs", async () => {
+  const { backend, context, state } = fixture(
+    ["latest", "unavailable"],
+    [
+      ordinary("latest"),
+      {
+        ...ordinary("archived"),
+        liveStreamingDetails: {
+          actualStartTime: "2026-09-01T00:00:00Z",
+          actualEndTime: "2026-09-01T02:00:00Z",
+        },
+      },
+    ],
+  )
+  const result = await Effect.runPromise(
+    backend.fetch(
+      source,
+      {
+        ...emptyState,
+        items: [retainedItem("archived", 1), retainedItem("deleted", 2)],
+      },
+      context,
+    ),
+  )
+  expect(state.batches).toEqual([["latest", "unavailable", "archived", "deleted"]])
+  expect(result.removed).toEqual(["youtube:unavailable", "youtube:deleted"])
+  expect(result.items?.map((item) => item.upstreamKey)).toEqual([
+    "youtube:latest",
+    "youtube:archived",
+  ])
+  const archived = result.items?.find((item) => item.upstreamKey === "youtube:archived")
+  expect(archived).not.toHaveProperty("id")
+  expect(archived).toMatchObject({
+    publishedAt: 1,
+    duration: 933_000,
+    metadata: { youtube: { kind: "video", liveStatus: "ended" } },
+  })
+})
+
+test("YouTube bounds archive checks and aborts the whole refresh when either batch fails", async () => {
+  const ids = Array.from({ length: 50 }, (_, index) => `video${index}`)
+  const { backend, context, state } = fixture(
+    ids,
+    ids.map((id) => ordinary(id)),
+  )
+  state.filterBatches = true
+  const archived = Array.from({ length: 51 }, (_, index) => retainedItem(`old${index}`, index))
+  const result = await Effect.runPromise(
+    backend.fetch(source, { ...emptyState, items: [...archived].reverse() }, context),
+  )
+  expect(state.batches.map((batch) => batch.length)).toEqual([50, 50])
+  expect(result.removed).toHaveLength(50)
+  expect(result.removed).not.toContain("youtube:old50")
+  state.detailCalls = 0
+  state.failBatch = 2
+  await expect(
+    Effect.runPromise(backend.fetch(source, { ...emptyState, items: archived }, context)),
+  ).rejects.toThrow("YouTube returned 503")
 })

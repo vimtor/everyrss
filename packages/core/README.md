@@ -43,6 +43,10 @@ URL, ID, and generated feed links; backend identities stay internal.
 - Single-source feeds inherit source artwork, including empty feeds. A feed
   definition's explicit `image` takes precedence; multi-source feeds do not pick
   an arbitrary source's image.
+- Backends receive retained items and can explicitly report unavailable upstream
+  keys. Source-scoped removals and item upserts share one storage operation (a
+  transactional batch in D1); failed retrievals apply neither. Missing items in
+  a bounded feed are retained unless the backend explicitly confirms unavailability.
 - Versioned item and document transformations are memoized by input content,
   source context, and plugin revision. Successful drops are cached.
 - Generic callback plugins without a revision execute each render. They bypass

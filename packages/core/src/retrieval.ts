@@ -107,6 +107,7 @@ export const retriever = Effect.gen(function* () {
     source: Source,
     previous: typeof SourceSnapshot.Type | undefined,
   ) {
+    const retained = yield* storage.readItems(source.id)
     const result = yield* attempt(provider, provider.backends, (backend) =>
       Effect.gen(function* () {
         const identity = json([backend.id, backend.revision])
@@ -116,6 +117,7 @@ export const retriever = Effect.gen(function* () {
           {
             etag: own?.etag ?? undefined,
             lastModified: own?.lastModified ?? undefined,
+            items: retained,
           },
           context,
         )
@@ -135,6 +137,16 @@ export const retriever = Effect.gen(function* () {
               )
         if (items?.some((item) => item.sourceId !== source.id))
           return yield* new UpstreamError({ message: "Backend returned items for another URL" })
+        const removed = yield* Schema.decodeEffect(
+          Schema.Array(Schema.String.check(Schema.isMinLength(1))),
+        )(response.removed ?? []).pipe(
+          Effect.mapError(
+            () => new UpstreamError({ message: "Backend returned invalid removals" }),
+          ),
+        )
+        const incoming = new Set(items?.map((item) => item.upstreamKey))
+        if ((items === null && removed.length > 0) || removed.some((key) => incoming.has(key)))
+          return yield* new UpstreamError({ message: "Backend returned conflicting removals" })
         const image = yield* Schema.decodeEffect(Schema.NullOr(FeedImage))(
           response.image === undefined
             ? items === null
@@ -146,6 +158,7 @@ export const retriever = Effect.gen(function* () {
         )
         return {
           items,
+          removed,
           value: {
             backend: identity,
             image,

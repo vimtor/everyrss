@@ -61,7 +61,9 @@ For a YouTube API key:
 
 For local Wrangler, set `YOUTUBE_API_KEY` in ignored `packages/worker/.dev.vars`.
 An uncached channel refresh uses a channel lookup, an uploads-playlist request,
-and one batch of video details for up to 50 videos; no search requests are needed.
+and up to two batches of video details: 50 current uploads plus up to 50 retained
+videos outside the uploads page. Oldest retained observations are rechecked first;
+videos confirmed unavailable are removed. No search requests are needed.
 See [Google's API setup and quota guide](https://developers.google.com/youtube/v3/getting-started).
 
 Optional `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` (both required) enable

@@ -2,13 +2,13 @@ import { DateTime, Effect, Schema } from "effect"
 import { definePlugin, InvalidInput, NotFound, UpstreamError } from "@feedbrew/core"
 import type { FetchedItem, PluginContext } from "@feedbrew/core"
 import { parseVideoDetails } from "./youtube-video.ts"
-import type { YouTubeLiveStatus } from "./youtube-shared.ts"
 import {
   canonicalChannel,
   channelFromUrl,
   channelPattern,
   matchesYouTube,
   youtubeError,
+  YouTubeMetadata,
 } from "./youtube-shared.ts"
 
 const Thumbnail = Schema.Struct({
@@ -82,7 +82,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
   })
   return definePlugin({
     id: "youtube-api",
-    version: `3:${options.revision ?? "1"}`,
+    version: `4:${options.revision ?? "1"}`,
     sources: [
       {
         id: "youtube",
@@ -111,7 +111,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
               const result = yield* channel(params, context)
               return canonicalChannel(result.id, result.snippet.title)
             }),
-            fetch: Effect.fn("youtubeAPI.fetch")(function* (source, _state, context) {
+            fetch: Effect.fn("youtubeAPI.fetch")(function* (source, state, context) {
               const resolved = yield* channel(
                 new URLSearchParams({ id: source.upstreamKey }),
                 context,
@@ -139,30 +139,50 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                   message: "YouTube API returned too many playlist items",
                 })
               const ids = [...new Set(result.items.map((entry) => entry.contentDetails.videoId))]
-              let details = new Map<
-                string,
-                {
-                  duration: number | null
-                  liveStatus: YouTubeLiveStatus
-                }
-              >()
-              if (ids.length > 0) {
-                const videos = yield* context.http.get(
-                  endpoint(
-                    "videos",
-                    new URLSearchParams({
-                      part: "snippet,contentDetails,liveStreamingDetails",
-                      id: ids.join(","),
-                    }),
-                  ),
+              const current = new Set(ids)
+              // Recheck a bounded archive slice, oldest observation first, on every refresh.
+              const archived = (state.items ?? [])
+                .flatMap((item) => {
+                  const videoId = item.upstreamKey.match(/^youtube:([a-zA-Z0-9_-]+)$/)?.[1]
+                  return item.sourceId === source.id && videoId && !current.has(videoId)
+                    ? [{ item, videoId }]
+                    : []
+                })
+                .sort(
+                  (a, b) =>
+                    a.item.updatedAt - b.item.updatedAt || a.videoId.localeCompare(b.videoId),
                 )
-                if (videos.status !== 200) return yield* youtubeError(videos, yield* context.now)
-                details = yield* parseVideoDetails(videos.text, ids)
-              }
+                .slice(0, 50)
+              ids.push(...archived.map((entry) => entry.videoId))
+              const batches = Array.from({ length: Math.ceil(ids.length / 50) }, (_, index) =>
+                ids.slice(index * 50, index * 50 + 50),
+              )
+              const responses = yield* Effect.forEach(
+                batches,
+                (batch) =>
+                  Effect.gen(function* () {
+                    const videos = yield* context.http.get(
+                      endpoint(
+                        "videos",
+                        new URLSearchParams({
+                          part: "snippet,contentDetails,liveStreamingDetails",
+                          id: batch.join(","),
+                        }),
+                      ),
+                    )
+                    if (videos.status !== 200)
+                      return yield* youtubeError(videos, yield* context.now)
+                    return yield* parseVideoDetails(videos.text, batch)
+                  }),
+                { concurrency: 2 },
+              )
+              const details = new Map(responses.flatMap((response) => [...response]))
+              const removed = ids.filter((id) => !details.has(id)).map((id) => `youtube:${id}`)
               const observedAt = yield* context.now
               for (const entry of result.items) {
                 const videoId = entry.contentDetails.videoId
                 const video = details.get(videoId)
+                if (!video) continue
                 const publishedAt = DateTime.toEpochMillis(
                   entry.contentDetails.videoPublishedAt ?? entry.snippet.publishedAt,
                 )
@@ -176,7 +196,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                   publishedAt,
                   // YouTube exposes no modification time for changing video metadata.
                   updatedAt: Math.max(publishedAt, observedAt),
-                  duration: video?.duration ?? null,
+                  duration: video.duration,
                   image: {
                     url: `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`,
                     width: 480,
@@ -187,13 +207,34 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                       videoId,
                       channelId: source.upstreamKey,
                       kind: "unknown",
-                      liveStatus: video?.liveStatus ?? "unknown",
+                      liveStatus: video.liveStatus,
+                    },
+                  },
+                })
+              }
+              for (const entry of archived) {
+                const video = details.get(entry.videoId)
+                if (!video) continue
+                const { id: _id, ...item } = entry.item
+                const metadata = Schema.decodeUnknownOption(YouTubeMetadata)(item.metadata.youtube)
+                items.push({
+                  ...item,
+                  updatedAt: Math.max(item.updatedAt, observedAt),
+                  duration: video.duration,
+                  metadata: {
+                    ...item.metadata,
+                    youtube: {
+                      videoId: entry.videoId,
+                      channelId: source.upstreamKey,
+                      kind: metadata._tag === "Some" ? metadata.value.kind : "unknown",
+                      liveStatus: video.liveStatus,
                     },
                   },
                 })
               }
               return {
                 items,
+                removed,
                 image:
                   resolved.snippet.thumbnails?.high ??
                   resolved.snippet.thumbnails?.medium ??

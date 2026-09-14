@@ -158,7 +158,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
               const items = yield* Effect.forEach(response.items, (item) =>
                 Effect.map(crypto.id, (id) => ({ ...item, id })),
               )
-              yield* storage.writeItems(source.id, items)
+              yield* storage.writeItems(source.id, items, response.removed)
             }
             return {
               value: response.value,

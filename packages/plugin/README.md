@@ -102,6 +102,12 @@ Artwork is validated and cached with the complete retrieval result. A failed
 refresh preserves last-good content and artwork together. This works unchanged
 inside `fallback()`; artwork belongs to the winning backend.
 
+The fetch state also supplies retained `items`, including content from compatible
+backends. A successful full response can return `removed: string[]` of upstream
+keys confirmed unavailable. Storage applies these source-scoped removals and
+upserts together. A 304 cannot remove items, and a result cannot both publish and
+remove the same key. Failed or malformed responses never apply removals.
+
 All backends for a provider must use the same source and item `upstreamKey` values.
 Source keys identify a collection; item keys are namespaced content identities,
 such as `youtube:VIDEO_ID`. Backends return `FetchedItem` values without a local
@@ -221,13 +227,17 @@ it keeps unknown items by default, including the Data API's unclassified videos.
 Use `hideShorts({ unknown: "drop" })` to remove unknown items too. URL-based
 classification cannot identify a Short exposed only through a watch URL.
 
-`youtubeAPI()` fetches `videos.list` details for up to 50 playlist videos in one
-batch per refresh. ISO 8601 durations become `duration` in milliseconds. Active
+`youtubeAPI()` fetches `videos.list` details for up to 50 playlist videos and
+rechecks up to 50 retained videos outside that page, in batches of 50. Archive
+checks prioritize the oldest metadata observation so the retained catalog is
+revisited incrementally. ISO 8601 durations become `duration` in milliseconds. Active
 and upcoming broadcasts have null duration until their recording is complete.
 `metadata.youtube.liveStatus` is `none`, `upcoming`, `live`, `ended`, or `unknown`.
 Completed broadcasts are recognized through `liveStreamingDetails.actualEndTime`,
-even when `snippet.liveBroadcastContent` is `none`. Missing video details remain
-unknown; malformed details or failed requests abort the complete refresh.
+even when `snippet.liveBroadcastContent` is `none`. Videos omitted from a
+successful `videos.list` response are unavailable to the configured API and are
+removed from retained content. Present videos with incomplete metadata remain
+unknown. Malformed details or a failure in either batch abort the complete refresh.
 
 Video details refresh with provider freshness (15 minutes). Playlist ETags do not
 describe live-status changes, so the API backend refetches playlist/video details

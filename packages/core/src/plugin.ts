@@ -18,10 +18,14 @@ export interface ResolvedSource {
 export interface FetchState {
   readonly etag: string | undefined
   readonly lastModified: string | undefined
+  /** Retained canonical items, including content collected by another backend. */
+  readonly items?: readonly Item[]
 }
 
 export interface SourceResult {
   readonly items: readonly FetchedItem[] | null
+  /** Upstream keys confirmed unavailable by this successful refresh. */
+  readonly removed?: readonly string[]
   /** Source artwork, published with content. Omit on 304 to retain it; null clears it. */
   readonly image?: typeof FeedImage.Type | null
   readonly freshFor: number

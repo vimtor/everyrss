@@ -34,11 +34,16 @@ export function memory() {
           return sources.delete(id)
         }),
       readItems: (sourceId) => Effect.sync(() => structuredClone(items.get(sourceId) ?? [])),
-      writeItems: Effect.fn("Memory.writeItems")(function* (sourceId, incoming) {
+      writeItems: Effect.fn("Memory.writeItems")(function* (sourceId, incoming, removed = []) {
         if (incoming.some((item) => item.sourceId !== sourceId))
           return yield* new StorageError({ message: "Items belong to another source" })
         if (!sources.has(sourceId)) return
-        const merged = new Map((items.get(sourceId) ?? []).map((item) => [item.upstreamKey, item]))
+        const unavailable = new Set(removed)
+        const merged = new Map(
+          (items.get(sourceId) ?? [])
+            .filter((item) => !unavailable.has(item.upstreamKey))
+            .map((item) => [item.upstreamKey, item]),
+        )
         for (const item of incoming) {
           const previous = merged.get(item.upstreamKey)
           if (item.updatedAt >= (previous?.updatedAt ?? -Infinity)) {

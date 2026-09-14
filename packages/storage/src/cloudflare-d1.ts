@@ -84,33 +84,40 @@ export function cloudflareD1(db: D1Database) {
         )
         return rows.map(({ image, ...item }): Item => (image === null ? item : { ...item, image }))
       }),
-      writeItems: Effect.fn("D1.writeItems")(function* (sourceId, items) {
+      writeItems: Effect.fn("D1.writeItems")(function* (sourceId, items, removed = []) {
         if (items.some((item) => item.sourceId !== sourceId))
           return yield* new StorageError({ message: "Items belong to another source" })
-        const statements = items.map((item) =>
+        const statements = removed.map((key) =>
           db
-            .prepare(`INSERT INTO items
+            .prepare("DELETE FROM items WHERE source_id = ? AND upstream_key = ?")
+            .bind(sourceId, key),
+        )
+        statements.push(
+          ...items.map((item) =>
+            db
+              .prepare(`INSERT INTO items
         (id, source_id, upstream_key, url, title, description, author, published_at, updated_at, duration, image, metadata)
         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?)
         ON CONFLICT(source_id, upstream_key) DO UPDATE SET
           url = excluded.url, title = excluded.title, description = excluded.description, author = excluded.author,
           published_at = excluded.published_at, updated_at = excluded.updated_at, duration = excluded.duration, image = excluded.image, metadata = excluded.metadata
         WHERE excluded.updated_at >= items.updated_at`)
-            .bind(
-              item.id,
-              sourceId,
-              item.upstreamKey,
-              item.url,
-              item.title,
-              item.description,
-              item.author,
-              item.publishedAt,
-              item.updatedAt,
-              item.duration ?? null,
-              item.image === undefined ? null : encodeImage(item.image),
-              encodeMetadata(item.metadata),
-              sourceId,
-            ),
+              .bind(
+                item.id,
+                sourceId,
+                item.upstreamKey,
+                item.url,
+                item.title,
+                item.description,
+                item.author,
+                item.publishedAt,
+                item.updatedAt,
+                item.duration ?? null,
+                item.image === undefined ? null : encodeImage(item.image),
+                encodeMetadata(item.metadata),
+                sourceId,
+              ),
+          ),
         )
         statements.push(
           db

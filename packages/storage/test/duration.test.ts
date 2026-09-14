@@ -134,6 +134,18 @@ test.each(["memory", "d1"])(
           id: "original",
           duration: null,
         })
+        const other = { ...source, id: "other", upstreamKey: "other-channel" }
+        yield* storage.createSource(other)
+        yield* storage.writeItems(other.id, [{ ...item, id: "other-item", sourceId: other.id }])
+        yield* storage.writeItems(
+          source.id,
+          [{ ...item, id: "new", upstreamKey: "new-video" }],
+          ["video"],
+        )
+        expect((yield* storage.readItems(source.id)).map((item) => item.id)).toEqual(["new"])
+        expect((yield* storage.readItems(other.id)).map((item) => item.id)).toEqual(["other-item"])
+        yield* storage.writeItems(source.id, [], ["new-video"])
+        expect(yield* storage.readItems(source.id)).toEqual([])
       }).pipe(Effect.provide(backend === "memory" ? memory() : d1(database))),
     )
   },

@@ -172,7 +172,7 @@ test("fallback publishes the winning backend artwork and never reuses another ba
     expect((await read(source.id)).image).toEqual({ url: "https://example.com/source.png" })
     expect(state.requests.at(-1)).toEqual({
       backend: "primary",
-      validators: { etag: undefined, lastModified: undefined },
+      validators: { etag: undefined, lastModified: undefined, items: [] },
     })
   } finally {
     await feed.dispose()

@@ -15,7 +15,11 @@ export class Storage extends Context.Service<
     createSource(source: Source): Effect.Effect<Source, StorageError>
     deleteSource(id: string): Effect.Effect<boolean, StorageError>
     readItems(sourceId: string): Effect.Effect<readonly Item[], StorageError>
-    writeItems(sourceId: string, items: readonly Item[]): Effect.Effect<void, StorageError>
+    writeItems(
+      sourceId: string,
+      items: readonly Item[],
+      removed?: readonly string[],
+    ): Effect.Effect<void, StorageError>
     getCache(cacheKey: string): Effect.Effect<CacheEntry | undefined, StorageError>
     putCache(entry: CacheEntry, owner: string): Effect.Effect<boolean, StorageError>
     claimCache(

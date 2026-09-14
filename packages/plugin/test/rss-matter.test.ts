@@ -3,7 +3,7 @@ import { Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 import type { FeedDocument, Item, PluginContext, Source } from "@feedbrew/core"
 import { renderRss, rss } from "../src/rss.ts"
-import { parseYouTube, youtubeFeed } from "../src/youtube.ts"
+import { hideShorts, youtubeRSS } from "../src/youtube.ts"
 
 const source: Source = {
   id: "channel",
@@ -32,6 +32,8 @@ const atom = `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.you
   ${entry("invalid", "https://www.youtube.com/watch", 7)}
   ${entry("newest", "https://www.youtube.com/watch?v=newest", 4).replace(/<media:thumbnail[^>]*\/>/, "")}
 </feed>`
+const upstream = `https://www.youtube.com/feeds/videos.xml?channel_id=${source.upstreamKey}`
+const emptyState = { etag: undefined, lastModified: undefined }
 
 const Rss = Schema.Struct({
   rss: Schema.Struct({
@@ -70,26 +72,31 @@ test("Matter-style RSS has the channel logo and only the newest standard watch v
         return Effect.succeed({
           status: 200,
           headers: {},
-          text: '<html><head><meta name="description" content="ignored"><meta content="https://yt3.googleusercontent.com/logo?a=1&amp;b=2" property="og:image"></head></html>',
+          text:
+            url === upstream
+              ? atom
+              : '<html><head><meta name="description" content="ignored"><meta content="https://yt3.googleusercontent.com/logo?a=1&amp;b=2" property="og:image"></head></html>',
         })
       },
     },
   }
-  const plugin = youtubeFeed()
-  const items = (await Effect.runPromise(parseYouTube(atom, source))).map((item, index) => ({
+  const result = await Effect.runPromise(
+    youtubeRSS().sources[0].backends[0].fetch(source, emptyState, context),
+  )
+  const items = result.items!.map((item, index) => ({
     ...item,
     id: `item${index}`,
   }))
   const retained = await Effect.runPromise(
-    Effect.forEach(items, (item) => plugin.transforms[0]!.apply(item, source, context)),
+    Effect.forEach(items, (item) =>
+      hideShorts({ unknown: "drop" }).transforms[0]!.apply(item, source, context),
+    ),
   )
   expect(retained.filter((item) => item !== null).map((item) => item.url)).toEqual([
     "https://www.youtube.com/watch?v=older",
     "https://www.youtube.com/watch?v=newest",
   ])
-  const branded = await Effect.runPromise(
-    plugin.feedTransforms[0].apply(document(retained.filter((item) => item !== null)), context),
-  )
+  const branded = { ...document(retained.filter((item) => item !== null)), image: result.image }
   const renderer = rss({ limit: 1 }).renderers[0]
   const output = renderer.render(branded, "https://feedbrew.test/f/channel/rss.xml")
   expect(renderer.contentType).toBe("application/xml; charset=utf-8")
@@ -121,7 +128,7 @@ test("Matter-style RSS has the channel logo and only the newest standard watch v
       guid: { isPermaLink: "false", "#text": "https://www.youtube.com/watch?v=newest" },
     },
   ])
-  expect(requests).toEqual([source.url])
+  expect(requests).toEqual([upstream, source.url])
   expect(branded.items).toHaveLength(2)
   expect(
     renderRss(branded, "https://feedbrew.test/f/channel/rss.xml").match(/<item>/g),
@@ -132,17 +139,26 @@ test("an all-Shorts channel renders an empty feed with its logo", async () => {
   const context: PluginContext = {
     now: Effect.succeed(0),
     http: {
-      get: () =>
+      get: (url) =>
         Effect.succeed({
           status: 200,
           headers: {},
-          text: '<meta property="og:image" content="https://yt3.googleusercontent.com/logo"/>',
+          text:
+            url === upstream
+              ? `<feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/"><title>Example</title>${entry("short", "https://www.youtube.com/shorts/short", 6)}</feed>`
+              : '<meta property="og:image" content="https://yt3.googleusercontent.com/logo"/>',
         }),
     },
   }
-  const branded = await Effect.runPromise(
-    youtubeFeed().feedTransforms[0].apply(document([]), context),
+  const result = await Effect.runPromise(
+    youtubeRSS().sources[0].backends[0].fetch(source, emptyState, context),
   )
+  const retained = await Effect.runPromise(
+    Effect.forEach(result.items!, (item, index) =>
+      hideShorts().transforms[0]!.apply({ ...item, id: `item${index}` }, source, context),
+    ),
+  )
+  const branded = { ...document(retained.filter((item) => item !== null)), image: result.image }
   const output = renderRss(branded, "https://feedbrew.test/f/channel/rss.xml", { limit: 1 })
   expect(XMLValidator.validate(output)).toBe(true)
   expect(output).toContain("<image>")
@@ -156,9 +172,12 @@ test("missing or invalid channel logos fail with typed upstream errors", async (
   ]) {
     const result = await Effect.runPromise(
       Effect.result(
-        youtubeFeed().feedTransforms[0].apply(document([]), {
+        youtubeRSS().sources[0].backends[0].fetch(source, emptyState, {
           now: Effect.succeed(0),
-          http: { get: () => Effect.succeed({ status: 200, headers: {}, text: html }) },
+          http: {
+            get: (url) =>
+              Effect.succeed({ status: 200, headers: {}, text: url === upstream ? atom : html }),
+          },
         }),
       ),
     )

@@ -11,7 +11,6 @@ import {
   spotifyShow,
 } from "./spotify-shared.ts"
 
-export { spotifyFeed } from "./spotify-feed.ts"
 export { SpotifyMetadata } from "./spotify-shared.ts"
 export type { SpotifyOptions } from "./spotify-client.ts"
 const Show = Schema.Struct({ id: SpotifyId, name: Name })
@@ -57,12 +56,12 @@ const publication = Effect.fn("spotify.publication")(function* (episode: typeof 
   return DateTime.toEpochMillis(parsed)
 })
 
-/** Spotify podcast catalog retrieval. Tokens stay in memory, outside content storage. */
+/** Spotify podcast content and show artwork. Tokens stay outside content storage. */
 export function spotifyAPI(options: SpotifyOptions) {
   const { get, revision } = spotifyClient(options)
   return definePlugin({
     id: "spotify-api",
-    version: revision,
+    version: `2:${revision}`,
     sources: [
       {
         id: "spotify",
@@ -94,6 +93,11 @@ export function spotifyAPI(options: SpotifyOptions) {
             fetch: Effect.fn("spotify.fetch")(function* (source, _state, context) {
               if (!Schema.is(SpotifyId)(source.upstreamKey))
                 return yield* new InvalidInput({ message: "Invalid Spotify show ID" })
+              const show = yield* get(
+                `shows/${source.upstreamKey}`,
+                Schema.Struct({ id: Schema.Literal(source.upstreamKey), images: SpotifyImages }),
+                context,
+              )
               const items: FetchedItem[] = []
               // Bound retrieval to two complete pages; never publish a failed partial refresh.
               for (let offset = 0; offset < 100; offset += 50) {
@@ -146,7 +150,14 @@ export function spotifyAPI(options: SpotifyOptions) {
                 }
                 if (page.next === null) break
               }
-              return { items, freshFor: 15 * 60_000, etag: undefined, lastModified: undefined }
+              const image = show.images[0]
+              return {
+                items,
+                image: image ? { url: image.url } : null,
+                freshFor: 15 * 60_000,
+                etag: undefined,
+                lastModified: undefined,
+              }
             }),
           },
         ],

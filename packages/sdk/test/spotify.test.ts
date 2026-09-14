@@ -3,7 +3,7 @@ import { Clock, Context, Effect, Layer, Schema } from "effect"
 import { FeedDocument, Http, UrlInfo, UpstreamError } from "@feedbrew/core"
 import type { JsonObject } from "@feedbrew/core"
 import { apiKey } from "@feedbrew/auth/api-key"
-import { spotifyAPI, spotifyFeed } from "@feedbrew/plugin/spotify"
+import { spotifyAPI } from "@feedbrew/plugin/spotify"
 import { rss } from "@feedbrew/plugin/rss"
 import { matter } from "@feedbrew/plugin/matter"
 import { json } from "@feedbrew/plugin/json"
@@ -20,6 +20,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
   let shows = 0
   let fail = false
   let title = "Latest episode"
+  let image = "https://i.scdn.co/image/show-profile"
   const realClock = Context.get(Context.empty(), Clock.Clock)
   const clock: Clock.Clock = {
     currentTimeMillisUnsafe: () => now,
@@ -48,7 +49,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
           return response({
             id: show,
             name: "All-In",
-            images: [{ url: "https://i.scdn.co/image/show-profile", width: 640, height: 640 }],
+            images: [{ url: image, width: 640, height: 640 }],
             episodes: {
               items: [
                 { images: [{ url: "https://i.scdn.co/image/episode", width: 300, height: 300 }] },
@@ -86,7 +87,6 @@ test("Spotify shares canonical identity, content and branding across formats, re
     }),
     plugins: [
       spotifyAPI({ clientId: "client", clientSecret: "secret", market: "ES" }),
-      spotifyFeed({ clientId: "client", clientSecret: "secret", market: "ES" }),
       rss(),
       matter(),
       json(),
@@ -139,19 +139,21 @@ test("Spotify shares canonical identity, content and branding across formats, re
     ).toBe(304)
     expect(pages).toBe(2)
     expect(shows).toBe(2)
-    expect(tokenRequests).toBe(2)
+    expect(tokenRequests).toBe(1)
     now += 901_000
     fail = true
     title = "Changed title"
+    image = "https://i.scdn.co/image/updated-profile"
     const stale = await feed.handler(new Request(`${base}/feed.json`))
     expect(stale.status).toBe(200)
-    expect(Schema.decodeUnknownSync(FeedDocument)(await stale.json()).items).toEqual(document.items)
+    expect(Schema.decodeUnknownSync(FeedDocument)(await stale.json())).toEqual(document)
     now += 31_000
     fail = false
     const refreshed = await feed.handler(new Request(`${base}/feed.json`))
     expect(refreshed.status).toBe(200)
     const updated = Schema.decodeUnknownSync(FeedDocument)(await refreshed.json())
     expect(updated.items[0]?.title).toBe("Changed title")
+    expect(updated.image).toEqual({ url: image })
     expect(updated.items.map((item) => item.id)).toEqual(document.items.map((item) => item.id))
     expect(updated.items.map((item) => item.updatedAt)).toEqual(
       document.items.map((item) => item.updatedAt),

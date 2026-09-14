@@ -2,7 +2,7 @@ import { Clock, Effect, Schema } from "effect"
 import { FallbackError, RateLimited, RetrievalFailure, UpstreamError } from "./errors.ts"
 import type { FeedBrewError } from "./errors.ts"
 import type { PluginContext, SourceBackend, SourceProvider } from "./plugin.ts"
-import { FetchedItems, Name } from "./schema.ts"
+import { FeedImage, FetchedItems, Name } from "./schema.ts"
 import type { Source } from "./schema.ts"
 import { Crypto, Http, Storage } from "./services.ts"
 import { json } from "./cache.ts"
@@ -11,6 +11,7 @@ export const SourceSnapshot = Schema.Struct({
   backend: Schema.String,
   etag: Schema.NullOr(Schema.String),
   lastModified: Schema.NullOr(Schema.String),
+  image: Schema.optionalKey(Schema.NullOr(FeedImage)),
 })
 
 const Resolved = Schema.Struct({ upstreamKey: Schema.String, url: Schema.String, name: Name })
@@ -134,10 +135,20 @@ export const retriever = Effect.gen(function* () {
               )
         if (items?.some((item) => item.sourceId !== source.id))
           return yield* new UpstreamError({ message: "Backend returned items for another URL" })
+        const image = yield* Schema.decodeEffect(Schema.NullOr(FeedImage))(
+          response.image === undefined
+            ? items === null
+              ? (own?.image ?? null)
+              : null
+            : response.image,
+        ).pipe(
+          Effect.mapError(() => new UpstreamError({ message: "Backend returned invalid artwork" })),
+        )
         return {
           items,
           value: {
             backend: identity,
+            image,
             etag: response.etag ?? (items === null ? (own?.etag ?? null) : null),
             lastModified:
               response.lastModified ?? (items === null ? (own?.lastModified ?? null) : null),

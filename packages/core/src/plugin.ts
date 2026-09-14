@@ -1,7 +1,7 @@
 import type { Effect, Schema } from "effect"
 import { InvalidInput } from "./errors.ts"
 import type { FeedBrewError } from "./errors.ts"
-import type { FeedDocument, FetchedItem, Item, Source } from "./schema.ts"
+import type { FeedDocument, FeedImage, FetchedItem, Item, Source } from "./schema.ts"
 import type { Http } from "./services.ts"
 
 export interface PluginContext {
@@ -22,6 +22,8 @@ export interface FetchState {
 
 export interface SourceResult {
   readonly items: readonly FetchedItem[] | null
+  /** Source artwork, published with content. Omit on 304 to retain it; null clears it. */
+  readonly image?: typeof FeedImage.Type | null
   readonly freshFor: number
   readonly etag: string | undefined
   readonly lastModified: string | undefined
@@ -80,6 +82,7 @@ export interface FeedDefinition {
   readonly title: string
   readonly description: string
   readonly link: string
+  readonly image?: typeof FeedImage.Type
   readonly sourceIds: readonly string[]
   readonly visibility?: "public" | "private"
 }

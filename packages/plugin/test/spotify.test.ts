@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import type { HttpReply, JsonObject, PluginContext, Source } from "@feedbrew/core"
-import { spotifyAPI, spotifyFeed } from "../src/spotify.ts"
+import { spotifyAPI } from "../src/spotify.ts"
 
 const showId = "2IqXAVFR4e0Bmyjsdc8QzF"
 const episodeId = "2Ygvem599PTPNf2H8xHU6x"
@@ -76,7 +76,12 @@ function fixture() {
             state.reject = false
             return reply({}, 401)
           }
-          if (url.pathname === `/v1/shows/${showId}`) return reply({ id: showId, name: "All-In" })
+          if (url.pathname === `/v1/shows/${showId}`)
+            return reply({
+              id: showId,
+              name: "All-In",
+              images: [{ url: "https://i.scdn.co/image/show-profile", width: 640, height: 640 }],
+            })
           if (url.pathname === `/v1/episodes/${episodeId}`)
             return reply({ id: episodeId, show: { id: showId, name: "All-In" } })
           expect(url.pathname).toBe(`/v1/shows/${showId}/episodes`)
@@ -184,7 +189,8 @@ test("Spotify retrieves two pages, skips unavailable items, and preserves date p
   })
   expect(result.items?.[1]?.description).toHaveLength(10000)
   expect(result.items?.[1]?.image).toBeUndefined()
-  expect(state.calls).toHaveLength(2)
+  expect(result.image).toEqual({ url: "https://i.scdn.co/image/show-profile" })
+  expect(state.calls).toHaveLength(3)
   for (const [precision, date] of [
     ["year", "2024"],
     ["month", "2024-01"],
@@ -245,28 +251,24 @@ test("Spotify token failures are redacted, not cached, and read-only HTTP adapte
 })
 
 test("Spotify uses show profile images even when the show embeds a different episode image", async () => {
-  const document = {
-    id: "local",
-    title: "All-In",
-    description: "Episodes",
-    link: showUrl,
-    items: [],
-  }
-  const transform = spotifyFeed({ clientId: "client", clientSecret: "secret", market: "ES" })
-    .feedTransforms[0]
+  const backend = spotifyAPI({ clientId: "client", clientSecret: "secret", market: "ES" })
+    .sources[0].backends[0]
   let showImage = "https://i.scdn.co/image/show-profile"
   let responseId = showId
   let missing = false
-  let calls = 0
+  let empty = false
   const context: PluginContext = {
     now: Effect.succeed(0),
     http: {
       post: () =>
         Effect.succeed(reply({ access_token: "token", token_type: "Bearer", expires_in: 3600 })),
       get: (url, headers) => {
-        calls++
-        expect(url).toBe(`https://api.spotify.com/v1/shows/${showId}?market=ES`)
         expect(headers?.authorization).toBe("Bearer token")
+        if (new URL(url).pathname === `/v1/shows/${showId}/episodes`)
+          return Effect.succeed(
+            reply({ offset: 0, limit: 50, next: null, items: empty ? [] : [episode] }),
+          )
+        expect(url).toBe(`https://api.spotify.com/v1/shows/${showId}?market=ES`)
         return Effect.succeed(
           reply({
             id: responseId,
@@ -281,56 +283,23 @@ test("Spotify uses show profile images even when the show embeds a different epi
       },
     },
   }
-  const result = await Effect.runPromise(transform.apply(document, context))
+  const result = await Effect.runPromise(backend.fetch(source, emptyState, context))
   expect(result.image).toEqual({ url: "https://i.scdn.co/image/show-profile" })
-  expect(document).not.toHaveProperty("image")
-  const populated = {
-    ...document,
-    items: [
-      {
-        id: "item",
-        sourceId: "local",
-        upstreamKey: `spotify:${episodeId}`,
-        title: "Episode",
-        description: "Notes",
-        author: "All-In",
-        url: `https://open.spotify.com/episode/${episodeId}`,
-        publishedAt: 0,
-        updatedAt: 0,
-        image: { url: "https://i.scdn.co/image/episode", width: 640, height: 360 },
-        metadata: {
-          spotify: {
-            showId,
-            episodeId,
-            releaseDate: "2026-09-04",
-            releaseDatePrecision: "day",
-            durationMs: 1000,
-            explicit: false,
-            languages: ["en"],
-          },
-        },
-      },
-    ],
-  }
-  expect((await Effect.runPromise(transform.apply(populated, context))).image).toEqual(result.image)
-  expect(
-    (await Effect.runPromise(transform.apply({ ...populated, link: "", id: "aggregate" }, context)))
-      .image,
-  ).toEqual(result.image)
-  expect(populated.items[0]?.image.url).toBe("https://i.scdn.co/image/episode")
-  const before = calls
-  await Effect.runPromise(transform.apply({ ...document, link: "https://example.com" }, context))
-  expect(calls).toBe(before)
+  expect(result.items?.[0]?.image?.url).toBe("https://i.scdn.co/image/episode")
+  empty = true
+  const emptyShow = await Effect.runPromise(backend.fetch(source, emptyState, context))
+  expect(emptyShow.items).toEqual([])
+  expect(emptyShow.image).toEqual(result.image)
   missing = true
-  expect(await Effect.runPromise(transform.apply(document, context))).toEqual(document)
+  expect((await Effect.runPromise(backend.fetch(source, emptyState, context))).image).toBeNull()
   missing = false
   showImage = "http://bad.example/image"
-  await expect(Effect.runPromise(transform.apply(document, context))).rejects.toThrow(
+  await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
     "invalid catalog data",
   )
   showImage = "https://i.scdn.co/image/show-profile"
   responseId = "0000000000000000000002"
-  await expect(Effect.runPromise(transform.apply(document, context))).rejects.toThrow(
+  await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
     "invalid catalog data",
   )
 })

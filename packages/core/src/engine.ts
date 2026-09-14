@@ -151,7 +151,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
       const loadSource = Effect.fn("Engine.loadSource")(function* (source: Source) {
         const provider = yield* providerFor(source.provider)
         const cacheKey = `retrieval:${source.id}:${yield* crypto.hash(provider.revision)}`
-        yield* cache.memo(cacheKey, SourceSnapshot, (previous) =>
+        const snapshot = yield* cache.memo(cacheKey, SourceSnapshot, (previous) =>
           Effect.gen(function* () {
             const response = yield* retrieval.fetch(provider, source, previous)
             if (response.items !== null) {
@@ -166,7 +166,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
             }
           }),
         )
-        return { items: yield* storage.readItems(source.id) }
+        return { items: yield* storage.readItems(source.id), image: snapshot.image }
       })
 
       const materialize = Effect.fn("Engine.materialize")(function* (
@@ -184,7 +184,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
             (source) =>
               Effect.gen(function* () {
                 const snapshot = yield* loadSource(source)
-                return yield* Effect.forEach(
+                const items = yield* Effect.forEach(
                   snapshot.items,
                   (original) =>
                     Effect.gen(function* () {
@@ -216,17 +216,19 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
                     }),
                   { concurrency: 4 },
                 )
+                return { items, image: snapshot.image }
               }),
             { concurrency: 4 },
           )
           const unique = new Map<string, Item>()
-          for (const item of groups.flat()) {
+          for (const item of groups.flatMap((group) => group.items)) {
             if (
               item !== null &&
               item.updatedAt > (unique.get(item.upstreamKey)?.updatedAt ?? -Infinity)
             )
               unique.set(item.upstreamKey, item)
           }
+          const image = definition.image ?? (groups.length === 1 ? groups[0]?.image : undefined)
           let document: FeedDocument = {
             id: definition.id,
             title: definition.title,
@@ -234,6 +236,7 @@ export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) 
             link: definition.link,
             items: [...unique.values()],
           }
+          if (image) document = { ...document, image }
           for (const step of registry.feedTransforms) {
             const input = document
             const hash = yield* cache.fingerprint({

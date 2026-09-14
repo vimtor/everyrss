@@ -2,6 +2,7 @@ import { DateTime, Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 import { definePlugin, filter, InvalidInput, UpstreamError } from "@feedbrew/core"
 import type { FetchedItem, PluginContext, Source } from "@feedbrew/core"
+import { youtubeImage } from "./youtube-image.ts"
 import {
   canonicalChannel,
   channelFromUrl,
@@ -12,7 +13,6 @@ import {
   YouTubeMetadata,
 } from "./youtube-shared.ts"
 export { youtubeAPI } from "./youtube-api.ts"
-export { youtubeFeed } from "./youtube-feed.ts"
 export { YouTubeMetadata } from "./youtube-shared.ts"
 
 const Link = Schema.Struct({ rel: Schema.String, href: Schema.String })
@@ -131,7 +131,7 @@ const resolveChannel = Effect.fn("youtube.resolveChannel")(function* (
 export function youtubeRSS() {
   return definePlugin({
     id: "youtube-rss",
-    version: "3",
+    version: "4",
     sources: [
       {
         id: "youtube",
@@ -161,6 +161,7 @@ export function youtubeRSS() {
                   : Math.min(3_600_000, Number(maxAge) * 1_000)
               return {
                 items: response.status === 304 ? null : yield* parseYouTube(response.text, source),
+                image: yield* youtubeImage(source.upstreamKey, context),
                 freshFor,
                 etag: response.headers.etag,
                 lastModified: response.headers["last-modified"],

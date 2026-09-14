@@ -37,6 +37,12 @@ URL, ID, and generated feed links; backend identities stay internal.
 - All failed backend attempts are retained in the typed fallback error.
 - Compatible last-good data is used when revalidation fails. Failures back off
   for 30 seconds; a cold failure returns an error.
+- Retrieval snapshots include optional source artwork, validated before item writes
+  and published with the winning backend's validators. A 304 retains omitted artwork;
+  an explicit null clears it. Full responses replace artwork along with content.
+- Single-source feeds inherit source artwork, including empty feeds. A feed
+  definition's explicit `image` takes precedence; multi-source feeds do not pick
+  an arbitrary source's image.
 - Versioned item and document transformations are memoized by input content,
   source context, and plugin revision. Successful drops are cached.
 - Generic callback plugins without a revision execute each render. They bypass

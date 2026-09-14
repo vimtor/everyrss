@@ -9,12 +9,26 @@ import {
   youtubeError,
 } from "./youtube-shared.ts"
 
+const Thumbnail = Schema.Struct({
+  url: Schema.String.check(
+    Schema.makeFilter((value) => URL.canParse(value) && new URL(value).protocol === "https:"),
+  ),
+})
 const Channels = Schema.fromJsonString(
   Schema.Struct({
     items: Schema.Array(
       Schema.Struct({
         id: Schema.String.check(Schema.isPattern(channelPattern)),
-        snippet: Schema.Struct({ title: Schema.String }),
+        snippet: Schema.Struct({
+          title: Schema.String,
+          thumbnails: Schema.optionalKey(
+            Schema.Struct({
+              high: Schema.optionalKey(Thumbnail),
+              medium: Schema.optionalKey(Thumbnail),
+              default: Schema.optionalKey(Thumbnail),
+            }),
+          ),
+        }),
         contentDetails: Schema.Struct({
           relatedPlaylists: Schema.Struct({ uploads: Schema.String }),
         }),
@@ -66,7 +80,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
   })
   return definePlugin({
     id: "youtube-api",
-    version: options.revision ?? "1",
+    version: `2:${options.revision ?? "1"}`,
     sources: [
       {
         id: "youtube",
@@ -100,6 +114,10 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                 new URLSearchParams({ id: source.upstreamKey }),
                 context,
               )
+              if (resolved.id !== source.upstreamKey)
+                return yield* new UpstreamError({
+                  message: "YouTube API returned a different channel",
+                })
               const params = new URLSearchParams({
                 part: "snippet,contentDetails",
                 playlistId: resolved.contentDetails.relatedPlaylists.uploads,
@@ -144,6 +162,11 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
               }
               return {
                 items: response.status === 304 ? null : items,
+                image:
+                  resolved.snippet.thumbnails?.high ??
+                  resolved.snippet.thumbnails?.medium ??
+                  resolved.snippet.thumbnails?.default ??
+                  null,
                 freshFor: 15 * 60_000,
                 etag: response.headers.etag,
                 lastModified: undefined,

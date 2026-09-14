@@ -94,8 +94,13 @@ definePlugin({
 
 `resolve` returns an Effect containing `{ upstreamKey, url, name }`; the name is upstream
 metadata used for feed titles. `fetch` returns an Effect containing normalized
-`items`, `freshFor`, `etag`, and `lastModified`. `items: null` means not modified
-and requires that backend's previous cached representation.
+`items`, `freshFor`, `etag`, and `lastModified`, plus optional source artwork as
+`image: { url }`. `items: null` means not modified and requires that backend's
+previous cached representation. On 304, omitted `image` retains the previous
+artwork; `image: null` clears it. A full response without artwork clears it too.
+Artwork is validated and cached with the complete retrieval result. A failed
+refresh preserves last-good content and artwork together. This works unchanged
+inside `fallback()`; artwork belongs to the winning backend.
 
 All backends for a provider must use the same source and item `upstreamKey` values.
 Source keys identify a collection; item keys are namespaced content identities,
@@ -124,6 +129,7 @@ sources()
 create({
   id: "science",
   name: "Science",
+  image: { url: "https://example.com/science.png" },
   filter: (source) => selectedUrls.includes(source.url),
 })
 ```
@@ -131,6 +137,10 @@ create({
 Membership changes when URLs are added or removed. Per-URL feed IDs are the
 source's generated Nano ID. Aggregates use their configured `id`; aggregate names
 remain configuration of the generated view.
+
+Single-source feeds inherit the source's artwork, even with no items. Set
+`image: { url }` on `create()` or a `FeedDefinition` to override it. Feeds with
+multiple sources use only explicitly configured artwork.
 
 Aggregates also default to public. Configure `visibility: "private"` independently
 for each aggregate. Low-level `FeedDefinition` values default to public when
@@ -179,26 +189,28 @@ This isolates an experimental Matter freshness workaround, not a confirmed
 requirement of Matter's parser. Existing subscriptions must use `matter.xml`
 to opt in. The former Worker-specific Lourlo date override has been removed.
 
-### YouTube feed-reader compatibility
+### YouTube
 
 ```ts
 import { rss } from "@feedbrew/plugin/rss"
-import { youtubeRSS, youtubeFeed } from "@feedbrew/plugin/youtube"
+import { youtubeRSS, hideShorts } from "@feedbrew/plugin/youtube"
 
-const plugins = [youtubeRSS(), youtubeFeed(), rss()]
+const plugins = [youtubeRSS(), hideShorts(), rss()]
 ```
 
-`youtubeFeed()` filters YouTube items to HTTPS `/watch?v=` URLs, rejecting
-`/shorts/` links, known Shorts, and other link shapes. Individual feeds use the
-channel name as their title. It reads the channel's Open Graph logo from its
-canonical YouTube page. Aggregate feeds use the newest eligible video's channel
-logo. Branding is memoized for one hour per input document. Missing or invalid
-logos produce typed upstream errors; unsuccessful results are not cached.
+`youtubeRSS()` retrieves videos and the channel's Open Graph logo from its
+canonical YouTube page. `youtubeAPI()` retrieves channel artwork from the Data
+API's channel thumbnails. Both work independently or inside
+`fallback([youtubeRSS(), youtubeAPI(...)])`; no separate branding plugin is needed.
+Individual feed titles use the channel name. Artwork shares the source's freshness
+and retrieval cache across all feeds and renderers, including empty feeds.
+RSS revalidation checks artwork even if the Atom response is 304. Missing or invalid
+RSS logos fail the backend attempt; API channels without thumbnails omit artwork.
 
-Install `youtubeFeed()` alongside retrieval plugins, including a
-`fallback([youtubeRSS(), youtubeAPI(...)])` chain. The Data API's `unknown` items
-are eligible when their URLs have the standard watch shape; URL-based filtering
-cannot identify a Short exposed only through a watch URL.
+Retrieval preserves Shorts. Add `hideShorts()` explicitly to remove known Shorts;
+it keeps unknown items by default, including the Data API's unclassified videos.
+Use `hideShorts({ unknown: "drop" })` to remove unknown items too. URL-based
+classification cannot identify a Short exposed only through a watch URL.
 
 The Worker uses this setup: RSS includes eligible items sorted by publish time
 after filtering, using the normal request limit without an additional renderer
@@ -220,11 +232,10 @@ OpenAPI. Custom JSON renderers can supply `Renderer.schema` for typed documentat
 ### Spotify podcasts
 
 ```ts
-import { spotifyAPI, spotifyFeed } from "@feedbrew/plugin/spotify"
+import { spotifyAPI } from "@feedbrew/plugin/spotify"
 
 const plugins = [
   spotifyAPI({ clientId: "your-client-id", clientSecret: "your-client-secret", market: "ES" }),
-  spotifyFeed({ clientId: "your-client-id", clientSecret: "your-client-secret", market: "ES" }),
   rss(),
   matter(),
   json(),
@@ -263,26 +274,32 @@ IDs, duration, languages, and explicit status. Spotify supplies no update time;
 `updatedAt` equals the normalized release date. The show name supplies the author
 because development-mode responses no longer include publisher.
 
-`spotifyFeed(options)` adds the actual show profile artwork from the show API's
-top-level `images` field, including empty individual feeds. Pass the same client
-credentials and market as `spotifyAPI()`; no-argument `spotifyFeed()` is no longer
-supported. Spotify's oEmbed player can return the latest episode's thumbnail for
-a show URL, so it is not used for branding. Episode images remain item images.
-Spotify-only aggregates use the newest episode's parent show's profile artwork;
-mixed aggregates retain their existing branding. Artwork is cached for one hour;
-missing artwork is allowed, invalid responses are typed upstream errors.
+`spotifyAPI()` includes the actual show profile artwork from the show API's
+top-level `images` field, including empty individual feeds. Artwork and episode
+retrieval share one client, token cache, and 15-minute freshness window. Spotify's
+oEmbed player can return the latest episode's thumbnail for a show URL, so it is
+not used. Episode images remain item images. Missing artwork is allowed; invalid
+artwork or a failed episode page fails the complete refresh.
 
-| Import                           | Exports                                                 |
-| -------------------------------- | ------------------------------------------------------- |
-| `feedbrew` or `@feedbrew/plugin` | `transform`, `filter`, `definePlugin`                   |
-| `@feedbrew/plugin/youtube`       | `youtubeRSS`, `youtubeAPI`, `youtubeFeed`, `hideShorts` |
-| `@feedbrew/plugin/spotify`       | `spotifyAPI`, `spotifyFeed`, `SpotifyMetadata`          |
-| `@feedbrew/plugin/sources`       | `sources`                                               |
-| `@feedbrew/plugin/create`        | `create`                                                |
-| `@feedbrew/plugin/fallback`      | `fallback`                                              |
-| `@feedbrew/plugin/rss`           | `rss`                                                   |
-| `@feedbrew/plugin/matter`        | `matter`                                                |
-| `@feedbrew/plugin/json`          | `json`                                                  |
+### Migrating combined retrieval and branding
+
+Remove `youtubeFeed()` and `spotifyFeed()` from imports and plugin lists; those
+exports have been removed. `youtubeRSS()`, `youtubeAPI()`, and `spotifyAPI()` now
+supply artwork directly. Add `hideShorts()` explicitly if you previously relied
+on `youtubeFeed()` filtering. Set aggregate artwork with `create({ ..., image })`
+instead of inheriting the newest item's channel or show image.
+
+| Import                           | Exports                                  |
+| -------------------------------- | ---------------------------------------- |
+| `feedbrew` or `@feedbrew/plugin` | `transform`, `filter`, `definePlugin`    |
+| `@feedbrew/plugin/youtube`       | `youtubeRSS`, `youtubeAPI`, `hideShorts` |
+| `@feedbrew/plugin/spotify`       | `spotifyAPI`, `SpotifyMetadata`          |
+| `@feedbrew/plugin/sources`       | `sources`                                |
+| `@feedbrew/plugin/create`        | `create`                                 |
+| `@feedbrew/plugin/fallback`      | `fallback`                               |
+| `@feedbrew/plugin/rss`           | `rss`                                    |
+| `@feedbrew/plugin/matter`        | `matter`                                 |
+| `@feedbrew/plugin/json`          | `json`                                   |
 
 YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data
 API does not supply that classification; its items use `kind: "unknown"`.

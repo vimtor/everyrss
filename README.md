@@ -59,7 +59,7 @@ http://localhost:8787/f/youtube/rss.xml
 ```
 
 The example provides one public feed per URL and a public `youtube` aggregate.
-`youtubeFeed()` keeps standard `/watch?v=` videos and adds channel branding.
+`youtubeRSS()` retrieves videos and channel artwork; `hideShorts()` removes known Shorts.
 `rss()` publishes eligible videos in newest-first order.
 URL responses include generated feed paths. Set `YOUTUBE_API_KEY` in `.dev.vars`
 to enable the official API as fallback.
@@ -220,12 +220,12 @@ import { httpBasic } from "@feedbrew/auth/http-basic"
 import { memory } from "@feedbrew/storage/memory"
 import { rss } from "@feedbrew/plugin/rss"
 import { json } from "@feedbrew/plugin/json"
-import { youtubeRSS, youtubeFeed } from "@feedbrew/plugin/youtube"
+import { youtubeRSS } from "@feedbrew/plugin/youtube"
 
 const feed = createFeedBrew({
   storage: memory(),
   auth: httpBasic({ username: "admin", password: "example-password" }),
-  plugins: [youtubeRSS(), youtubeFeed(), rss(), json()],
+  plugins: [youtubeRSS(), rss(), json()],
 })
 
 // Bun
@@ -254,6 +254,12 @@ Import it from `@feedbrew/plugin/sources` and include
 `sources({ visibility: "private" })` to require authentication. Use `create()`
 from `@feedbrew/plugin/create` to define a feed from selected sources, with its own
 visibility setting.
+
+Retrieval plugins include source artwork: `youtubeRSS()` reads the channel logo,
+and `spotifyAPI()` reads the show profile image. Single-source feeds inherit it
+across every renderer. Use `create({ ..., image: { url: "https://example.com/logo.png" } })`
+for explicit aggregate artwork. Filtering is optional; install `hideShorts()` to
+exclude known YouTube Shorts.
 
 ## Compose retrieval and transformations
 

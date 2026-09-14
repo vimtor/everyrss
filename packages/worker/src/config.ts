@@ -5,8 +5,8 @@ import { json } from "@feedbrew/plugin/json"
 import { matter } from "@feedbrew/plugin/matter"
 import { rss } from "@feedbrew/plugin/rss"
 import { sources } from "@feedbrew/plugin/sources"
-import { spotifyAPI, spotifyFeed } from "@feedbrew/plugin/spotify"
-import { youtubeAPI, youtubeFeed, youtubeRSS } from "@feedbrew/plugin/youtube"
+import { spotifyAPI } from "@feedbrew/plugin/spotify"
+import { hideShorts, youtubeAPI, youtubeRSS } from "@feedbrew/plugin/youtube"
 import { cloudflareD1 } from "@feedbrew/storage/cloudflare-d1"
 import type { FeedBrewOptions } from "feedbrew"
 
@@ -24,15 +24,10 @@ export function config(
       env.YOUTUBE_API_KEY
         ? fallback([youtubeRSS(), youtubeAPI({ apiKey: env.YOUTUBE_API_KEY })])
         : youtubeRSS(),
-      youtubeFeed(),
+      hideShorts(),
       ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
         ? [
             spotifyAPI({
-              clientId: env.SPOTIFY_CLIENT_ID,
-              clientSecret: env.SPOTIFY_CLIENT_SECRET,
-              market: "ES",
-            }),
-            spotifyFeed({
               clientId: env.SPOTIFY_CLIENT_ID,
               clientSecret: env.SPOTIFY_CLIENT_SECRET,
               market: "ES",

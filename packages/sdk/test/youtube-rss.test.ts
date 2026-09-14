@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 import { Effect, Layer, Schema } from "effect"
 import { FeedDocument, Http, UpstreamError, UrlInfo } from "@feedbrew/core"
 import { apiKey } from "@feedbrew/auth/api-key"
-import { youtubeFeed, youtubeRSS } from "@feedbrew/plugin/youtube"
+import { hideShorts, youtubeAPI, youtubeRSS } from "@feedbrew/plugin/youtube"
+import { fallback } from "@feedbrew/plugin/fallback"
 import { rss } from "@feedbrew/plugin/rss"
 import { json } from "@feedbrew/plugin/json"
 import { memory } from "@feedbrew/storage/memory"
@@ -40,7 +41,7 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
         return Effect.fail(new UpstreamError({ message: "Unexpected request" }))
       },
     }),
-    plugins: [youtubeRSS(), youtubeFeed(), rss(), json()],
+    plugins: [youtubeRSS(), hideShorts(), rss(), json()],
   })
   try {
     const registered = await feed.handler(
@@ -81,6 +82,61 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
     )
     expect(conditional.status).toBe(304)
     expect(logoRequests).toBe(2)
+  } finally {
+    await feed.dispose()
+  }
+})
+
+test("YouTube API fallback supplies channel artwork for an empty feed without a branding plugin", async () => {
+  const channel = "UCHnyfMqiRRG1u-2MsSQLbXA"
+  const feed = createFeedBrew({
+    storage: memory(),
+    auth: apiKey({ key: "secret" }),
+    http: Layer.succeed(Http, {
+      get: (value) => {
+        const url = new URL(value)
+        if (url.pathname === "/feeds/videos.xml")
+          return Effect.succeed({ status: 503, headers: {}, text: "Unavailable" })
+        if (url.origin === "https://www.googleapis.com" && url.pathname === "/youtube/v3/channels")
+          return Effect.succeed({
+            status: 200,
+            headers: {},
+            text: JSON.stringify({
+              items: [
+                {
+                  id: channel,
+                  snippet: {
+                    title: "Example",
+                    thumbnails: { high: { url: "https://yt3.googleusercontent.com/api-logo" } },
+                  },
+                  contentDetails: { relatedPlaylists: { uploads: "uploads" } },
+                },
+              ],
+            }),
+          })
+        if (
+          url.origin === "https://www.googleapis.com" &&
+          url.pathname === "/youtube/v3/playlistItems"
+        )
+          return Effect.succeed({ status: 200, headers: {}, text: JSON.stringify({ items: [] }) })
+        return Effect.die(`Unexpected request: ${url.pathname}`)
+      },
+    }),
+    plugins: [fallback([youtubeRSS(), youtubeAPI({ apiKey: "secret" })]), json(), rss()],
+  })
+  try {
+    const principal = { subject: "admin", role: "admin" } as const
+    const source = await feed.api.createUrl(principal, {
+      url: `https://www.youtube.com/channel/${channel}`,
+    })
+    const response = await feed.handler(
+      new Request(`https://feedbrew.test/f/${source.id}/feed.json`),
+    )
+    expect(response.status).toBe(200)
+    const document = Schema.decodeUnknownSync(FeedDocument)(await response.json())
+    expect(document.title).toBe("Example")
+    expect(document.items).toEqual([])
+    expect(document.image).toEqual({ url: "https://yt3.googleusercontent.com/api-logo" })
   } finally {
     await feed.dispose()
   }

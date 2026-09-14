@@ -11,8 +11,8 @@ Feeds are public by default; management uses `Authorization: Bearer KEY` with
 to require the same authentication. To enable query-string authentication, add
 `query: "api_key"` to `apiKey()` in the config; see [adapter options](../auth/README.md).
 
-The example installs `youtubeFeed()` for standard-video filtering and channel
-logos, `rss()` for RSS 2.0, `matter()` for Matter-compatible RSS, and `json()`
+The example installs `youtubeRSS()` for videos and channel logos, `hideShorts()`
+for optional Shorts filtering, `rss()` for RSS 2.0, `matter()` for Matter-compatible RSS, and `json()`
 for JSON output. All formats return eligible videos in newest-first order
 using the normal request limit. Feeds are available at `/f/{id}/rss.xml`,
 `/f/{id}/matter.xml`, and `/f/{id}/feed.json`. Configure the CLI with `bun run cli auth`, then use `add`,
@@ -40,7 +40,7 @@ file is ignored by Git. `bun run types` regenerates environment declarations.
 
 Optional `YOUTUBE_API_KEY` enables `fallback([youtubeRSS(), youtubeAPI(...)])`
 from `@feedbrew/plugin/fallback` in the example config. RSS stays first. Each
-backend uses its own validators and both normalize to the same channel/item identities.
+backend uses its own validators, supplies channel artwork, and normalizes to the same channel/item identities.
 
 Optional `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` (both required) enable
 Spotify podcast shows and episode URLs with market `ES`. Create a Web API app
@@ -57,7 +57,7 @@ server-to-server client credentials; no callback or user OAuth login is needed.
 Register a show with `bun run cli add https://open.spotify.com/show/SHOW_ID` from
 the repository root. Its RSS, Matter, and JSON links appear in the result.
 Spotify shows get their own feeds and do not join the YouTube aggregate.
-Retrieval reads up to 100 episode slots per refresh, caches them for 15 minutes,
+`spotifyAPI()` retrieves show profile artwork alongside up to 100 episode slots per refresh, caches them for 15 minutes,
 and skips unavailable episodes. See [Spotify plugin details](../plugin/README.md#spotify-podcasts).
 
 ## Adapter decision

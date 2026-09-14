@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { Effect, Layer, Schema } from "effect"
 import { FeedDocument, Http, UpstreamError, UrlInfo } from "@feedbrew/core"
 import { apiKey } from "@feedbrew/auth/api-key"
-import { hideShorts, youtubeAPI, youtubeRSS } from "@feedbrew/plugin/youtube"
+import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "@feedbrew/plugin/youtube"
 import { fallback } from "@feedbrew/plugin/fallback"
 import { rss } from "@feedbrew/plugin/rss"
 import { json } from "@feedbrew/plugin/json"
@@ -41,7 +41,7 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
         return Effect.fail(new UpstreamError({ message: "Unexpected request" }))
       },
     }),
-    plugins: [youtubeRSS(), hideShorts(), rss(), json()],
+    plugins: [youtubeRSS(), hideShorts(), hideLiveStreams(), rss(), json()],
   })
   try {
     const registered = await feed.handler(
@@ -76,6 +76,7 @@ test("YouTube RSS compatibility applies before limits and branding survives cach
     const document = Schema.decodeUnknownSync(FeedDocument)(await jsonResponse.json())
     expect(document.image).toEqual({ url: "https://yt3.googleusercontent.com/logo" })
     expect(document.items.map((item) => item.title)).toEqual(["newest", "older"])
+    expect(document.items.every((item) => item.duration === null)).toBe(true)
     expect(logoRequests).toBe(2)
     const conditional = await feed.handler(
       new Request(path, { headers: { "if-none-match": response.headers.get("etag")! } }),

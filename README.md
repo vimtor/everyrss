@@ -62,7 +62,8 @@ The example provides one public feed per URL and a public `youtube` aggregate.
 `youtubeRSS()` retrieves videos and channel artwork; `hideShorts()` removes known Shorts.
 `rss()` publishes eligible videos in newest-first order.
 URL responses include generated feed paths. Set `YOUTUBE_API_KEY` in `.dev.vars`
-to enable the official API as fallback.
+to prefer the official API, with RSS as fallback. The API supplies duration and
+livestream status; `hideLiveStreams()` hides known broadcasts in the example.
 
 For a direct feed request:
 
@@ -266,12 +267,13 @@ exclude known YouTube Shorts.
 ```ts
 import { transform, filter } from "feedbrew"
 import { fallback } from "@feedbrew/plugin/fallback"
-import { youtubeRSS, youtubeAPI, hideShorts } from "@feedbrew/plugin/youtube"
+import { youtubeRSS, youtubeAPI, hideShorts, hideLiveStreams } from "@feedbrew/plugin/youtube"
 import { rss } from "@feedbrew/plugin/rss"
 
 const plugins = [
-  fallback([youtubeRSS(), youtubeAPI({ apiKey: "your-key" })]),
+  fallback([youtubeAPI({ apiKey: "your-key" }), youtubeRSS()]),
   hideShorts(),
+  hideLiveStreams({ replays: "hide", unknown: "keep" }),
   transform((item) => ({ ...item, title: item.title.trim() })),
   filter((item) => !item.title.includes("Sponsored")),
   rss(),
@@ -283,6 +285,13 @@ retrieval. Rate-limit cooldowns persist across requests. Both YouTube backends
 share canonical channel/video identities; validators remain backend-specific.
 The Data API doesn't classify Shorts, so its items are `unknown`; configure
 `hideShorts({ unknown: "drop" })` to remove those too.
+
+Items expose `duration` in milliseconds, or `null` when unknown. Spotify and the
+YouTube API supply it; YouTube RSS does not. Older/custom plugin values may omit
+it. Filter by duration with `filter((item) => item.duration != null && item.duration >= 10 * 60_000)`.
+`hideLiveStreams()` hides upcoming, active, and completed broadcasts by default.
+Use `replays: "keep"` to allow completed recordings. Unknown status is kept by
+default, so RSS-only items are retained; `unknown: "drop"` excludes them.
 
 Generic callbacks accept values or Promises. They run each render; supply an
 explicit `{ id, revision }` as the second argument for persistent memoization.

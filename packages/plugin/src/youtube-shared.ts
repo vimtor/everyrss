@@ -3,10 +3,13 @@ import { NotFound, RateLimited, UpstreamError } from "@feedbrew/core"
 import type { HttpReply } from "@feedbrew/core"
 
 export const channelPattern = /^UC[a-zA-Z0-9_-]{22}$/
+export const YouTubeLiveStatus = Schema.Literals(["unknown", "none", "upcoming", "live", "ended"])
+export type YouTubeLiveStatus = typeof YouTubeLiveStatus.Type
 export const YouTubeMetadata = Schema.Struct({
   videoId: Schema.String,
   channelId: Schema.String,
   kind: Schema.Literals(["video", "short", "unknown"]),
+  liveStatus: Schema.optionalKey(YouTubeLiveStatus),
 })
 
 export const isWatchVideo = (url: URL) =>

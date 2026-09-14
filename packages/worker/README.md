@@ -12,7 +12,8 @@ to require the same authentication. To enable query-string authentication, add
 `query: "api_key"` to `apiKey()` in the config; see [adapter options](../auth/README.md).
 
 The example installs `youtubeRSS()` for videos and channel logos, `hideShorts()`
-for optional Shorts filtering, `rss()` for RSS 2.0, `matter()` for Matter-compatible RSS, and `json()`
+for optional Shorts filtering, `hideLiveStreams()` for known broadcasts,
+`rss()` for RSS 2.0, `matter()` for Matter-compatible RSS, and `json()`
 for JSON output. All formats return eligible videos in newest-first order
 using the normal request limit. Feeds are available at `/f/{id}/rss.xml`,
 `/f/{id}/matter.xml`, and `/f/{id}/feed.json`. Configure the CLI with `bun run cli auth`, then use `add`,
@@ -38,9 +39,30 @@ bun run dev
 The database survives restarts. Change the local API key in `.dev.vars`; this
 file is ignored by Git. `bun run types` regenerates environment declarations.
 
-Optional `YOUTUBE_API_KEY` enables `fallback([youtubeRSS(), youtubeAPI(...)])`
-from `@feedbrew/plugin/fallback` in the example config. RSS stays first. Each
-backend uses its own validators, supplies channel artwork, and normalizes to the same channel/item identities.
+Optional `YOUTUBE_API_KEY` enables `fallback([youtubeAPI(...), youtubeRSS()])`
+from `@feedbrew/plugin/fallback` in the example config. The API is preferred so
+duration and live status are available; RSS is the key-free fallback. Both supply
+channel artwork and normalize to the same channel/item identities. RSS supplies
+neither duration nor live status. The default `unknown: "keep"` filter policy
+retains items without live metadata. The API also leaves Shorts classification
+unknown; `hideShorts()` cannot identify those from API data alone.
+
+For a YouTube API key:
+
+1. Create/select a project in <https://console.cloud.google.com/>.
+2. Enable **YouTube Data API v3**.
+3. Create an API key under **APIs & Services → Credentials**, restricted to
+   **YouTube Data API v3**. Public channel/video reads require no user OAuth.
+4. From the repository root, save the production secret:
+
+   ```sh
+   bunx wrangler secret put YOUTUBE_API_KEY --cwd packages/worker
+   ```
+
+For local Wrangler, set `YOUTUBE_API_KEY` in ignored `packages/worker/.dev.vars`.
+An uncached channel refresh uses a channel lookup, an uploads-playlist request,
+and one batch of video details for up to 50 videos; no search requests are needed.
+See [Google's API setup and quota guide](https://developers.google.com/youtube/v3/getting-started).
 
 Optional `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` (both required) enable
 Spotify podcast shows and episode URLs with market `ES`. Create a Web API app

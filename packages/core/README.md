@@ -90,6 +90,12 @@ are stable, namespaced content identities such as `youtube:VIDEO_ID` and remain
 the basis for deduplication and RSS GUIDs. A local item ID never replaces that
 upstream identity.
 
+`duration` is a nullable integer column in milliseconds, constrained to a
+nonnegative safe integer. API providers supply it; unknown/non-media durations
+are null. Custom/older plugin values may omit the field and storage normalizes
+them to null. Item upserts preserve duration under the same timestamp rules as
+other content fields.
+
 `image` is a nullable JSON object with URL/dimensions. `metadata` is a JSON object
 for provider-specific fields. All other common source/item fields have regular
 columns. There is no full-record JSON payload or persisted source revision.
@@ -97,7 +103,9 @@ columns. There is no full-record JSON payload or persisted source revision.
 `cache_key` identifies a cached computation; `backend_key` identifies a retrieval
 backend/configuration for cooldowns. These differ from upstream identity.
 Cache lease owners use the same Nano ID generator as sources and items.
-The fresh schema is `packages/storage/migrations/0001_schema.sql`.
+Apply `packages/storage/migrations` in order for the current schema.
+`0003_item_duration.sql` adds duration and backfills valid Spotify values from
+stored metadata, preserving source/item IDs and the existing metadata.
 
 ## Authentication and visibility
 

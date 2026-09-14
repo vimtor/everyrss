@@ -1,6 +1,8 @@
 import { DateTime, Effect, Schema } from "effect"
 import { definePlugin, InvalidInput, NotFound, UpstreamError } from "@feedbrew/core"
 import type { FetchedItem, PluginContext } from "@feedbrew/core"
+import { parseVideoDetails } from "./youtube-video.ts"
+import type { YouTubeLiveStatus } from "./youtube-shared.ts"
 import {
   canonicalChannel,
   channelFromUrl,
@@ -80,7 +82,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
   })
   return definePlugin({
     id: "youtube-api",
-    version: `2:${options.revision ?? "1"}`,
+    version: `3:${options.revision ?? "1"}`,
     sources: [
       {
         id: "youtube",
@@ -109,7 +111,7 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
               const result = yield* channel(params, context)
               return canonicalChannel(result.id, result.snippet.title)
             }),
-            fetch: Effect.fn("youtubeAPI.fetch")(function* (source, state, context) {
+            fetch: Effect.fn("youtubeAPI.fetch")(function* (source, _state, context) {
               const resolved = yield* channel(
                 new URLSearchParams({ id: source.upstreamKey }),
                 context,
@@ -123,52 +125,82 @@ export function youtubeAPI(options: { readonly apiKey: string; readonly revision
                 playlistId: resolved.contentDetails.relatedPlaylists.uploads,
                 maxResults: "50",
               })
-              const headers: Record<string, string> = {}
-              if (state.etag !== undefined) headers["if-none-match"] = state.etag
-              const response = yield* context.http.get(endpoint("playlistItems", params), headers)
-              if (response.status !== 200 && response.status !== 304)
-                return yield* youtubeError(response, yield* context.now)
+              // Playlist ETags do not cover changes to a video's duration or live status.
+              const response = yield* context.http.get(endpoint("playlistItems", params))
+              if (response.status !== 200) return yield* youtubeError(response, yield* context.now)
               const items: FetchedItem[] = []
-              if (response.status === 200) {
-                const result = yield* Schema.decodeEffect(Playlist)(response.text).pipe(
-                  Effect.mapError(
-                    () => new UpstreamError({ message: "YouTube API returned invalid items" }),
+              const result = yield* Schema.decodeEffect(Playlist)(response.text).pipe(
+                Effect.mapError(
+                  () => new UpstreamError({ message: "YouTube API returned invalid items" }),
+                ),
+              )
+              if (result.items.length > 50)
+                return yield* new UpstreamError({
+                  message: "YouTube API returned too many playlist items",
+                })
+              const ids = [...new Set(result.items.map((entry) => entry.contentDetails.videoId))]
+              let details = new Map<
+                string,
+                {
+                  duration: number | null
+                  liveStatus: YouTubeLiveStatus
+                }
+              >()
+              if (ids.length > 0) {
+                const videos = yield* context.http.get(
+                  endpoint(
+                    "videos",
+                    new URLSearchParams({
+                      part: "snippet,contentDetails,liveStreamingDetails",
+                      id: ids.join(","),
+                    }),
                   ),
                 )
-                for (const entry of result.items) {
-                  const videoId = entry.contentDetails.videoId
-                  const publishedAt = DateTime.toEpochMillis(
-                    entry.contentDetails.videoPublishedAt ?? entry.snippet.publishedAt,
-                  )
-                  items.push({
-                    upstreamKey: `youtube:${videoId}`,
-                    sourceId: source.id,
-                    url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
-                    title: entry.snippet.title,
-                    description: entry.snippet.description,
-                    author: entry.snippet.videoOwnerChannelTitle ?? resolved.snippet.title,
-                    publishedAt,
-                    updatedAt: publishedAt,
-                    image: {
-                      url: `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`,
-                      width: 480,
-                      height: 360,
+                if (videos.status !== 200) return yield* youtubeError(videos, yield* context.now)
+                details = yield* parseVideoDetails(videos.text, ids)
+              }
+              const observedAt = yield* context.now
+              for (const entry of result.items) {
+                const videoId = entry.contentDetails.videoId
+                const video = details.get(videoId)
+                const publishedAt = DateTime.toEpochMillis(
+                  entry.contentDetails.videoPublishedAt ?? entry.snippet.publishedAt,
+                )
+                items.push({
+                  upstreamKey: `youtube:${videoId}`,
+                  sourceId: source.id,
+                  url: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+                  title: entry.snippet.title,
+                  description: entry.snippet.description,
+                  author: entry.snippet.videoOwnerChannelTitle ?? resolved.snippet.title,
+                  publishedAt,
+                  // YouTube exposes no modification time for changing video metadata.
+                  updatedAt: Math.max(publishedAt, observedAt),
+                  duration: video?.duration ?? null,
+                  image: {
+                    url: `https://i.ytimg.com/vi/${encodeURIComponent(videoId)}/hqdefault.jpg`,
+                    width: 480,
+                    height: 360,
+                  },
+                  metadata: {
+                    youtube: {
+                      videoId,
+                      channelId: source.upstreamKey,
+                      kind: "unknown",
+                      liveStatus: video?.liveStatus ?? "unknown",
                     },
-                    metadata: {
-                      youtube: { videoId, channelId: source.upstreamKey, kind: "unknown" },
-                    },
-                  })
-                }
+                  },
+                })
               }
               return {
-                items: response.status === 304 ? null : items,
+                items,
                 image:
                   resolved.snippet.thumbnails?.high ??
                   resolved.snippet.thumbnails?.medium ??
                   resolved.snippet.thumbnails?.default ??
                   null,
                 freshFor: 15 * 60_000,
-                etag: response.headers.etag,
+                etag: undefined,
                 lastModified: undefined,
               }
             }),

@@ -13,6 +13,7 @@ import {
   YouTubeMetadata,
 } from "./youtube-shared.ts"
 export { youtubeAPI } from "./youtube-api.ts"
+export { hideLiveStreams, HideLiveStreamsOptions } from "./youtube-live.ts"
 export { YouTubeMetadata } from "./youtube-shared.ts"
 
 const Link = Schema.Struct({ rel: Schema.String, href: Schema.String })

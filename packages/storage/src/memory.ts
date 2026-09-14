@@ -44,6 +44,7 @@ export function memory() {
           if (item.updatedAt >= (previous?.updatedAt ?? -Infinity)) {
             merged.set(item.upstreamKey, {
               ...structuredClone(item),
+              duration: item.duration ?? null,
               id: previous?.id ?? item.id,
             })
           }

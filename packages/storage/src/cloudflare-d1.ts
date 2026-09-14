@@ -5,7 +5,7 @@ import { CacheEntry, Image, Item, JsonObject, Source, Storage, StorageError } fr
 const sourceColumns =
   "id, provider, upstream_key AS upstreamKey, url, name, created_at AS createdAt, updated_at AS updatedAt"
 const itemColumns =
-  "id, source_id AS sourceId, upstream_key AS upstreamKey, url, title, description, author, published_at AS publishedAt, updated_at AS updatedAt, image, metadata"
+  "id, source_id AS sourceId, upstream_key AS upstreamKey, url, title, description, author, published_at AS publishedAt, updated_at AS updatedAt, duration, image, metadata"
 const ItemRow = Schema.Struct({
   ...Item.fields,
   image: Schema.NullOr(Schema.fromJsonString(Image)),
@@ -90,11 +90,11 @@ export function cloudflareD1(db: D1Database) {
         const statements = items.map((item) =>
           db
             .prepare(`INSERT INTO items
-        (id, source_id, upstream_key, url, title, description, author, published_at, updated_at, image, metadata)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?)
+        (id, source_id, upstream_key, url, title, description, author, published_at, updated_at, duration, image, metadata)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM sources WHERE id = ?)
         ON CONFLICT(source_id, upstream_key) DO UPDATE SET
           url = excluded.url, title = excluded.title, description = excluded.description, author = excluded.author,
-          published_at = excluded.published_at, updated_at = excluded.updated_at, image = excluded.image, metadata = excluded.metadata
+          published_at = excluded.published_at, updated_at = excluded.updated_at, duration = excluded.duration, image = excluded.image, metadata = excluded.metadata
         WHERE excluded.updated_at >= items.updated_at`)
             .bind(
               item.id,
@@ -106,6 +106,7 @@ export function cloudflareD1(db: D1Database) {
               item.author,
               item.publishedAt,
               item.updatedAt,
+              item.duration ?? null,
               item.image === undefined ? null : encodeImage(item.image),
               encodeMetadata(item.metadata),
               sourceId,

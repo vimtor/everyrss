@@ -184,6 +184,7 @@ test("Spotify retrieves two pages, skips unavailable items, and preserves date p
     url: `https://open.spotify.com/episode/${episodeId}`,
     publishedAt: Date.UTC(2026, 8, 4),
     updatedAt: Date.UTC(2026, 8, 4),
+    duration: 1000,
     image: { url: "https://i.scdn.co/image/episode", width: 0, height: 0 },
     metadata: { spotify: { showId, episodeId, releaseDatePrecision: "day", durationMs: 1000 } },
   })

@@ -119,6 +119,7 @@ test("Spotify shares canonical identity, content and branding across formats, re
     expect(document.items[0]?.image?.url).toBe("https://i.scdn.co/image/episode")
     expect(document.items.map((item) => item.title)).toEqual(["Latest episode", "Older episode"])
     expect(document.items[0]?.id).toMatch(/^[a-zA-Z0-9]{21}$/)
+    expect(document.items[0]?.duration).toBe(1000)
     expect(JSON.stringify(document)).not.toContain("private-token")
     const xml = await feed.handler(new Request(`${base}/rss.xml?limit=1`))
     const body = await xml.text()

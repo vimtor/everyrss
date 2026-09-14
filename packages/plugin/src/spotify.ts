@@ -1,5 +1,5 @@
 import { DateTime, Effect, Schema } from "effect"
-import { definePlugin, InvalidInput, Name, UpstreamError } from "@feedbrew/core"
+import { definePlugin, InvalidInput, ItemDuration, Name, UpstreamError } from "@feedbrew/core"
 import type { FetchedItem } from "@feedbrew/core"
 import { spotifyClient } from "./spotify-client.ts"
 import type { SpotifyOptions } from "./spotify-client.ts"
@@ -20,7 +20,7 @@ const Episode = Schema.Struct({
   description: Schema.String,
   release_date: Schema.String,
   release_date_precision: Schema.Literals(["year", "month", "day"]),
-  duration_ms: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  duration_ms: ItemDuration,
   explicit: Schema.Boolean,
   languages: Schema.Array(Schema.String),
   is_playable: Schema.Boolean,
@@ -61,7 +61,7 @@ export function spotifyAPI(options: SpotifyOptions) {
   const { get, revision } = spotifyClient(options)
   return definePlugin({
     id: "spotify-api",
-    version: `2:${revision}`,
+    version: `3:${revision}`,
     sources: [
       {
         id: "spotify",
@@ -123,6 +123,7 @@ export function spotifyAPI(options: SpotifyOptions) {
                     author: source.name,
                     publishedAt,
                     updatedAt: publishedAt,
+                    duration: episode.duration_ms,
                     metadata: {
                       spotify: {
                         showId: source.upstreamKey,

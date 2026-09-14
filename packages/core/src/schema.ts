@@ -26,6 +26,10 @@ export const Source = Schema.Struct({
 export type Source = typeof Source.Type
 
 export const Image = Schema.Struct({ url: Schema.String, width: Schema.Int, height: Schema.Int })
+/** Media duration in milliseconds; absent or null means unknown or not applicable. */
+export const ItemDuration = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }),
+)
 
 /** Content returned by a backend, before the engine assigns its local ID. */
 export const FetchedItem = Schema.Struct({
@@ -37,6 +41,7 @@ export const FetchedItem = Schema.Struct({
   author: Schema.String,
   publishedAt: Schema.Finite,
   updatedAt: Schema.Finite,
+  duration: Schema.optionalKey(Schema.NullOr(ItemDuration)),
   image: Schema.optionalKey(Image),
   metadata: JsonObject,
 })

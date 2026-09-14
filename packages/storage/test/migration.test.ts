@@ -5,6 +5,9 @@ const schema = await Bun.file(new URL("../migrations/0001_schema.sql", import.me
 const removeReadTokens = await Bun.file(
   new URL("../migrations/0002_remove_read_tokens.sql", import.meta.url),
 ).text()
+const itemDuration = await Bun.file(
+  new URL("../migrations/0003_item_duration.sql", import.meta.url),
+).text()
 const sourceSql =
   "INSERT INTO sources (id, provider, upstream_key, url, name, created_at, updated_at) VALUES (?, ?, ?, 'https://example.com', 'Example', 1, 1)"
 const itemSql =
@@ -82,4 +85,65 @@ test("authentication cleanup removes legacy grants and preserves the source cata
     [],
   )
   expect(database.query("SELECT id FROM sources").all()).toEqual([{ id: "one" }])
+})
+
+test("duration migration preserves IDs and backfills only valid Spotify durations", () => {
+  using database = new Database(":memory:")
+  database.exec(schema)
+  database.run(sourceSql, ["spotify", "spotify", "show"])
+  database.run(sourceSql, ["youtube", "youtube", "channel"])
+  for (const [id, value] of Object.entries({
+    valid: 120_000,
+    zero: 0,
+    negative: -1,
+    fractional: 1.5,
+    text: "1000",
+    missing: null,
+    large: 9007199254740992,
+  })) {
+    database.run(itemSql, [
+      id,
+      "spotify",
+      id,
+      null,
+      JSON.stringify({ spotify: { durationMs: value } }),
+    ])
+  }
+  database.run(itemSql, ["other", "youtube", "other", null, '{"spotify":{"durationMs":1000}}'])
+  database.exec(removeReadTokens)
+  database.exec(itemDuration)
+  expect(database.query("SELECT id, duration FROM items ORDER BY id").all()).toEqual([
+    { id: "fractional", duration: null },
+    { id: "large", duration: null },
+    { id: "missing", duration: null },
+    { id: "negative", duration: null },
+    { id: "other", duration: null },
+    { id: "text", duration: null },
+    { id: "valid", duration: 120_000 },
+    { id: "zero", duration: 0 },
+  ])
+  expect(
+    database
+      .query(
+        "SELECT json_extract(metadata, '$.spotify.durationMs') AS value FROM items WHERE id = 'valid'",
+      )
+      .get(),
+  ).toEqual({ value: 120_000 })
+})
+
+test("duration accepts nullable safe integer milliseconds on a fresh database", () => {
+  using database = new Database(":memory:")
+  database.exec(schema)
+  database.exec(removeReadTokens)
+  database.exec(itemDuration)
+  database.run(sourceSql, ["one", "youtube", "channel"])
+  database.run(itemSql, ["first", "one", "video", null, "{}"])
+  expect(database.query("SELECT duration FROM items").get()).toEqual({ duration: null })
+  for (const value of [0, 1000, 9007199254740991, null]) {
+    database.run("UPDATE items SET duration = ?", [value])
+    expect(database.query("SELECT duration FROM items").get()).toEqual({ duration: value })
+  }
+  for (const value of [-1, 0.5, 9007199254740992, "invalid"]) {
+    expect(() => database.run("UPDATE items SET duration = ?", [value])).toThrow()
+  }
 })

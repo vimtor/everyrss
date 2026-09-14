@@ -1,0 +1,208 @@
+import { expect, test } from "bun:test"
+import { Effect } from "effect"
+import type { JsonObject, PluginContext, Source } from "@feedbrew/core"
+import { youtubeAPI } from "../src/youtube.ts"
+
+const source: Source = {
+  id: "source",
+  provider: "youtube",
+  upstreamKey: "UCHnyfMqiRRG1u-2MsSQLbXA",
+  url: "https://www.youtube.com/channel/UCHnyfMqiRRG1u-2MsSQLbXA",
+  name: "Example",
+  createdAt: 0,
+  updatedAt: 0,
+}
+const emptyState = { etag: undefined, lastModified: undefined }
+const ordinary = (id: string, duration = "PT15M33S") => ({
+  id,
+  snippet: { liveBroadcastContent: "none" },
+  contentDetails: { duration },
+})
+
+function fixture(ids: readonly string[], videos: readonly JsonObject[]) {
+  const state = { videos, status: 200, now: Date.UTC(2026, 8, 14), detailCalls: 0 }
+  const context: PluginContext = {
+    now: Effect.sync(() => state.now),
+    http: {
+      get: (value, headers) => {
+        const url = new URL(value)
+        expect(url.origin).toBe("https://www.googleapis.com")
+        expect(url.searchParams.get("key")).toBe("secret")
+        expect(headers?.["if-none-match"]).toBeUndefined()
+        let body: JsonObject
+        if (url.pathname.endsWith("/channels"))
+          body = {
+            items: [
+              {
+                id: source.upstreamKey,
+                snippet: { title: source.name },
+                contentDetails: { relatedPlaylists: { uploads: "uploads" } },
+              },
+            ],
+          }
+        else if (url.pathname.endsWith("/playlistItems"))
+          body = {
+            items: ids.map((id) => ({
+              snippet: { title: id, description: "", publishedAt: "2026-09-01T00:00:00Z" },
+              contentDetails: { videoId: id },
+            })),
+          }
+        else {
+          expect(url.pathname).toBe("/youtube/v3/videos")
+          expect(url.searchParams.get("part")).toBe("snippet,contentDetails,liveStreamingDetails")
+          expect(url.searchParams.get("id")?.split(",")).toEqual([...new Set(ids)])
+          state.detailCalls++
+          return Effect.succeed({
+            status: state.status,
+            headers: { "retry-after": "12" },
+            text: JSON.stringify({ items: state.videos }),
+          })
+        }
+        return Effect.succeed({
+          status: 200,
+          headers: { etag: "unchanged-playlist" },
+          text: JSON.stringify(body),
+        })
+      },
+    },
+  }
+  const backend = youtubeAPI({ apiKey: "secret" }).sources[0].backends[0]
+  return { state, context, backend }
+}
+
+test("YouTube batches metadata by ID, recognizes ended broadcasts and preserves unknowns", async () => {
+  const { backend, context, state } = fixture(
+    ["normal", "upcoming", "live", "ended", "missing", "partial"],
+    [
+      {
+        ...ordinary("ended", "PT2H"),
+        liveStreamingDetails: {
+          actualStartTime: "2026-09-01T00:00:00Z",
+          actualEndTime: "2026-09-01T02:00:00Z",
+        },
+      },
+      ordinary("normal"),
+      {
+        id: "upcoming",
+        snippet: { liveBroadcastContent: "upcoming" },
+        contentDetails: { duration: "PT0S" },
+      },
+      {
+        id: "live",
+        snippet: { liveBroadcastContent: "live" },
+        contentDetails: { duration: "PT1H" },
+      },
+      { id: "partial" },
+    ],
+  )
+  const result = await Effect.runPromise(backend.fetch(source, emptyState, context))
+  expect(
+    result.items?.map((item) => ({
+      id: item.upstreamKey,
+      duration: item.duration,
+      status: item.metadata.youtube,
+    })),
+  ).toEqual(
+    (
+      [
+        ["normal", 933_000, "none"],
+        ["upcoming", null, "upcoming"],
+        ["live", null, "live"],
+        ["ended", 7_200_000, "ended"],
+        ["missing", null, "unknown"],
+        ["partial", null, "unknown"],
+      ] as const
+    ).map(([id, duration, liveStatus]) => ({
+      id: `youtube:${id}`,
+      duration,
+      status: {
+        videoId: id,
+        channelId: source.upstreamKey,
+        kind: "unknown",
+        liveStatus,
+      },
+    })),
+  )
+  expect(state.detailCalls).toBe(1)
+  state.videos = [ordinary("live", "PT1H"), { ...ordinary("ended"), liveStreamingDetails: {} }]
+  state.now += 901_000
+  const refreshed = await Effect.runPromise(
+    backend.fetch(source, { etag: "unchanged-playlist", lastModified: undefined }, context),
+  )
+  expect(state.detailCalls).toBe(2)
+  expect(refreshed.items?.find((item) => item.upstreamKey === "youtube:live")?.duration).toBe(
+    3_600_000,
+  )
+  expect(
+    refreshed.items?.find((item) => item.upstreamKey === "youtube:ended")?.metadata.youtube,
+  ).toMatchObject({ liveStatus: "unknown" })
+})
+
+test.each([
+  ["PT0S", 0],
+  ["PT1H2M3S", 3_723_000],
+  ["P2DT3H4M5S", 183_845_000],
+  ["PT0.123S", 123],
+])("YouTube converts duration %s to %i milliseconds", async (duration, expected) => {
+  const { backend, context } = fixture(["video"], [ordinary("video", String(duration))])
+  const result = await Effect.runPromise(backend.fetch(source, emptyState, context))
+  expect(result.items?.[0]?.duration).toBe(expected)
+})
+
+test.each(["P", "PT", "P1DT", "PT-1S", "P1Y", "PT99999999999999999H", "invalid"])(
+  "YouTube rejects invalid duration %s",
+  async (duration) => {
+    const { backend, context } = fixture(["video"], [ordinary("video", duration)])
+    await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
+      "invalid duration",
+    )
+  },
+)
+
+test("YouTube rejects partial failures and inconsistent video identities", async () => {
+  const { backend, context, state } = fixture(["video"], [ordinary("video")])
+  state.status = 429
+  expect(
+    await Effect.runPromise(backend.fetch(source, emptyState, context).pipe(Effect.flip)),
+  ).toMatchObject({ _tag: "RateLimited", retryAfter: 12000 })
+  state.status = 503
+  await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
+    "YouTube returned 503",
+  )
+  state.status = 200
+  for (const videos of [[ordinary("other")], [ordinary("video"), ordinary("video")]]) {
+    state.videos = videos
+    await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
+      "unexpected video identities",
+    )
+  }
+  state.videos = [
+    {
+      ...ordinary("video"),
+      liveStreamingDetails: {
+        actualStartTime: "2026-09-02T00:00:00Z",
+        actualEndTime: "2026-09-01T00:00:00Z",
+      },
+    },
+  ]
+  await expect(Effect.runPromise(backend.fetch(source, emptyState, context))).rejects.toThrow(
+    "invalid broadcast times",
+  )
+})
+
+test("YouTube handles the 50-video batch boundary and skips video requests for empty channels", async () => {
+  const ids = Array.from({ length: 50 }, (_, index) => `video${index}`)
+  const { backend, context, state } = fixture(
+    ids,
+    ids.map((id) => ordinary(id)),
+  )
+  expect((await Effect.runPromise(backend.fetch(source, emptyState, context))).items).toHaveLength(
+    50,
+  )
+  expect(state.detailCalls).toBe(1)
+  const empty = fixture([], [])
+  expect(
+    (await Effect.runPromise(empty.backend.fetch(source, emptyState, empty.context))).items,
+  ).toEqual([])
+  expect(empty.state.detailCalls).toBe(0)
+})

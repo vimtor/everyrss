@@ -10,7 +10,7 @@ plugin; articles and newsletter issues use the same item contract.
 import { fallback } from "@feedbrew/plugin/fallback"
 import { youtubeRSS, youtubeAPI } from "@feedbrew/plugin/youtube"
 
-const youtube = fallback([youtubeRSS(), youtubeAPI({ apiKey: "your-key" })])
+const youtube = fallback([youtubeAPI({ apiKey: "your-key" }), youtubeRSS()])
 ```
 
 Use the resulting plugin in `createFeedBrew({ plugins: [...] })`. Each child must
@@ -112,6 +112,15 @@ under schema-validated `metadata`. `image` remains an optional JSON object with
 `url`, `width`, and `height`. Pass backend settings and credentials through
 plugin factories; the public registration request contains only a URL.
 
+`duration` is a common nullable field measured in milliseconds: a nonnegative
+safe integer, or null/omitted for unknown or non-media items. Storage normalizes
+omitted durations to null. YouTube API and Spotify populate it; RSS does not.
+For example, keep videos/episodes of at least ten minutes with:
+
+```ts
+filter((item) => item.duration != null && item.duration >= 10 * 60_000)
+```
+
 ## Feed and renderer plugins
 
 `sources()` generates one public feed per registered URL and is installed
@@ -201,7 +210,7 @@ const plugins = [youtubeRSS(), hideShorts(), rss()]
 `youtubeRSS()` retrieves videos and the channel's Open Graph logo from its
 canonical YouTube page. `youtubeAPI()` retrieves channel artwork from the Data
 API's channel thumbnails. Both work independently or inside
-`fallback([youtubeRSS(), youtubeAPI(...)])`; no separate branding plugin is needed.
+`fallback([youtubeAPI(...), youtubeRSS()])`; no separate branding plugin is needed.
 Individual feed titles use the channel name. Artwork shares the source's freshness
 and retrieval cache across all feeds and renderers, including empty feeds.
 RSS revalidation checks artwork even if the Atom response is 304. Missing or invalid
@@ -211,6 +220,45 @@ Retrieval preserves Shorts. Add `hideShorts()` explicitly to remove known Shorts
 it keeps unknown items by default, including the Data API's unclassified videos.
 Use `hideShorts({ unknown: "drop" })` to remove unknown items too. URL-based
 classification cannot identify a Short exposed only through a watch URL.
+
+`youtubeAPI()` fetches `videos.list` details for up to 50 playlist videos in one
+batch per refresh. ISO 8601 durations become `duration` in milliseconds. Active
+and upcoming broadcasts have null duration until their recording is complete.
+`metadata.youtube.liveStatus` is `none`, `upcoming`, `live`, `ended`, or `unknown`.
+Completed broadcasts are recognized through `liveStreamingDetails.actualEndTime`,
+even when `snippet.liveBroadcastContent` is `none`. Missing video details remain
+unknown; malformed details or failed requests abort the complete refresh.
+
+Video details refresh with provider freshness (15 minutes). Playlist ETags do not
+describe live-status changes, so the API backend refetches playlist/video details
+on revalidation. Its `updatedAt` records metadata observation time; `publishedAt`
+and existing local IDs stay stable. This also allows richer API observations to
+update items previously retrieved through RSS.
+
+### Hide livestreams
+
+```ts
+import { hideLiveStreams, youtubeAPI } from "@feedbrew/plugin/youtube"
+
+const plugins = [
+  youtubeAPI({ apiKey: "your-key" }),
+  hideLiveStreams({ replays: "hide", unknown: "keep" }),
+  rss(),
+]
+```
+
+Upcoming and active broadcasts are always hidden. `replays` defaults to `"hide"`;
+`"keep"` allows completed recordings. `unknown` defaults to `"keep"`; `"drop"`
+excludes videos whose status could not be determined, including RSS-only items
+and older items without live metadata. It does not mean a confirmed ordinary
+upload. YouTube Premieres can share broadcast metadata and are filtered when
+YouTube reports them that way.
+
+Filtering is YouTube-only, performs no HTTP requests, and leaves stored content
+intact. Decisions are cached by item content and options; a refreshed live status
+changes the input and is evaluated again. Duration filters compose with it before
+feed sorting and limits. Using RSS first in a fallback chain will normally leave
+duration/live status unknown; prefer the API when these fields are needed.
 
 The Worker uses this setup: RSS includes eligible items sorted by publish time
 after filtering, using the normal request limit without an additional renderer
@@ -273,6 +321,8 @@ midnight (January 1 for year-only dates, first of month for month-only dates).
 IDs, duration, languages, and explicit status. Spotify supplies no update time;
 `updatedAt` equals the normalized release date. The show name supplies the author
 because development-mode responses no longer include publisher.
+The API's `duration_ms` populates the common `duration` field in milliseconds.
+The existing `metadata.spotify.durationMs` value is retained for compatibility.
 
 `spotifyAPI()` includes the actual show profile artwork from the show API's
 top-level `images` field, including empty individual feeds. Artwork and episode
@@ -289,17 +339,17 @@ supply artwork directly. Add `hideShorts()` explicitly if you previously relied
 on `youtubeFeed()` filtering. Set aggregate artwork with `create({ ..., image })`
 instead of inheriting the newest item's channel or show image.
 
-| Import                           | Exports                                  |
-| -------------------------------- | ---------------------------------------- |
-| `feedbrew` or `@feedbrew/plugin` | `transform`, `filter`, `definePlugin`    |
-| `@feedbrew/plugin/youtube`       | `youtubeRSS`, `youtubeAPI`, `hideShorts` |
-| `@feedbrew/plugin/spotify`       | `spotifyAPI`, `SpotifyMetadata`          |
-| `@feedbrew/plugin/sources`       | `sources`                                |
-| `@feedbrew/plugin/create`        | `create`                                 |
-| `@feedbrew/plugin/fallback`      | `fallback`                               |
-| `@feedbrew/plugin/rss`           | `rss`                                    |
-| `@feedbrew/plugin/matter`        | `matter`                                 |
-| `@feedbrew/plugin/json`          | `json`                                   |
+| Import                           | Exports                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------- |
+| `feedbrew` or `@feedbrew/plugin` | `transform`, `filter`, `definePlugin`                                                 |
+| `@feedbrew/plugin/youtube`       | `youtubeRSS`, `youtubeAPI`, `hideShorts`, `hideLiveStreams`, `HideLiveStreamsOptions` |
+| `@feedbrew/plugin/spotify`       | `spotifyAPI`, `SpotifyMetadata`                                                       |
+| `@feedbrew/plugin/sources`       | `sources`                                                                             |
+| `@feedbrew/plugin/create`        | `create`                                                                              |
+| `@feedbrew/plugin/fallback`      | `fallback`                                                                            |
+| `@feedbrew/plugin/rss`           | `rss`                                                                                 |
+| `@feedbrew/plugin/matter`        | `matter`                                                                              |
+| `@feedbrew/plugin/json`          | `json`                                                                                |
 
 YouTube RSS classifies Shorts from upstream `/shorts/` links. The official Data
 API does not supply that classification; its items use `kind: "unknown"`.

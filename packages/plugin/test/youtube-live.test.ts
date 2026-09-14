@@ -25,12 +25,7 @@ const item = (metadata: JsonObject): Item => ({
   updatedAt: 0,
   metadata,
 })
-const options: HideLiveStreamsOptions[] = [
-  {},
-  { replays: "keep" },
-  { unknown: "drop" },
-  { replays: "keep", unknown: "drop" },
-]
+const options: HideLiveStreamsOptions[] = [{}, { replays: "keep" }]
 
 test.each(options)(
   "livestream filter handles statuses and options %j without HTTP",
@@ -41,7 +36,7 @@ test.each(options)(
       { status: "upcoming", keep: false },
       { status: "live", keep: false },
       { status: "ended", keep: settings.replays === "keep" },
-      { status: "unknown", keep: settings.unknown !== "drop" },
+      { status: "unknown", keep: true },
     ]
     expect(step.matches(source)).toBe(true)
     expect(step.matches({ ...source, provider: "spotify" })).toBe(false)
@@ -74,7 +69,7 @@ test.each(options)(
           http: { get: () => Effect.die("Unexpected HTTP") },
         }),
       )
-      expect(result).toEqual(settings.unknown === "drop" ? null : original)
+      expect(result).toEqual(original)
     }
   },
 )

@@ -240,18 +240,13 @@ update items previously retrieved through RSS.
 ```ts
 import { hideLiveStreams, youtubeAPI } from "@feedbrew/plugin/youtube"
 
-const plugins = [
-  youtubeAPI({ apiKey: "your-key" }),
-  hideLiveStreams({ replays: "hide", unknown: "keep" }),
-  rss(),
-]
+const plugins = [youtubeAPI({ apiKey: "your-key" }), hideLiveStreams({ replays: "hide" }), rss()]
 ```
 
 Upcoming and active broadcasts are always hidden. `replays` defaults to `"hide"`;
-`"keep"` allows completed recordings. `unknown` defaults to `"keep"`; `"drop"`
-excludes videos whose status could not be determined, including RSS-only items
-and older items without live metadata. It does not mean a confirmed ordinary
-upload. YouTube Premieres can share broadcast metadata and are filtered when
+`"keep"` allows completed recordings. Items without usable livestream metadata
+pass through, including RSS-only and older items without live status.
+YouTube Premieres can share broadcast metadata and are filtered when
 YouTube reports them that way.
 
 Filtering is YouTube-only, performs no HTTP requests, and leaves stored content

@@ -273,7 +273,7 @@ import { rss } from "@feedbrew/plugin/rss"
 const plugins = [
   fallback([youtubeAPI({ apiKey: "your-key" }), youtubeRSS()]),
   hideShorts(),
-  hideLiveStreams({ replays: "hide", unknown: "keep" }),
+  hideLiveStreams({ replays: "hide" }),
   transform((item) => ({ ...item, title: item.title.trim() })),
   filter((item) => !item.title.includes("Sponsored")),
   rss(),
@@ -290,8 +290,8 @@ Items expose `duration` in milliseconds, or `null` when unknown. Spotify and the
 YouTube API supply it; YouTube RSS does not. Older/custom plugin values may omit
 it. Filter by duration with `filter((item) => item.duration != null && item.duration >= 10 * 60_000)`.
 `hideLiveStreams()` hides upcoming, active, and completed broadcasts by default.
-Use `replays: "keep"` to allow completed recordings. Unknown status is kept by
-default, so RSS-only items are retained; `unknown: "drop"` excludes them.
+Use `replays: "keep"` to allow completed recordings. Items without usable
+livestream metadata pass through, including RSS-only items.
 
 Generic callbacks accept values or Promises. They run each render; supply an
 explicit `{ id, revision }` as the second argument for persistent memoization.

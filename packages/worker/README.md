@@ -43,8 +43,8 @@ Optional `YOUTUBE_API_KEY` enables `fallback([youtubeAPI(...), youtubeRSS()])`
 from `@feedbrew/plugin/fallback` in the example config. The API is preferred so
 duration and live status are available; RSS is the key-free fallback. Both supply
 channel artwork and normalize to the same channel/item identities. RSS supplies
-neither duration nor live status. The default `unknown: "keep"` filter policy
-retains items without live metadata. The API also leaves Shorts classification
+neither duration nor live status. The livestream filter passes through items
+without live metadata. The API also leaves Shorts classification
 unknown; `hideShorts()` cannot identify those from API data alone.
 
 For a YouTube API key:

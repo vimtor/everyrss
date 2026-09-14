@@ -335,8 +335,8 @@ bun run types           # Regenerate Wrangler environment types
 bun run db:migrate      # Apply local D1 migrations
 ```
 
-Pushes to `main` run GitHub Actions checks and tests, then migrate and deploy
-the Cloudflare Worker. See [deployment setup](packages/worker/README.md#deployment).
+Every branch push runs GitHub Actions checks and tests. Successful runs on `main`
+also migrate and deploy the Cloudflare Worker. See [deployment setup](packages/worker/README.md#deployment).
 
 The Effect-tsgo integration is installed by `prepare`. Upgrade TypeScript,
 Oxlint, `oxlint-tsgolint`, and `@effect/tsgo` together according to their supported

@@ -81,10 +81,11 @@ The existing Worker is named `myfeed`; its original
 <https://myfeed.victor-navarro-f9c.workers.dev> URLs also serve the same catalog.
 `FEEDBREW_API_KEY` is a Worker secret. Subsequent deployments retain it.
 
-Pushes to `main` run `.github/workflows/deploy.yml`: install pinned dependencies,
-run static checks and Bun tests, apply remote D1 migrations, deploy, and check
-`/health`. Deployments are serialized. The workflow also supports manual runs
-from GitHub Actions; only `main` can deploy.
+Every branch push runs `.github/workflows/deploy.yml`: install pinned dependencies,
+then run static checks and Bun tests. Successful runs on `main` additionally apply
+remote D1 migrations, deploy, and check `/health`. Each branch has its own CI queue;
+production deployments remain serialized. Manual runs are also available from
+GitHub Actions; only `main` can deploy.
 
 GitHub Actions uses the repository secret `CLOUDFLARE_API_TOKEN`. Create a
 Cloudflare API token scoped to this account with **Workers Scripts: Edit**,

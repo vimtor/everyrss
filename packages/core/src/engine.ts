@@ -1,402 +1,182 @@
-import { Clock, Context, Effect, Layer, Schema } from "effect"
-import { cacheLayer } from "./cache.ts"
-import { defaultPolicy } from "./auth.ts"
-import { InvalidInput, NotFound, Unauthorized, Unavailable, UpstreamError } from "./errors.ts"
-import type { FeedBrewError } from "./errors.ts"
-import type { FeedDefinition, PluginContext, Registry } from "./plugin.ts"
-import { CreateUrl, FeedDocument, Identifier, Item, UrlReference } from "./schema.ts"
-import type { FeedLink, Principal, Source, UrlInfo } from "./schema.ts"
-import { retriever, SourceSnapshot } from "./retrieval.ts"
-import { Crypto, Http, Storage } from "./services.ts"
-import type { Policy } from "./services.ts"
+import { Effect, Schema } from "effect"
+import { NotFound } from "./errors.ts"
+import type { EveryRssError } from "./errors.ts"
+import { fetchHttp } from "./http.ts"
+import type { Http } from "./http.ts"
+import { registry } from "./plugin.ts"
+import type { Plugin, PluginContext, Provider, Step } from "./plugin.ts"
+import { Item } from "./schema.ts"
+import type { Source, StoredSource } from "./schema.ts"
+import type { Store } from "./store.ts"
 
-export interface RenderInput {
-  readonly id: string
-  readonly format: string
-  readonly limit: number
-  readonly selfUrl: string
-  /** Authorized catalog supplied by an embedding application; omitted means the whole catalog. */
-  readonly sourceIds?: readonly string[]
+export interface EngineOptions {
+  readonly plugins: readonly Plugin[]
+  readonly store: Store
+  readonly http?: Http
+  readonly now?: () => number
+  /** Items per feed, newest first. */
+  readonly limit?: number
 }
 
-export class Engine extends Context.Service<
-  Engine,
-  {
-    createUrl(principal: Principal, input: CreateUrl): Effect.Effect<UrlInfo, FeedBrewError>
-    listUrls(principal: Principal): Effect.Effect<readonly UrlInfo[], FeedBrewError>
-    getUrl(principal: Principal, id: string): Effect.Effect<UrlInfo, FeedBrewError>
-    deleteUrl(principal: Principal, id: string): Effect.Effect<void, FeedBrewError>
-    listFeeds(
-      principal: Principal,
-      sourceIds?: readonly string[],
-    ): Effect.Effect<readonly FeedLink[], FeedBrewError>
-    getFeed(
-      principal: Principal,
-      id: string,
-      sourceIds?: readonly string[],
-    ): Effect.Effect<FeedDefinition, FeedBrewError>
-    render(
-      principal: Principal,
-      input: RenderInput,
-    ): Effect.Effect<
-      { body: string; contentType: string; etag: string; visibility: "public" | "private" },
-      FeedBrewError
-    >
+export interface OpenOptions {
+  /** Runs before a source is added, for limits. Fail to refuse it. */
+  readonly beforeCreate?: Effect.Effect<void, EveryRssError>
+}
+
+const SavedResult = Schema.fromJsonString(Schema.NullOr(Item))
+const decodeResult = Schema.decodeSync(SavedResult)
+const encodeResult = Schema.encodeSync(SavedResult)
+
+const newestFirst = (a: Item, b: Item) =>
+  b.publishedAt - a.publishedAt || a.key.localeCompare(b.key)
+
+export function createEngine(options: EngineOptions) {
+  const plugins = registry(options.plugins)
+  const { store, limit = 50 } = options
+  const clock = options.now ?? Date.now
+  const context: PluginContext = { http: options.http ?? fetchHttp(), now: Effect.sync(clock) }
+
+  const provider = (id: string) => {
+    const found = plugins.providers.get(id)
+    return found
+      ? Effect.succeed(found)
+      : Effect.fail(new NotFound({ message: `Unknown provider ${id}` }))
   }
->()("@feedbrew/core/Engine") {}
 
-export function engineLayer(registry: Registry, policy: Policy = defaultPolicy) {
-  return Layer.effect(
-    Engine,
-    Effect.gen(function* () {
-      const storage = yield* Storage
-      const http = yield* Http
-      const crypto = yield* Crypto
-      const cache = yield* cacheLayer
-      const retrieval = yield* retriever
-      const context: PluginContext = {
-        http,
-        now: Clock.currentTimeMillis,
-      }
+  const providerFor = (url: URL) => {
+    for (const candidate of plugins.providers.values())
+      if (candidate.matches(url)) return Effect.succeed(candidate)
+    return Effect.fail(new NotFound({ message: "No provider supports this URL" }))
+  }
 
-      const requireSource = Effect.fn("Engine.requireSource")(function* (id: string) {
-        const source = yield* storage.getSource(id)
-        if (!source) return yield* new NotFound({ message: "URL not found" })
-        return source
-      })
+  const parse = (input: string) =>
+    URL.canParse(input)
+      ? Effect.succeed(new URL(input))
+      : Effect.fail(new NotFound({ message: "Not a URL" }))
 
-      const providerFor = (id: string) => {
-        const provider = registry.sources.find((candidate) => candidate.id === id)
-        return provider
-          ? Effect.succeed(provider)
-          : Effect.fail(new InvalidInput({ message: `Source provider is not installed: ${id}` }))
-      }
+  const runStep = Effect.fn("engine.runStep")(function* (
+    step: Step,
+    items: readonly Item[],
+    source: Source,
+  ) {
+    if (step.appliesTo && !step.appliesTo(source)) return items
+    if (step.version === undefined) {
+      const results = yield* Effect.forEach(items, (item) => step.apply(item, source, context))
+      return results.filter((item) => item !== null)
+    }
+    const key = (item: Item) => `${step.id}@${step.version}/${item.key}`
+    const saved = yield* store.getResults(items.map(key))
+    const computed = new Map<string, string>()
+    const results = yield* Effect.forEach(
+      items,
+      Effect.fnUntraced(function* (item) {
+        const value = saved.get(key(item))
+        if (value !== undefined) return decodeResult(value)
+        const result = yield* step.apply(item, source, context)
+        computed.set(key(item), encodeResult(result))
+        return result
+      }),
+      { concurrency: 4 },
+    )
+    if (computed.size > 0) yield* store.putResults(computed)
+    return results.filter((item) => item !== null)
+  })
 
-      const describeFeed = (definition: FeedDefinition): FeedLink => ({
-        id: definition.id,
-        title: definition.title,
-        formats: registry.renderers.map((renderer) => ({
-          format: renderer.id,
-          path: `/f/${encodeURIComponent(definition.id)}/${renderer.id}`,
-        })),
-      })
+  const refresh = Effect.fn("engine.refresh")(function* (source: StoredSource) {
+    const upstream = yield* provider(source.provider)
+    const fetched = yield* upstream.fetch(source, context)
+    const byKey = new Map(source.items.map((item) => [item.key, item]))
+    for (const item of fetched.items) byKey.set(item.key, item)
+    const items = [...byKey.values()].sort(newestFirst).slice(0, upstream.retain ?? 100)
+    let feed: readonly Item[] = items
+    for (const step of plugins.steps) feed = yield* runStep(step, feed, source)
+    const next: StoredSource = {
+      ...source,
+      name: fetched.name ?? source.name,
+      image: fetched.image === undefined ? source.image : fetched.image,
+      items,
+      feed: feed.slice(0, limit),
+      refreshedAt: clock(),
+    }
+    yield* store.putSource(next)
+    return next
+  })
 
-      const describeUrl = (source: Source, sources: readonly Source[]): UrlInfo => ({
-        id: source.id,
-        url: source.url,
-        feeds: registry.feeds
-          .flatMap((provider) => provider.list(sources))
-          .filter((definition) => definition.sourceIds.includes(source.id))
-          .map(describeFeed),
-      })
+  const create = Effect.fn("engine.create")(function* (
+    upstream: Provider,
+    url: URL,
+    alias: string,
+  ) {
+    const resolved = yield* upstream.resolve(url, context)
+    const id = `${upstream.id}:${resolved.key}`
+    const existing = yield* store.getSource(id)
+    const source: StoredSource = existing ?? {
+      id,
+      provider: upstream.id,
+      key: resolved.key,
+      url: resolved.url,
+      name: resolved.name,
+      image: resolved.image,
+      items: [],
+      feed: null,
+      refreshedAt: null,
+      createdAt: clock(),
+    }
+    if (!existing) yield* store.putSource(source)
+    yield* store.putAlias(alias, id)
+    return source
+  })
 
-      const selectSources = Effect.fn("Engine.selectSources")(function* (
-        sourceIds?: readonly string[],
-      ) {
-        const catalog = yield* storage.listSources
-        const allowed =
-          sourceIds === undefined
-            ? undefined
-            : yield* Schema.decodeEffect(Schema.Array(Identifier))(sourceIds).pipe(
-                Effect.mapError((error) => new InvalidInput({ message: error.message })),
-              )
-        const selection = allowed === undefined ? undefined : new Set(allowed)
-        const sources =
-          selection === undefined ? catalog : catalog.filter((source) => selection.has(source.id))
-        if (selection !== undefined && sources.length !== selection.size)
-          return yield* new NotFound({ message: "Selected URL not found" })
-        return sources
-      })
+  /** The source behind a feed path such as `youtube` + `@3blue1brown`, added and fetched on first use. */
+  const open = Effect.fn("engine.open")(function* (
+    providerId: string,
+    ref: string,
+    openOptions: OpenOptions = {},
+  ) {
+    const upstream = yield* provider(providerId)
+    const url = upstream.url(ref)
+    if (!url) return yield* new NotFound({ message: `Not a ${upstream.id} reference: ${ref}` })
+    const alias = `${upstream.id}:${upstream.ref(url) ?? ref}`
+    const id = yield* store.getAlias(alias)
+    let source = id === undefined ? undefined : yield* store.getSource(id)
+    if (!source) {
+      if (openOptions.beforeCreate) yield* openOptions.beforeCreate
+      source = yield* create(upstream, url, alias)
+    }
+    return source.feed === null ? yield* refresh(source) : source
+  })
 
-      const resolveFeed = Effect.fn("Engine.resolveFeed")(function* (
-        id: string,
-        sourceIds?: readonly string[],
-      ) {
-        const sources = yield* selectSources(sourceIds)
-        const matches = registry.feeds.flatMap((provider) => {
-          const definition = provider.resolve(id, sources)
-          return definition ? [definition] : []
-        })
-        if (matches.length > 1)
-          return yield* new InvalidInput({ message: `Multiple plugins define feed ${id}` })
-        const definition = matches[0]
-        if (!definition) return yield* new NotFound({ message: "Feed not found" })
-        const selected = definition.sourceIds.map((sourceId) =>
-          sources.find((source) => source.id === sourceId),
-        )
-        const available = selected.filter((source) => source !== undefined)
-        if (selected.length !== available.length)
-          return yield* new InvalidInput({ message: "Feed references an unavailable source" })
-        return {
-          definition: { ...definition, visibility: definition.visibility ?? "public" },
-          sources: available,
-        }
-      })
+  /** The feed path for any supported URL, such as `youtube/@3blue1brown`. */
+  const locate = Effect.fn("engine.locate")(function* (
+    input: string,
+    openOptions: OpenOptions = {},
+  ) {
+    const url = yield* parse(input)
+    const upstream = yield* providerFor(url)
+    const ref = upstream.ref(url)
+    if (ref !== undefined) return `${upstream.id}/${ref}`
+    if (openOptions.beforeCreate) yield* openOptions.beforeCreate
+    const resolved = yield* upstream.resolve(url, context)
+    return `${upstream.id}/${resolved.key}`
+  })
 
-      const accessFeed = Effect.fn("Engine.accessFeed")(function* (
-        principal: Principal,
-        id: string,
-        sourceIds?: readonly string[],
-      ) {
-        yield* policy.authorize(principal, "feeds:read", id)
-        const resolved = yield* resolveFeed(id, sourceIds)
-        if (resolved.definition.visibility === "private" && principal.role === "anonymous") {
-          return yield* new Unauthorized({
-            message: "Authentication is required for this feed",
-          })
-        }
-        return resolved
-      })
+  const render = (source: StoredSource, file: string | undefined, selfUrl: string) => {
+    const format = file === undefined ? plugins.defaultFormat : plugins.formats.get(file)
+    if (!format) return Effect.fail(new NotFound({ message: `Unknown format ${file}` }))
+    return Effect.sync(() => ({
+      contentType: format.contentType,
+      body: format.render({ source, items: source.feed ?? [], selfUrl, now: clock() }),
+    }))
+  }
 
-      const loadSource = Effect.fn("Engine.loadSource")(function* (source: Source) {
-        const provider = yield* providerFor(source.provider)
-        const cacheKey = `retrieval:${source.id}:${yield* crypto.hash(provider.revision)}`
-        const snapshot = yield* cache.memo(cacheKey, SourceSnapshot, (previous) =>
-          Effect.gen(function* () {
-            const response = yield* retrieval.fetch(provider, source, previous)
-            if (response.items !== null) {
-              const items = yield* Effect.forEach(response.items, (item) =>
-                Effect.map(crypto.id, (id) => ({ ...item, id })),
-              )
-              yield* storage.writeItems(source.id, items, response.removed)
-            }
-            return {
-              value: response.value,
-              freshFor: response.freshFor,
-            }
-          }),
-        )
-        return { items: yield* storage.readItems(source.id), image: snapshot.image }
-      })
-
-      const materialize = Effect.fn("Engine.materialize")(function* (
-        definition: FeedDefinition,
-        sources: readonly Source[],
-      ) {
-        const stamp = yield* cache.fingerprint({
-          definition: { ...definition },
-          sources,
-          plugins: registry.versions,
-        })
-        const compute = Effect.gen(function* () {
-          const groups = yield* Effect.forEach(
-            sources,
-            (source) =>
-              Effect.gen(function* () {
-                const snapshot = yield* loadSource(source)
-                const items = yield* Effect.forEach(
-                  snapshot.items,
-                  (original) =>
-                    Effect.gen(function* () {
-                      let item: Item | null = original
-                      for (const step of registry.transforms) {
-                        if (item === null) break
-                        if (!step.matches(source)) continue
-                        const input: Item = item
-                        if (step.cache === false) {
-                          item = yield* step.apply(input, source, context)
-                          continue
-                        }
-                        const hash = yield* cache.fingerprint({
-                          item: input,
-                          source,
-                          id: step.id,
-                          revision: step.revision,
-                        })
-                        item = yield* cache.memo(`item:${hash}`, Schema.NullOr(Item), () =>
-                          step.apply(input, source, context).pipe(
-                            Effect.map((value) => ({
-                              value,
-                              freshFor: step.freshFor ?? 365 * 86_400_000,
-                            })),
-                          ),
-                        )
-                      }
-                      return item
-                    }),
-                  { concurrency: 4 },
-                )
-                return { items, image: snapshot.image }
-              }),
-            { concurrency: 4 },
-          )
-          const unique = new Map<string, Item>()
-          for (const item of groups.flatMap((group) => group.items)) {
-            if (
-              item !== null &&
-              item.updatedAt > (unique.get(item.upstreamKey)?.updatedAt ?? -Infinity)
-            )
-              unique.set(item.upstreamKey, item)
-          }
-          const image = definition.image ?? (groups.length === 1 ? groups[0]?.image : undefined)
-          let document: FeedDocument = {
-            id: definition.id,
-            title: definition.title,
-            description: definition.description,
-            link: definition.link,
-            items: [...unique.values()],
-          }
-          if (image) document = { ...document, image }
-          for (const step of registry.feedTransforms) {
-            const input = document
-            const hash = yield* cache.fingerprint({
-              document: input,
-              id: step.id,
-              revision: step.revision,
-            })
-            document = yield* cache.memo(`document:${hash}`, FeedDocument, () =>
-              step
-                .apply(input, context)
-                .pipe(
-                  Effect.map((value) => ({ value, freshFor: step.freshFor ?? 365 * 86_400_000 })),
-                ),
-            )
-          }
-          document = {
-            ...document,
-            items: [...document.items]
-              .sort(
-                (a, b) =>
-                  b.publishedAt - a.publishedAt || a.upstreamKey.localeCompare(b.upstreamKey),
-              )
-              .slice(0, 100),
-          }
-          yield* storage.pruneCache((yield* Clock.currentTimeMillis) - 30 * 86_400_000)
-          return { value: document, freshFor: 1_000 }
-        }).pipe(
-          Effect.timeout("25 seconds"),
-          Effect.catchTag("TimeoutError", () =>
-            Effect.fail(
-              new Unavailable({ message: "Content processing exceeded the request budget" }),
-            ),
-          ),
-        )
-        if (registry.transforms.some((step) => step.cache === false)) return (yield* compute).value
-        return yield* cache.memo(`feed:${stamp}`, FeedDocument, () => compute)
-      })
-
-      const parseUrl = (value: string) =>
-        Effect.try({
-          try: () => new URL(value),
-          catch: () => new InvalidInput({ message: "Invalid URL" }),
-        })
-
-      const resolveUrl = Effect.fn("Engine.resolveUrl")(function* (url: URL) {
-        const matching = registry.sources.filter((provider) =>
-          provider.backends.some((backend) => backend.matches(url)),
-        )
-        if (matching.length !== 1)
-          return yield* new InvalidInput({
-            message:
-              matching.length === 0
-                ? "URL is not supported"
-                : "URL matches multiple providers; group compatible backends with fallback()",
-          })
-        const provider = matching[0]!
-        return { provider, resolved: yield* retrieval.resolve(provider, url) }
-      })
-
-      return Engine.of({
-        createUrl: Effect.fn("Engine.createUrl")(function* (principal, input) {
-          yield* policy.authorize(principal, "urls:write", "*")
-          const parsed = yield* Schema.decodeEffect(CreateUrl)(input).pipe(
-            Effect.mapError((cause) => new InvalidInput({ message: cause.message })),
-          )
-          const url = yield* parseUrl(parsed.url)
-          const current = yield* storage.listSources
-          const existing = current.find((source) => source.url === url.toString())
-          if (existing) return describeUrl(existing, current)
-          const { provider, resolved } = yield* resolveUrl(url)
-          const now = yield* Clock.currentTimeMillis
-          const source = yield* storage.createSource({
-            id: yield* crypto.id,
-            provider: provider.id,
-            upstreamKey: resolved.upstreamKey,
-            url: resolved.url,
-            name: resolved.name,
-            createdAt: now,
-            updatedAt: now,
-          })
-          return describeUrl(source, yield* storage.listSources)
-        }),
-        listUrls: Effect.fn("Engine.listUrls")(function* (principal) {
-          yield* policy.authorize(principal, "urls:read", "*")
-          const sources = yield* storage.listSources
-          return sources.map((source) => describeUrl(source, sources))
-        }),
-        getUrl: Effect.fn("Engine.getUrl")(function* (principal, id) {
-          yield* policy.authorize(principal, "urls:read", id)
-          const source = yield* requireSource(id)
-          return describeUrl(source, yield* storage.listSources)
-        }),
-        deleteUrl: Effect.fn("Engine.deleteUrl")(function* (principal, reference) {
-          yield* policy.authorize(principal, "urls:write", reference)
-          yield* Schema.decodeEffect(UrlReference)(reference).pipe(
-            Effect.mapError((cause) => new InvalidInput({ message: cause.message })),
-          )
-          let id = reference
-          if (!Schema.is(Identifier)(reference)) {
-            const url = yield* parseUrl(reference)
-            const catalog = yield* storage.listSources
-            let source = catalog.find((entry) => entry.url === url.toString())
-            if (!source) {
-              const { provider, resolved } = yield* resolveUrl(url)
-              source = catalog.find(
-                (entry) =>
-                  entry.provider === provider.id && entry.upstreamKey === resolved.upstreamKey,
-              )
-            }
-            if (!source) return yield* new NotFound({ message: "URL not found" })
-            id = source.id
-            yield* policy.authorize(principal, "urls:write", id)
-          }
-          if (!(yield* storage.deleteSource(id)))
-            return yield* new NotFound({ message: "URL not found" })
-        }),
-        listFeeds: Effect.fn("Engine.listFeeds")(function* (principal, sourceIds) {
-          yield* policy.authorize(principal, "urls:read", "*")
-          const catalog = yield* selectSources(sourceIds)
-          const definitions = registry.feeds.flatMap((provider) => provider.list(catalog))
-          const ids = new Set<string>()
-          for (const definition of definitions) {
-            if (ids.has(definition.id))
-              return yield* new InvalidInput({
-                message: `Multiple plugins define feed ${definition.id}`,
-              })
-            ids.add(definition.id)
-            yield* policy.authorize(principal, "feeds:read", definition.id)
-          }
-          return definitions
-            .map(describeFeed)
-            .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-        }),
-        getFeed: Effect.fn("Engine.getFeed")(function* (principal, id, sourceIds) {
-          return (yield* accessFeed(principal, id, sourceIds)).definition
-        }),
-        render: Effect.fn("Engine.render")(function* (principal, input) {
-          const { definition, sources } = yield* accessFeed(principal, input.id, input.sourceIds)
-          if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 100)
-            return yield* new InvalidInput({ message: "limit must be an integer from 1 to 100" })
-          const renderer = registry.renderers.find((entry) => entry.id === input.format)
-          if (!renderer) return yield* new NotFound({ message: "Format is not installed" })
-          const document = yield* materialize(definition, sources)
-          const rendered = yield* Effect.try({
-            try: () =>
-              renderer.render(
-                { ...document, items: document.items.slice(0, input.limit) },
-                input.selfUrl,
-              ),
-            catch: () => new UpstreamError({ message: `Renderer ${renderer.id} failed` }),
-          })
-          const body = Effect.isEffect(rendered) ? yield* rendered : rendered
-          return {
-            body,
-            contentType: renderer.contentType,
-            etag: `"${yield* crypto.hash(body)}"`,
-            visibility: definition.visibility,
-          }
-        }),
-      })
-    }),
-  )
+  return {
+    providers: [...plugins.providers.keys()],
+    formats: [...plugins.formats.keys()],
+    open,
+    locate,
+    refresh,
+    render,
+  }
 }
+
+export type Engine = ReturnType<typeof createEngine>

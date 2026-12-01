@@ -1,13 +1,17 @@
 {
-  "name": "@feedbrew/core",
+  "name": "@everyrss/core",
   "version": "0.1.0",
+  "description": "Turn YouTube channels and Spotify shows into feeds, with plugins for filters and formats",
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./youtube": "./src/youtube.ts",
+    "./spotify": "./src/spotify.ts",
+    "./formats": "./src/formats.ts"
   },
   "dependencies": {
     "effect": "4.0.0-beta.107",
-    "nanoid": "6.0.1"
+    "fast-xml-parser": "5.11.1"
   }
 }

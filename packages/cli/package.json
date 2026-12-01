@@ -1,15 +1,14 @@
 {
-  "name": "@feedbrew/cli",
+  "name": "everyrss",
   "version": "0.1.0",
+  "description": "Print a feed for any YouTube channel or Spotify show",
   "license": "MIT",
   "bin": {
-    "feedbrew": "./src/index.ts"
+    "everyrss": "./src/index.ts"
   },
   "type": "module",
   "dependencies": {
-    "@clack/prompts": "1.7.0",
-    "@feedbrew/core": "workspace:*",
-    "effect": "4.0.0-beta.107",
-    "incur": "0.5.1"
+    "@everyrss/core": "workspace:*",
+    "effect": "4.0.0-beta.107"
   }
 }

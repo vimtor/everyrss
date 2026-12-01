@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: feedbrew-${{ github.ref == 'refs/heads/main' && 'production' || github.ref }}
+  group: everyrss-${{ github.ref == 'refs/heads/main' && 'production' || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +44,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: "9f9cd6a847d11de7829a694fa7eacbf9"
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
-          bunx wrangler d1 migrations apply myfeed --remote
+          bunx wrangler d1 migrations apply everyrss --remote
           bunx wrangler deploy
       - name: Verify health
-        run: curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --max-time 20 https://feedbrew.sh/health
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors --retry-delay 3 --max-time 20 https://everyrss.com/health

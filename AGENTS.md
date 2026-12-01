@@ -1,23 +1,14 @@
-# FeedBrew
+# everyrss
 
-- Engine: embeddable library. Server: self-hostable application. Managed cloud: future paid service.
-- Bun workspaces. Implementation lives under `packages/`.
-- The public feedbrew SDK lives in packages/sdk. Built-in feed plugins are sources() and create(); fallback() is imported from @feedbrew/plugin/fallback.
-- `bun run check`: Oxlint, TypeScript, Effect diagnostics. `bun run format`: writes formatting.
-- Core operations return Effects; provide infrastructure at application boundaries.
-- Use Effect Schema at external boundaries and typed errors for expected failures.
-- Public API registers URLs; canonical sources stay internal. Plugins define feeds; RSS is a renderer plugin.
-- CLI uses API-key auth and local config. JSON is a renderer plugin; `get` reads `/f/{id}/feed.json`.
-- All CLI commands must support noninteractive use through arguments/options.
-- Retrieval backends share canonical identities. Compose ordered alternatives with `fallback()`.
-- URL registration accepts only a URL; configuration belongs in plugins.
-- Feeds default to public. Private feeds reuse the configured authentication adapter; credentials stay outside core storage.
-- One shared source catalog per storage instance. The server uses its full catalog; embedding applications supply authorized source selections.
-- Managed cloud owns accounts, teams, billing, and per-account registrations outside the engine.
-- Use upstreamKey for provider identity, id for local identity, and cacheKey for cached computations.
-- Generated IDs use 21-character alphanumeric Nano IDs through Crypto.id, without prefixes. Item upserts preserve existing IDs.
-- Common source/item fields are columns. Images and provider metadata are JSON objects.
-- Provider freshness drives cache-through reads. Publish only complete successful results.
-- The Cloudflare adapter owns its runtime lifecycle. `config.ts` is an ordinary imported module.
-- Write meaningful Bun tests with injected HTTP, clock, storage, and identity services.
+- `packages/core` (`@everyrss/core`): the engine and built-in plugins. No Cloudflare or database code.
+- `packages/worker`: everyrss.com on Cloudflare Workers and D1. Routes, limits, scheduled refresh, edge cache.
+- `packages/cli` (`everyrss`): prints a feed locally with the in-memory store.
+- Plugins register providers (sources), steps (filters and transforms) and formats. Keep new behaviour a plugin.
+- A provider's `id` is the first path segment of its feeds: `/{provider}/{ref}/{format file}`.
+- Steps run once per refresh, in memory. Only steps with a `version` save results, for expensive work.
+- Reads never fetch upstream unless a source has never been fetched. The Worker's cron does refreshes.
+- Hosting concerns (schedule, limits, takedowns, unread eviction) stay in the Worker, not the engine.
+- Core operations return Effects. Use Effect Schema at external boundaries and typed errors for expected failures.
+- `bun run check`: Oxlint, TypeScript and Effect diagnostics. `bun run format` writes formatting. `bun run test`.
+- Tests use injected HTTP (`test/fixtures.ts`) and the memory store, never the network.
 - Use local Wrangler for development. Deployment is a separate operator action.

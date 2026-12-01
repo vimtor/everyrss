@@ -1,0 +1,76 @@
+import { expect, test } from "bun:test"
+import { Effect } from "effect"
+import { createEngine, memoryStore } from "../src/index.ts"
+import { rss } from "../src/formats.ts"
+import { spotify } from "../src/spotify.ts"
+import { fakeHttp, reply } from "./fixtures.ts"
+
+const showId = "2IqXAVFR4e0Bmyjsdc8QzF"
+const episodeId = "2Ygvem599PTPNf2H8xHU6x"
+const show = { id: showId, name: "All-In", images: [{ url: "https://i.scdn.co/show" }] }
+const episode = {
+  id: episodeId,
+  name: "Episode",
+  description: "Notes",
+  release_date: "2026-09",
+  duration_ms: 1000,
+  explicit: false,
+  images: [],
+}
+
+function fixture() {
+  const state = { tokens: 0, expire: false }
+  const { http, requests } = fakeHttp((url, request) => {
+    if (url.host === "accounts.spotify.com") {
+      expect(request.body).toBe("grant_type=client_credentials")
+      expect(request.headers.authorization).toBe(`Basic ${btoa("id:secret")}`)
+      return reply(JSON.stringify({ access_token: `token${++state.tokens}`, expires_in: 3600 }))
+    }
+    expect(url.searchParams.get("market")).toBe("ES")
+    if (state.expire) {
+      state.expire = false
+      return reply("", 401)
+    }
+    expect(request.headers.authorization).toBe(`Bearer token${state.tokens}`)
+    if (url.pathname === `/v1/episodes/${episodeId}`) return reply(JSON.stringify({ show }))
+    if (url.pathname === `/v1/shows/${showId}`) return reply(JSON.stringify(show))
+    if (url.pathname === `/v1/shows/${showId}/episodes`)
+      return reply(JSON.stringify({ items: [episode, null] }))
+    return undefined
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [spotify({ clientId: "id", clientSecret: "secret", market: "ES" }), rss()],
+  })
+  return { state, engine, requests }
+}
+
+test("Episode links resolve to their show, and show feeds list episodes linking to Spotify", async () => {
+  const { engine, state } = fixture()
+  expect(
+    await Effect.runPromise(
+      engine.locate(`https://open.spotify.com/intl-es/episode/${episodeId}?si=x`),
+    ),
+  ).toBe(`spotify/${showId}`)
+  const source = await Effect.runPromise(engine.open("spotify", showId))
+  expect(source).toMatchObject({ name: "All-In", image: "https://i.scdn.co/show" })
+  expect(source.feed).toEqual([
+    expect.objectContaining({
+      key: `spotify:${episodeId}`,
+      url: `https://open.spotify.com/episode/${episodeId}`,
+      publishedAt: Date.UTC(2026, 8, 1),
+      duration: 1000,
+      kind: "episode",
+    }),
+  ])
+  expect(state.tokens).toBe(1)
+})
+
+test("An expired token is replaced once", async () => {
+  const { engine, state } = fixture()
+  const source = await Effect.runPromise(engine.open("spotify", showId))
+  state.expire = true
+  await Effect.runPromise(engine.refresh(source))
+  expect(state.tokens).toBe(2)
+})

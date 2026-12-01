@@ -1,37 +1,21 @@
 import { recommended } from "@effect/tsgo/oxlint-presets"
 import { defineConfig } from "oxlint"
-import antiSlop from "./packages/tooling/anti-slop/index.ts"
 
 export default defineConfig({
   extends: [recommended],
-  ignorePatterns: [
-    "**/node_modules/**",
-    "**/.wrangler/**",
-    "**/worker-configuration.d.ts",
-    "packages/tooling/anti-slop/**",
-  ],
-  jsPlugins: [
-    { name: "anti-slop", specifier: "./packages/tooling/anti-slop/index.ts" },
-    { name: "anti-slop-effect", specifier: "./packages/tooling/anti-slop/effect/index.ts" },
-  ],
-  rules: {
-    ...Object.fromEntries(
-      Object.keys(antiSlop.rules).map((rule) => [`anti-slop/${rule}`, "error"]),
-    ),
-    "anti-slop-effect/no-service-constructor-imports": "error",
-  },
+  ignorePatterns: ["**/node_modules/**", "**/.wrangler/**", "**/worker-configuration.d.ts"],
   overrides: [
+    // Workers and the CLI are Promise-based application boundaries.
     {
-      files: [
-        "packages/adapter/src/**",
-        "packages/sdk/src/index.ts",
-        "packages/cli/src/**",
-        "**/test/**",
-      ],
+      files: ["packages/worker/src/index.ts", "packages/cli/src/**", "**/test/**"],
       rules: { "effecttsgo/async-function": "off" },
     },
-    // Incur is a Promise-based application boundary using Bun/Node filesystem APIs.
     { files: ["packages/cli/**"], rules: { "effecttsgo/node-builtin-import": "off" } },
+    // The platform's fetch, so Workers don't build an HttpClient layer per request.
+    {
+      files: ["packages/core/src/http.ts"],
+      rules: { "effecttsgo/async-function": "off", "effecttsgo/global-fetch-in-effect": "off" },
+    },
     // Bun's async matcher declarations return void; their promises still need awaiting.
     { files: ["**/test/**"], rules: { "typescript/await-thenable": "off" } },
   ],

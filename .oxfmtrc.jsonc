@@ -1,4 +1,5 @@
 {
   "semi": false,
-  "ignorePatterns": ["bun.lock", "**/worker-configuration.d.ts", "packages/tooling/anti-slop/**"],
+  "printWidth": 100,
+  "ignorePatterns": ["bun.lock", "**/worker-configuration.d.ts"],
 }

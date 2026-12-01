@@ -1,18 +1,15 @@
 {
-  "name": "@feedbrew/worker",
+  "name": "@everyrss/worker",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "bun run db:migrate && wrangler dev",
-    "db:migrate": "wrangler d1 migrations apply myfeed --local",
+    "db:migrate": "wrangler d1 migrations apply everyrss --local",
     "types": "wrangler types"
   },
   "dependencies": {
-    "@feedbrew/adapter": "workspace:*",
-    "@feedbrew/auth": "workspace:*",
-    "@feedbrew/plugin": "workspace:*",
-    "@feedbrew/storage": "workspace:*",
-    "feedbrew": "workspace:*"
+    "@everyrss/core": "workspace:*",
+    "effect": "4.0.0-beta.107"
   },
   "devDependencies": {
     "wrangler": "4.129.0"

@@ -1,4 +1,220 @@
-import { toCloudflare } from "@feedbrew/adapter/cloudflare"
-import { config } from "./config.ts"
+import { Clock, Effect } from "effect"
+import { createEngine, RateLimited, Unavailable } from "@everyrss/core"
+import type { EveryRssError, StoredSource } from "@everyrss/core"
+import { json, matter, rss } from "@everyrss/core/formats"
+import { spotify } from "@everyrss/core/spotify"
+import { hideLiveStreams, hideShorts, youtube } from "@everyrss/core/youtube"
+import { d1 } from "./d1.ts"
 
-export default toCloudflare(config)
+type Bindings = Env & {
+  readonly SPOTIFY_CLIENT_ID?: string
+  readonly SPOTIFY_CLIENT_SECRET?: string
+}
+
+const day = 86_400_000
+const cacheControl = "public, max-age=900, stale-while-revalidate=3600"
+
+const usage = `everyrss turns YouTube channels and Spotify shows into feeds.
+
+  https://everyrss.com/youtube/@3blue1brown            RSS, long-form videos only
+  https://everyrss.com/youtube/@3blue1brown/feed.json  JSON Feed
+  https://everyrss.com/youtube/@3blue1brown/matter.xml RSS for Matter
+  https://everyrss.com/spotify/{show ID}               the latest episodes of a show
+  https://everyrss.com/?url={any YouTube or Spotify link}
+
+Source and self-hosting: https://github.com/vimtor/everyrss
+`
+
+function setup(env: Bindings) {
+  const database = d1(env.DB)
+  const engine = createEngine({
+    store: database.store,
+    plugins: [
+      youtube({ lists: ["videos"] }),
+      ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
+        ? [
+            spotify({
+              clientId: env.SPOTIFY_CLIENT_ID,
+              clientSecret: env.SPOTIFY_CLIENT_SECRET,
+              market: env.SPOTIFY_MARKET,
+            }),
+          ]
+        : []),
+      hideShorts(),
+      hideLiveStreams(),
+      rss(),
+      json(),
+      matter(),
+    ],
+  })
+  return { database, engine }
+}
+
+// One engine per isolate. It holds configuration only, so requests share nothing else.
+const instances = new WeakMap<Bindings, ReturnType<typeof setup>>()
+const instance = (env: Bindings) => {
+  const existing = instances.get(env)
+  if (existing) return existing
+  const created = setup(env)
+  instances.set(env, created)
+  return created
+}
+
+const text = (body: string, status: number, headers: Record<string, string> = {}) =>
+  new Response(body, {
+    status,
+    headers: { "content-type": "text/plain; charset=utf-8", ...headers },
+  })
+
+function failure(error: EveryRssError) {
+  switch (error._tag) {
+    case "NotFound":
+      return text(error.message, 404, { "cache-control": "public, max-age=300" })
+    case "InvalidInput":
+      return text(error.message, 400)
+    case "RateLimited":
+      return text(error.message, 429, { "retry-after": String(Math.ceil(error.retryAfter / 1000)) })
+    case "Unavailable":
+      return text(error.message, 503, { "retry-after": "3600" })
+    case "UpstreamError":
+      return text(error.message, 502)
+    case "StorageError":
+      return text(error.message, 500)
+  }
+}
+
+const respond = (effect: Effect.Effect<Response, EveryRssError>) =>
+  Effect.runPromise(Effect.match(effect, { onFailure: failure, onSuccess: (response) => response }))
+
+const limit = (limiter: RateLimit, key: string, what: string) =>
+  Effect.promise(() => limiter.limit({ key })).pipe(
+    Effect.flatMap(({ success }) =>
+      success
+        ? Effect.void
+        : Effect.fail(
+            new RateLimited({
+              message: `Too many ${what}; try again in a minute`,
+              retryAfter: 60_000,
+            }),
+          ),
+    ),
+  )
+
+/** Limits for adding a channel or show nobody has asked for yet. */
+const beforeCreate = (env: Bindings, database: ReturnType<typeof d1>, ip: string) =>
+  Effect.gen(function* () {
+    if (env.NEW_SOURCES_ENABLED !== "true")
+      return yield* new Unavailable({
+        message: "New feeds are paused. Feeds that already exist still work.",
+      })
+    if ((yield* database.count) >= Number(env.MAX_SOURCES))
+      return yield* new Unavailable({
+        message: "everyrss is at capacity. Feeds that already exist still work.",
+      })
+    yield* limit(env.NEW_SOURCES, ip, "new feeds")
+  })
+
+async function etag(body: string) {
+  const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(body))
+  return `W/"${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}"`
+}
+
+const notModified = (request: Request, response: Response) => {
+  const tag = response.headers.get("etag")
+  return tag !== null && request.headers.get("if-none-match") === tag
+    ? new Response(null, { status: 304, headers: response.headers })
+    : response
+}
+
+async function feed(
+  request: Request,
+  env: Bindings,
+  context: ExecutionContext,
+  segments: readonly string[],
+) {
+  const url = new URL(request.url)
+  const cacheKey = new Request(url.origin + url.pathname)
+  const cached = await caches.default.match(cacheKey)
+  if (cached) return notModified(request, cached)
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
+  const [provider = "", ref = "", file] = segments.map((segment) => decodeURIComponent(segment))
+  const { database, engine } = instance(env)
+  const response = await respond(
+    Effect.gen(function* () {
+      yield* limit(env.READS, ip, "requests")
+      const source: StoredSource = yield* engine.open(provider, ref, {
+        beforeCreate: beforeCreate(env, database, ip),
+      })
+      const rendered = yield* engine.render(source, file, url.origin + url.pathname)
+      const tag = yield* Effect.promise(() => etag(rendered.body))
+      // Only uncached reads get here, so this is at most one write per feed every 15 minutes.
+      yield* Effect.ignore(database.read(source.id, yield* Clock.currentTimeMillis))
+      return new Response(rendered.body, {
+        headers: { "content-type": rendered.contentType, "cache-control": cacheControl, etag: tag },
+      })
+    }),
+  )
+  if (response.status === 200 || response.status === 404)
+    context.waitUntil(caches.default.put(cacheKey, response.clone()))
+  return notModified(request, response)
+}
+
+async function locate(request: Request, env: Bindings, link: string) {
+  const { database, engine } = instance(env)
+  const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
+  return respond(
+    engine
+      .locate(link, { beforeCreate: beforeCreate(env, database, ip) })
+      .pipe(
+        Effect.map(
+          (path) =>
+            new Response(null, { status: 302, headers: { location: `/${encodeURI(path)}` } }),
+        ),
+      ),
+  )
+}
+
+const refresh = (env: Bindings) =>
+  Effect.gen(function* () {
+    const { database, engine } = instance(env)
+    const now = yield* Clock.currentTimeMillis
+    const due = yield* database.due(now, Number(env.REFRESH_BATCH))
+    yield* Effect.forEach(
+      due,
+      (source) =>
+        engine.refresh(source).pipe(
+          Effect.matchEffect({
+            onFailure: (error) => database.failed(source.id, source.failures, error.message, now),
+            onSuccess: () => Effect.void,
+          }),
+        ),
+      { concurrency: 6, discard: true },
+    )
+    yield* database.evict(now - 30 * day)
+  }).pipe(Effect.ignore)
+
+export default {
+  async fetch(request, env, context) {
+    if (request.method !== "GET" && request.method !== "HEAD")
+      return text("Method not allowed", 405)
+    const url = new URL(request.url)
+    if (url.pathname === "/health") return text("ok", 200)
+    if (url.pathname === "/") {
+      const link = url.searchParams.get("url")
+      return link === null
+        ? text(usage, 200, { "cache-control": "public, max-age=3600" })
+        : locate(request, env, link)
+    }
+    const segments = url.pathname.slice(1).split("/")
+    if (
+      segments.length < 2 ||
+      segments.length > 3 ||
+      segments.some((segment) => !URL.canParse(`x:${segment}`))
+    )
+      return text("Not found", 404)
+    return feed(request, env, context, segments)
+  },
+  async scheduled(_controller, env, context) {
+    context.waitUntil(Effect.runPromise(refresh(env)))
+  },
+} satisfies ExportedHandler<Bindings>

@@ -1,26 +1,33 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "myfeed",
+  "name": "everyrss",
   "account_id": "9f9cd6a847d11de7829a694fa7eacbf9",
   "main": "src/index.ts",
   "compatibility_date": "2026-09-06",
   "workers_dev": true,
-  "routes": [
-    {
-      "pattern": "feedbrew.sh",
-      "custom_domain": true,
-      "zone_id": "a6244e1ffab115d87f02151fd107d138",
-    },
-  ],
+  "routes": [{ "pattern": "everyrss.com", "custom_domain": true }],
   "minify": true,
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "myfeed",
-      "database_id": "2177ce4e-4217-49c2-95b0-d3beafe16370",
-      "migrations_dir": "../storage/migrations",
+      "database_name": "everyrss",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations",
     },
   ],
+  "ratelimits": [
+    // New channels and shows per IP address, per minute.
+    { "name": "NEW_SOURCES", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } },
+    // Uncached feed reads per IP address, per minute.
+    { "name": "READS", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+  ],
+  "vars": {
+    "MAX_SOURCES": "5000",
+    "NEW_SOURCES_ENABLED": "true",
+    "REFRESH_BATCH": "25",
+    "SPOTIFY_MARKET": "ES",
+  },
+  "triggers": { "crons": ["* * * * *"] },
   "dev": { "port": 8787 },
   "observability": { "enabled": true },
 }

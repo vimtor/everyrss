@@ -1,4 +1,76 @@
 #!/usr/bin/env bun
-import { runCli } from "./cli.ts"
+import { parseArgs } from "node:util"
+import { Effect } from "effect"
+import { createEngine, memoryStore } from "@everyrss/core"
+import { json, matter, rss } from "@everyrss/core/formats"
+import { spotify } from "@everyrss/core/spotify"
+import { hideLiveStreams, hideShorts, youtube } from "@everyrss/core/youtube"
 
-await runCli(Bun.argv.slice(2))
+const help = `Usage: everyrss <url> [options]
+
+Print the feed for a YouTube channel or Spotify show.
+
+Options:
+  --format <file>  rss.xml (default), feed.json or matter.xml
+  --shorts         Include YouTube Shorts
+  --live           Include YouTube livestreams
+  -h, --help       Show this help
+
+Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment.
+`
+
+export async function main(
+  argv: readonly string[],
+  env: Readonly<Record<string, string | undefined>>,
+) {
+  const { values, positionals } = parseArgs({
+    args: [...argv],
+    allowPositionals: true,
+    options: {
+      format: { type: "string", default: "rss.xml" },
+      shorts: { type: "boolean", default: false },
+      live: { type: "boolean", default: false },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  })
+  const [link] = positionals
+  if (values.help || link === undefined)
+    return { output: help, code: link === undefined && !values.help ? 1 : 0 }
+  const engine = createEngine({
+    store: memoryStore(),
+    plugins: [
+      youtube(),
+      ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
+        ? [spotify({ clientId: env.SPOTIFY_CLIENT_ID, clientSecret: env.SPOTIFY_CLIENT_SECRET })]
+        : []),
+      ...(values.shorts ? [] : [hideShorts()]),
+      ...(values.live ? [] : [hideLiveStreams()]),
+      rss(),
+      json(),
+      matter(),
+    ],
+  })
+  const program = Effect.gen(function* () {
+    const path = yield* engine.locate(link)
+    const [provider = "", ...ref] = path.split("/")
+    const source = yield* engine.open(provider, ref.join("/"))
+    const rendered = yield* engine.render(
+      source,
+      values.format,
+      `https://everyrss.com/${path}/${values.format}`,
+    )
+    return rendered.body
+  })
+  return Effect.runPromise(
+    Effect.match(program, {
+      onFailure: (error) => ({ output: `everyrss: ${error.message}\n`, code: 1 }),
+      onSuccess: (output) => ({ output: `${output}\n`, code: 0 }),
+    }),
+  )
+}
+
+if (import.meta.main) {
+  const result = await main(Bun.argv.slice(2), Bun.env)
+  ;(result.code === 0 ? process.stdout : process.stderr).write(result.output)
+  process.exitCode = result.code
+}

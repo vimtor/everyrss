@@ -1,190 +1,152 @@
-import type { Effect, Schema } from "effect"
-import { InvalidInput } from "./errors.ts"
-import type { FeedBrewError } from "./errors.ts"
-import type { FeedDocument, FeedImage, FetchedItem, Item, Source } from "./schema.ts"
-import type { Http } from "./services.ts"
+import { Effect } from "effect"
+import { InvalidInput, UpstreamError } from "./errors.ts"
+import type { EveryRssError } from "./errors.ts"
+import type { Http } from "./http.ts"
+import type { Feed, Item, Source } from "./schema.ts"
 
 export interface PluginContext {
-  readonly http: Http["Service"]
+  readonly http: Http
   readonly now: Effect.Effect<number>
 }
 
-export interface ResolvedSource {
-  readonly upstreamKey: string
+export interface Resolved {
+  readonly key: string
   readonly url: string
   readonly name: string
+  readonly image: string | null
 }
 
-export interface FetchState {
-  readonly etag: string | undefined
-  readonly lastModified: string | undefined
-  /** Retained canonical items, including content collected by another backend. */
-  readonly items?: readonly Item[]
+export interface Fetched {
+  readonly items: readonly Item[]
+  /** Updated source details, when upstream reports them. */
+  readonly name?: string
+  readonly image?: string | null
 }
 
-export interface SourceResult {
-  readonly items: readonly FetchedItem[] | null
-  /** Upstream keys confirmed unavailable by this successful refresh. */
-  readonly removed?: readonly string[]
-  /** Source artwork, published with content. Omit on 304 to retain it; null clears it. */
-  readonly image?: typeof FeedImage.Type | null
-  readonly freshFor: number
-  readonly etag: string | undefined
-  readonly lastModified: string | undefined
-}
-
-export interface SourceBackend {
+/** Where content comes from. Its `id` is also the first path segment of its feeds. */
+export interface Provider {
   readonly id: string
-  readonly revision: string
-  readonly matches: (url: URL) => boolean
-  readonly resolve: (
-    url: URL,
-    context: PluginContext,
-  ) => Effect.Effect<ResolvedSource, FeedBrewError>
-  readonly fetch: (
-    source: Source,
-    state: FetchState,
-    context: PluginContext,
-  ) => Effect.Effect<SourceResult, FeedBrewError>
+  /** Items kept per source, newest first, so feeds outlive short upstream windows. */
+  readonly retain?: number
+  matches(url: URL): boolean
+  /** The path reference for a URL when it's known without network access. */
+  ref(url: URL): string | undefined
+  /** The URL a path reference stands for. */
+  url(ref: string): URL | undefined
+  resolve(url: URL, context: PluginContext): Effect.Effect<Resolved, EveryRssError>
+  fetch(source: Source, context: PluginContext): Effect.Effect<Fetched, EveryRssError>
 }
 
-/** Backends within a provider share canonical source and item identities. */
-export interface SourceProvider {
+/** Runs on every item after a refresh. Return null to drop the item. */
+export interface Step {
   readonly id: string
-  readonly revision: string
-  readonly backends: readonly SourceBackend[]
-  readonly retryCount?: number
-  readonly retryDelay?: number
-}
-
-export interface ItemTransform {
-  readonly id: string
-  readonly revision: string
-  readonly freshFor?: number
-  readonly cache?: boolean
-  readonly matches: (source: Source) => boolean
-  readonly apply: (
+  /** Set it to save each item's result, for expensive steps. Change it to recompute. */
+  readonly version?: string
+  appliesTo?(source: Source): boolean
+  apply(
     item: Item,
     source: Source,
     context: PluginContext,
-  ) => Effect.Effect<Item | null, FeedBrewError>
+  ): Effect.Effect<Item | null, EveryRssError>
 }
 
-export interface FeedTransform {
-  readonly id: string
-  readonly revision: string
-  readonly freshFor?: number
-  readonly apply: (
-    document: FeedDocument,
-    context: PluginContext,
-  ) => Effect.Effect<FeedDocument, FeedBrewError>
-}
-
-export interface FeedDefinition {
-  readonly id: string
-  readonly revision: string
-  readonly title: string
-  readonly description: string
-  readonly link: string
-  readonly image?: typeof FeedImage.Type
-  readonly sourceIds: readonly string[]
-  readonly visibility?: "public" | "private"
-}
-
-export interface FeedProvider {
-  readonly id: string
-  readonly resolve: (id: string, sources: readonly Source[]) => FeedDefinition | undefined
-  readonly list: (sources: readonly Source[]) => readonly FeedDefinition[]
-}
-
-export interface Renderer {
-  readonly id: string
-  readonly revision: string
+export interface Format {
+  /** The file name feeds are served under, such as `rss.xml`. */
+  readonly file: string
   readonly contentType: string
-  /** JSON response schema for API documentation and typed clients. */
-  readonly schema?: Schema.Codec<unknown>
-  readonly render: (
-    document: FeedDocument,
-    selfUrl: string,
-  ) => string | Effect.Effect<string, FeedBrewError>
+  render(feed: Feed): string
 }
 
 export interface Plugin {
-  readonly id?: string | undefined
-  readonly version: string
-  readonly sources?: readonly SourceProvider[]
-  readonly transforms?: readonly ItemTransform[]
-  readonly feedTransforms?: readonly FeedTransform[]
-  readonly feeds?: readonly FeedProvider[]
-  readonly renderers?: readonly Renderer[]
+  readonly id: string
+  readonly providers?: readonly Provider[]
+  readonly steps?: readonly Step[]
+  readonly formats?: readonly Format[]
 }
 
 export const definePlugin = <const P extends Plugin>(plugin: P): P => plugin
 
 export function registry(plugins: readonly Plugin[]) {
-  const installed = plugins.map((plugin, index) => ({
-    ...plugin,
-    id: plugin.id ?? `plugin-${index}`,
-  }))
-  const sources = installed.flatMap((plugin) =>
-    (plugin.sources ?? []).map((source) => ({
-      ...source,
-      revision: JSON.stringify([
-        plugin.version,
-        source.revision,
-        source.backends.map((backend) => [backend.id, backend.revision]),
-        source.retryCount ?? 0,
-        source.retryDelay ?? 100,
-      ]),
-      backends: source.backends.map((backend) => ({
-        ...backend,
-        revision: `${plugin.version}:${source.revision}:${backend.revision}`,
-      })),
-    })),
-  )
-  const transforms = installed.flatMap((plugin) =>
-    (plugin.transforms ?? []).map((step) => ({
-      ...step,
-      id: `${plugin.id}:${step.id}`,
-      revision: `${plugin.version}:${step.revision}`,
-    })),
-  )
-  const feedTransforms = installed.flatMap((plugin) =>
-    (plugin.feedTransforms ?? []).map((step) => ({
-      ...step,
-      id: `${plugin.id}:${step.id}`,
-      revision: `${plugin.version}:${step.revision}`,
-    })),
-  )
-  const feeds = installed.flatMap((plugin) => plugin.feeds ?? [])
-  const renderers = installed.flatMap((plugin) => plugin.renderers ?? [])
-  for (const source of sources) {
-    if (source.backends.length === 0)
-      throw new InvalidInput({ message: `Provider ${source.id} has no retrieval backends` })
-    if (new Set(source.backends.map((backend) => backend.id)).size !== source.backends.length)
-      throw new InvalidInput({ message: `Duplicate backend in provider ${source.id}` })
-  }
-  for (const group of [installed, sources, transforms, feedTransforms, feeds, renderers]) {
-    const ids = new Set<string>()
-    for (const entry of group) {
-      if (ids.has(entry.id))
-        throw new InvalidInput({ message: `Duplicate registration: ${entry.id}` })
-      ids.add(entry.id)
+  const unique = <A>(entries: readonly A[], name: (entry: A) => string, kind: string) => {
+    const map = new Map<string, A>()
+    for (const entry of entries) {
+      if (map.has(name(entry)))
+        throw new InvalidInput({ message: `Duplicate ${kind}: ${name(entry)}` })
+      map.set(name(entry), entry)
     }
+    return map
   }
-  if (renderers.length === 0)
-    throw new InvalidInput({ message: "Install a renderer plugin, for example rss()" })
+  unique(plugins, (plugin) => plugin.id, "plugin")
+  const providers = unique(
+    plugins.flatMap((plugin) => plugin.providers ?? []),
+    (provider) => provider.id,
+    "provider",
+  )
+  const steps = [
+    ...unique(
+      plugins.flatMap((plugin) =>
+        (plugin.steps ?? []).map((step) => ({ ...step, id: `${plugin.id}/${step.id}` })),
+      ),
+      (step) => step.id,
+      "step",
+    ).values(),
+  ]
+  const formats = unique(
+    plugins.flatMap((plugin) => plugin.formats ?? []),
+    (format) => format.file,
+    "format",
+  )
+  const first = formats.values().next()
+  if (first.done) throw new InvalidInput({ message: "Install a format plugin, for example rss()" })
+  return { providers, steps, formats, defaultFormat: first.value }
+}
+
+export type Registry = ReturnType<typeof registry>
+
+export interface StepOptions {
+  readonly id?: string
+  /** Save each item's result under this version, for expensive callbacks such as AI calls. */
+  readonly version?: string
+  readonly appliesTo?: (source: Source) => boolean
+}
+
+type Callback<A> = (item: Item, source: Source) => A | Promise<A>
+
+function step(
+  name: string,
+  options: StepOptions,
+  apply: (item: Item, source: Source) => Effect.Effect<Item | null, UpstreamError>,
+): Plugin {
+  const id = options.id ?? name
   return {
-    sources,
-    transforms,
-    feedTransforms,
-    feeds,
-    renderers,
-    versions: [
-      ...installed.map((p) => [p.id, p.version]),
-      ...sources.map((s) => [s.id, s.revision]),
+    id,
+    steps: [
+      {
+        id: name,
+        ...(options.version === undefined ? {} : { version: options.version }),
+        ...(options.appliesTo === undefined ? {} : { appliesTo: options.appliesTo }),
+        apply,
+      },
     ],
   }
 }
 
-export type Registry = ReturnType<typeof registry>
+const call = <A>(id: string, callback: Callback<A>, item: Item, source: Source) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(callback(item, source)),
+    catch: () => new UpstreamError({ message: `Step ${id} failed` }),
+  })
+
+/** Keep the items a callback returns true for. */
+export const filter = (predicate: Callback<boolean>, options: StepOptions = {}) =>
+  step("filter", options, (item, source) =>
+    call(options.id ?? "filter", predicate, item, source).pipe(
+      Effect.map((keep) => (keep ? item : null)),
+    ),
+  )
+
+/** Replace each item with what a callback returns, or drop it by returning null. */
+export const transform = (callback: Callback<Item | null>, options: StepOptions = {}) =>
+  step("transform", options, (item, source) =>
+    call(options.id ?? "transform", callback, item, source),
+  )

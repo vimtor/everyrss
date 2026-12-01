@@ -1,0 +1,142 @@
+import { Effect, Schema } from "effect"
+import { InvalidInput, NotFound, RateLimited, retryAfter, UpstreamError } from "./errors.ts"
+import type { HttpReply } from "./http.ts"
+import { definePlugin } from "./plugin.ts"
+import type { PluginContext, Provider } from "./plugin.ts"
+import type { Item } from "./schema.ts"
+
+const idPattern = /^[a-zA-Z0-9]{22}$/
+const Image = Schema.Struct({ url: Schema.String })
+const Show = Schema.Struct({ id: Schema.String, name: Schema.String, images: Schema.Array(Image) })
+const Episode = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.String,
+  release_date: Schema.String,
+  duration_ms: Schema.Finite,
+  explicit: Schema.Boolean,
+  images: Schema.Array(Image),
+})
+const Episodes = Schema.Struct({ items: Schema.Array(Schema.NullOr(Episode)) })
+const Token = Schema.fromJsonString(
+  Schema.Struct({ access_token: Schema.String, expires_in: Schema.Finite }),
+)
+
+export interface SpotifyOptions {
+  readonly clientId: string
+  readonly clientSecret: string
+  /** Two-letter country code for catalog availability. Default: US. */
+  readonly market?: string
+}
+
+function failure(response: HttpReply, now: number) {
+  if (response.status === 429)
+    return new RateLimited({
+      message: "Spotify is limiting requests",
+      retryAfter: retryAfter(response.headers["retry-after"], now),
+    })
+  if (response.status === 404 || response.status === 400)
+    return new NotFound({ message: "Show not found on Spotify" })
+  return new UpstreamError({ message: `Spotify returned ${response.status}` })
+}
+
+/** "2026", "2026-09" and "2026-09-04" all become midnight UTC on their first day. */
+const releaseDate = (value: string) => Date.parse(`${value}-01-01`.slice(0, 10) + "T00:00:00Z")
+
+/** Spotify shows through the Spotify Web API, with client credentials. */
+export function spotify(options: SpotifyOptions) {
+  if (!options.clientId || !options.clientSecret)
+    throw new InvalidInput({ message: "Spotify needs a client ID and secret" })
+  const market = options.market ?? "US"
+  let token: { value: string; expiresAt: number } | undefined
+
+  const accessToken = Effect.fn("spotify.token")(function* (context: PluginContext) {
+    const now = yield* context.now
+    if (token && token.expiresAt > now) return token.value
+    const response = yield* context.http.post(
+      "https://accounts.spotify.com/api/token",
+      "grant_type=client_credentials",
+      {
+        authorization: `Basic ${btoa(`${options.clientId}:${options.clientSecret}`)}`,
+        "content-type": "application/x-www-form-urlencoded",
+      },
+    )
+    if (response.status !== 200) return yield* failure(response, now)
+    const result = yield* Schema.decodeEffect(Token)(response.text).pipe(
+      Effect.mapError(() => new UpstreamError({ message: "Spotify returned an invalid token" })),
+    )
+    token = { value: result.access_token, expiresAt: now + result.expires_in * 1000 - 60_000 }
+    return token.value
+  })
+
+  const get = <A>(path: string, schema: Schema.Decoder<A>, context: PluginContext) =>
+    Effect.gen(function* () {
+      const url = `https://api.spotify.com/v1/${path}${path.includes("?") ? "&" : "?"}market=${market}`
+      let response = yield* context.http.get(url, {
+        authorization: `Bearer ${yield* accessToken(context)}`,
+      })
+      if (response.status === 401) {
+        token = undefined
+        response = yield* context.http.get(url, {
+          authorization: `Bearer ${yield* accessToken(context)}`,
+        })
+      }
+      if (response.status !== 200) return yield* failure(response, yield* context.now)
+      return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(response.text).pipe(
+        Effect.mapError(() => new UpstreamError({ message: "Spotify returned unexpected data" })),
+      )
+    })
+
+  const reference = (url: URL) =>
+    /^\/(?:intl-[a-zA-Z-]+\/)?(show|episode)\/([a-zA-Z0-9]{22})\/?$/.exec(url.pathname)
+
+  const provider: Provider = {
+    id: "spotify",
+    retain: 50,
+    matches: (url) =>
+      url.protocol === "https:" && url.hostname === "open.spotify.com" && reference(url) !== null,
+    ref: (url) => {
+      const match = reference(url)
+      return match?.[1] === "show" ? match[2] : undefined
+    },
+    url: (ref) =>
+      idPattern.test(ref) ? new URL(`https://open.spotify.com/show/${ref}`) : undefined,
+    resolve: Effect.fn("spotify.resolve")(function* (url, context) {
+      const match = reference(url)
+      if (!match?.[2]) return yield* new NotFound({ message: "Not a Spotify show or episode link" })
+      const show =
+        match[1] === "show"
+          ? yield* get(`shows/${match[2]}`, Show, context)
+          : (yield* get(`episodes/${match[2]}`, Schema.Struct({ show: Show }), context)).show
+      return {
+        key: show.id,
+        url: `https://open.spotify.com/show/${show.id}`,
+        name: show.name,
+        image: show.images[0]?.url ?? null,
+      }
+    }),
+    fetch: Effect.fn("spotify.fetch")(function* (source, context) {
+      const page = yield* get(`shows/${source.key}/episodes?limit=50`, Episodes, context)
+      const items = page.items.flatMap((episode): Item[] =>
+        episode === null
+          ? []
+          : [
+              {
+                key: `spotify:${episode.id}`,
+                url: `https://open.spotify.com/episode/${episode.id}`,
+                title: episode.name,
+                description: episode.description,
+                author: source.name,
+                publishedAt: releaseDate(episode.release_date) || 0,
+                duration: episode.duration_ms,
+                image: episode.images[0]?.url ?? null,
+                kind: "episode",
+                metadata: { spotify: { episodeId: episode.id, explicit: episode.explicit } },
+              },
+            ],
+      )
+      return { items }
+    }),
+  }
+  return definePlugin({ id: "spotify", providers: [provider] })
+}

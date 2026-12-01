@@ -1,6 +1,3 @@
-FEEDBREW_API_KEY=development-only-change-me
-# Optional official YouTube Data API (preferred when set, with RSS fallback):
-# YOUTUBE_API_KEY=your-api-key
-# Optional Spotify podcast retrieval (both required):
+# Spotify Web API app credentials. Without them, Spotify feeds return 404.
 # SPOTIFY_CLIENT_ID=your-client-id
 # SPOTIFY_CLIENT_SECRET=your-client-secret

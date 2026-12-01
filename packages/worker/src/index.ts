@@ -135,7 +135,10 @@ async function feed(
 ) {
   const url = new URL(request.url)
   const cacheKey = new Request(url.origin + url.pathname)
-  const cached = await caches.default.match(cacheKey)
+  const [provider = "", ref = "", file] = segments.map((segment) => decodeURIComponent(segment))
+  const { database, engine } = instance(env)
+  const live = engine.live(file)
+  const cached = live ? undefined : await caches.default.match(cacheKey)
   if (cached) {
     // The zone's browser cache TTL rewrites max-age on cached responses; restore ours.
     const restored = new Response(cached.body, cached)
@@ -143,8 +146,6 @@ async function feed(
     return notModified(request, restored)
   }
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
-  const [provider = "", ref = "", file] = segments.map((segment) => decodeURIComponent(segment))
-  const { database, engine } = instance(env)
   const response = await respond(
     Effect.gen(function* () {
       yield* limit(env.READS, ip, "requests")
@@ -163,7 +164,8 @@ async function feed(
       })
     }),
   )
-  if (response.headers.get("cache-control")?.startsWith("public"))
+  if (live) context.waitUntil(caches.default.delete(cacheKey))
+  else if (response.headers.get("cache-control")?.startsWith("public"))
     context.waitUntil(caches.default.put(cacheKey, response.clone()))
   return notModified(request, response)
 }

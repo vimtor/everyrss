@@ -160,19 +160,24 @@ export function createEngine(options: EngineOptions) {
     return `${upstream.id}/${resolved.key}`
   })
 
+  const format = (file: string | undefined) =>
+    file === undefined ? plugins.defaultFormat : plugins.formats.get(file)
+
   const render = (source: StoredSource, file: string | undefined, selfUrl: string) => {
-    const format = file === undefined ? plugins.defaultFormat : plugins.formats.get(file)
-    if (!format) return Effect.fail(new NotFound({ message: `Unknown format ${file}` }))
+    const found = format(file)
+    if (!found) return Effect.fail(new NotFound({ message: `Unknown format ${file}` }))
     return Effect.sync(() => ({
-      contentType: format.contentType,
-      live: format.live === true,
-      body: format.render({ source, items: source.feed ?? [], selfUrl, now: clock() }),
+      contentType: found.contentType,
+      live: found.live === true,
+      body: found.render({ source, items: source.feed ?? [], selfUrl, now: clock() }),
     }))
   }
 
   return {
     providers: [...plugins.providers.keys()],
     formats: [...plugins.formats.keys()],
+    /** Whether a format renders differently on every request, so responses mustn't be cached. */
+    live: (file: string | undefined) => format(file)?.live === true,
     open,
     locate,
     refresh,

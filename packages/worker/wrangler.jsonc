@@ -11,7 +11,7 @@
     {
       "binding": "DB",
       "database_name": "everyrss",
-      "database_id": "78ddbd8b-0e54-41f8-b4a3-e271bf747fdf",
+      "database_id": "31df578c-b1a9-4447-a929-8b8e7ba2151c",
       "migrations_dir": "migrations",
     },
   ],

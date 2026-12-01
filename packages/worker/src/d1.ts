@@ -154,9 +154,13 @@ export function d1(db: D1Database) {
           .bind(failures + 1, error, now + Math.min(24 * hour, 5 * 60_000 * 2 ** failures), id)
           .run(),
       ).pipe(Effect.asVoid),
+    /** Writes at most once an hour per feed, however often it's read. */
     read: (id: string, now: number) =>
       run("mark a read", () =>
-        db.prepare("UPDATE sources SET read_at = ? WHERE id = ?").bind(now, id).run(),
+        db
+          .prepare("UPDATE sources SET read_at = ? WHERE id = ? AND read_at < ?")
+          .bind(now, id, now - hour)
+          .run(),
       ).pipe(Effect.asVoid),
     /** Remove feeds nobody read since `before`, and step results older than that. */
     evict: (before: number) =>

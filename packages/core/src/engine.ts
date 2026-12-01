@@ -165,6 +165,7 @@ export function createEngine(options: EngineOptions) {
     if (!format) return Effect.fail(new NotFound({ message: `Unknown format ${file}` }))
     return Effect.sync(() => ({
       contentType: format.contentType,
+      live: format.live === true,
       body: format.render({ source, items: source.feed ?? [], selfUrl, now: clock() }),
     }))
   }

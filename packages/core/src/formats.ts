@@ -90,6 +90,7 @@ export const matter = () =>
       {
         ...rssFormat,
         file: "matter.xml",
+        live: true,
         render: (feed) => renderRss(feed, { buildDate: feed.now, summary: true }),
       },
     ],

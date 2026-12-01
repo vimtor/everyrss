@@ -43,6 +43,7 @@ test("matter.xml dates every build now, so Matter notices new items", () => {
   const [format] = matter().formats
   const channel = parse(format.render(feed))
   expect(format.file).toBe("matter.xml")
+  expect(format.live).toBe(true)
   expect(channel.lastBuildDate).toBe("Mon, 30 Nov 2026 00:00:00 GMT")
   expect(channel.item[0].description).toBe("One")
   expect(rss().formats[0].file).toBe("rss.xml")

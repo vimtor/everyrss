@@ -54,6 +54,8 @@ export interface Format {
   /** The file name feeds are served under, such as `rss.xml`. */
   readonly file: string
   readonly contentType: string
+  /** Renders differently on every request, so it must not be cached. */
+  readonly live?: boolean
   render(feed: Feed): string
 }
 

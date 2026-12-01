@@ -13,6 +13,7 @@ type Bindings = Env & {
 
 const day = 86_400_000
 const cacheControl = "public, max-age=900, stale-while-revalidate=3600"
+const notFoundCache = "public, max-age=300"
 
 const usage = `everyrss turns YouTube channels and Spotify shows into feeds.
 
@@ -69,7 +70,7 @@ const text = (body: string, status: number, headers: Record<string, string> = {}
 function failure(error: EveryRssError) {
   switch (error._tag) {
     case "NotFound":
-      return text(error.message, 404, { "cache-control": "public, max-age=300" })
+      return text(error.message, 404, { "cache-control": notFoundCache })
     case "InvalidInput":
       return text(error.message, 400)
     case "RateLimited":
@@ -135,7 +136,12 @@ async function feed(
   const url = new URL(request.url)
   const cacheKey = new Request(url.origin + url.pathname)
   const cached = await caches.default.match(cacheKey)
-  if (cached) return notModified(request, cached)
+  if (cached) {
+    // The zone's browser cache TTL rewrites max-age on cached responses; restore ours.
+    const restored = new Response(cached.body, cached)
+    restored.headers.set("cache-control", cached.status === 404 ? notFoundCache : cacheControl)
+    return notModified(request, restored)
+  }
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
   const [provider = "", ref = "", file] = segments.map((segment) => decodeURIComponent(segment))
   const { database, engine } = instance(env)
@@ -147,14 +153,17 @@ async function feed(
       })
       const rendered = yield* engine.render(source, file, url.origin + url.pathname)
       const tag = yield* Effect.promise(() => etag(rendered.body))
-      // Only uncached reads get here, so this is at most one write per feed every 15 minutes.
       yield* Effect.ignore(database.read(source.id, yield* Clock.currentTimeMillis))
       return new Response(rendered.body, {
-        headers: { "content-type": rendered.contentType, "cache-control": cacheControl, etag: tag },
+        headers: {
+          "content-type": rendered.contentType,
+          "cache-control": rendered.live ? "no-cache" : cacheControl,
+          etag: tag,
+        },
       })
     }),
   )
-  if (response.status === 200 || response.status === 404)
+  if (response.headers.get("cache-control")?.startsWith("public"))
     context.waitUntil(caches.default.put(cacheKey, response.clone()))
   return notModified(request, response)
 }

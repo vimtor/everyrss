@@ -362,7 +362,12 @@ free, no accounts. paste the address into any feed reader.</pre>
         lastNoise = 0,
         locked = null,
         lockedAt = 0
-      const nameOf = (station) => station.data?.title ?? station.name
+      // Shorter names for stations whose channel title carries a tagline.
+      const titles = {
+        "youtube/@kurzgesagt": "Kurzgesagt",
+        "spotify/2IqXAVFR4e0Bmyjsdc8QzF": "All-In",
+      }
+      const nameOf = (station) => titles[station.path] ?? station.data?.title ?? station.name
       // Fixed, uneven spots along the band, like real stations. The far right is kept for a pasted link.
       const spots = [0.04, 0.17, 0.27, 0.41, 0.52, 0.66, 0.78]
       // A few fading dots past each end of the band, just one on narrow screens.

@@ -147,7 +147,6 @@
       }
       .notes dd {
         margin: 0;
-        white-space: pre-wrap;
         overflow-wrap: anywhere;
       }
       /* Phones: a little smaller, and a finer dial so more stations fit on it. */
@@ -259,14 +258,16 @@ free, no accounts. paste the address into any feed reader.</pre>
     <div id="out"></div>
     <dl class="notes dim">
       <dt>formats</dt>
-      <dd>/feed.json for JSON Feed /matter.xml for <a href="https://getmatter.com">Matter</a></dd>
+      <dd>
+        /feed.json for JSON Feed&nbsp; /matter.xml for <a href="https://getmatter.com">Matter</a>
+      </dd>
       <dt>tip</dt>
       <dd>put everyrss.com/ in front of any link</dd>
       <dt>limits</dt>
       <dd>refreshed hourly, latest 50 items, unread feeds expire after 30 days</dd>
       <dt>build</dt>
       <dd>
-        self-host it, or make your own feeds with the
+        self-host it, or use the
         <a href="https://github.com/vimtor/everyrss#engine">@everyrss/core</a> SDK
       </dd>
       <dt>source</dt>

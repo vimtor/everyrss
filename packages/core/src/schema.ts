@@ -28,6 +28,8 @@ export const Source = Schema.Struct({
   url: Schema.String,
   name: Schema.String,
   image: Schema.NullOr(Schema.String),
+  /** Links the source publishes about itself, such as its podcast on Spotify. */
+  links: Schema.Array(Schema.String),
 })
 export type Source = typeof Source.Type
 
@@ -42,6 +44,8 @@ export interface StoredSource extends Source {
 export interface Feed {
   readonly source: Source
   readonly items: readonly Item[]
+  /** Feed paths for the source's links that another provider supports, such as `spotify/4JH4tybY1zX6e5hjCwU6gF`. */
+  readonly related: readonly string[]
   readonly selfUrl: string
   readonly now: number
 }

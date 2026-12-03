@@ -1,0 +1,1 @@
+ALTER TABLE sources ADD COLUMN links TEXT NOT NULL DEFAULT '[]';

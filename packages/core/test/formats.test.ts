@@ -12,6 +12,7 @@ const feed: Feed = {
     url: "https://www.youtube.com/channel/UC1",
     name: "A & B",
     image: null,
+    links: [],
   },
   items: [
     item("youtube:new", Date.UTC(2026, 10, 2), {
@@ -20,6 +21,7 @@ const feed: Feed = {
     }),
     item("youtube:old", Date.UTC(2026, 10, 1)),
   ],
+  related: ["spotify/4JH4tybY1zX6e5hjCwU6gF"],
   selfUrl: "https://everyrss.com/youtube/UC1/rss.xml",
   now: Date.UTC(2026, 10, 30),
 }
@@ -55,6 +57,7 @@ test("JSON Feed carries items with their kind and duration", () => {
     version: "https://jsonfeed.org/version/1.1",
     title: "A & B",
     feed_url: feed.selfUrl,
+    _everyrss: { related: ["spotify/4JH4tybY1zX6e5hjCwU6gF"] },
     items: [
       {
         id: "youtube:new",

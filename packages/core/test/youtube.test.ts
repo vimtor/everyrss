@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine, memoryStore } from "../src/index.ts"
-import { rss } from "../src/formats.ts"
+import { json, rss } from "../src/formats.ts"
+import { spotify } from "../src/spotify.ts"
 import { hideLiveStreams, hideShorts, youtube } from "../src/youtube.ts"
 import { channelId, channelPage, fakeHttp, playlist, reply } from "./fixtures.ts"
 
@@ -88,4 +89,32 @@ test("YouTube refusing requests is a rate limit with its retry delay", async () 
   const engine = createEngine({ store: memoryStore(), http, plugins: [youtube(), rss()] })
   const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "@3blue1brown")))
   expect(error).toMatchObject({ _tag: "RateLimited", retryAfter: 120_000 })
+})
+
+test("A channel's links point to its feeds elsewhere, like its podcast on Spotify", async () => {
+  const { http } = fakeHttp((url) =>
+    url.pathname === "/@3blue1brown"
+      ? reply(channelPage)
+      : reply(playlist([{ id: "long", day: 1 }])),
+  )
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [
+      youtube({ lists: ["videos"] }),
+      spotify({ clientId: "id", clientSecret: "secret" }),
+      json(),
+    ],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
+  expect(source.links).toEqual([
+    "https://www.3blue1brown.com/",
+    "https://open.spotify.com/show/4JH4tybY1zX6e5hjCwU6gF?si=abc",
+    "https://www.youtube.com/@3b1bclips",
+  ])
+  const rendered = await Effect.runPromise(engine.render(source, "feed.json", ""))
+  expect(JSON.parse(rendered.body)._everyrss.related).toEqual([
+    "spotify/4JH4tybY1zX6e5hjCwU6gF",
+    "youtube/@3b1bclips",
+  ])
 })

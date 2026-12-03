@@ -117,6 +117,7 @@ export function createEngine(options: EngineOptions) {
       url: resolved.url,
       name: resolved.name,
       image: resolved.image,
+      links: resolved.links ?? [],
       items: [],
       feed: null,
       refreshedAt: null,
@@ -163,13 +164,34 @@ export function createEngine(options: EngineOptions) {
   const format = (file: string | undefined) =>
     file === undefined ? plugins.defaultFormat : plugins.formats.get(file)
 
+  /** Feed paths for a source's links that a provider recognises without network access. */
+  const related = (source: Source) => {
+    const paths = new Set<string>()
+    for (const link of source.links) {
+      if (!URL.canParse(link)) continue
+      const url = new URL(link)
+      for (const candidate of plugins.providers.values()) {
+        const ref = candidate.matches(url) ? candidate.ref(url) : undefined
+        if (ref !== undefined && `${candidate.id}:${ref}` !== source.id)
+          paths.add(`${candidate.id}/${ref}`)
+      }
+    }
+    return [...paths]
+  }
+
   const render = (source: StoredSource, file: string | undefined, selfUrl: string) => {
     const found = format(file)
     if (!found) return Effect.fail(new NotFound({ message: `Unknown format ${file}` }))
     return Effect.sync(() => ({
       contentType: found.contentType,
       live: found.live === true,
-      body: found.render({ source, items: source.feed ?? [], selfUrl, now: clock() }),
+      body: found.render({
+        source,
+        items: source.feed ?? [],
+        related: related(source),
+        selfUrl,
+        now: clock(),
+      }),
     }))
   }
 

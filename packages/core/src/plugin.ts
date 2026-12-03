@@ -14,6 +14,7 @@ export interface Resolved {
   readonly url: string
   readonly name: string
   readonly image: string | null
+  readonly links?: readonly string[]
 }
 
 export interface Fetched {

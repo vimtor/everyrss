@@ -112,6 +112,7 @@ export const json = () =>
             feed_url: feed.selfUrl,
             description: `${feed.source.name} on ${providerName(feed)}, via everyrss`,
             ...(feed.source.image === null ? {} : { icon: feed.source.image }),
+            ...(feed.related.length === 0 ? {} : { _everyrss: { related: feed.related } }),
             items: feed.items.map((item) => ({
               id: item.key,
               url: item.url,

@@ -10,6 +10,7 @@ interface Row {
   url: string
   name: string
   image: string | null
+  links: string
   items: string
   feed: string | null
   refreshed_at: number | null
@@ -22,6 +23,9 @@ const hour = 3_600_000
 
 const items = Schema.decodeSync(Schema.fromJsonString(Schema.Array(Item)))
 const json = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Item)))
+const Links = Schema.fromJsonString(Schema.Array(Schema.String))
+const links = Schema.decodeSync(Links)
+const linksJson = Schema.encodeSync(Links)
 
 const source = (row: Row): StoredSource => ({
   id: row.id,
@@ -30,6 +34,7 @@ const source = (row: Row): StoredSource => ({
   url: row.url,
   name: row.name,
   image: row.image,
+  links: links(row.links),
   items: items(row.items),
   feed: row.feed === null ? null : items(row.feed),
   refreshedAt: row.refreshed_at,
@@ -78,9 +83,9 @@ export function d1(db: D1Database) {
       yield* run("save a source", () =>
         db
           .prepare(
-            `INSERT INTO sources (id, provider, key, url, name, image, items, feed, refreshed_at, created_at, refresh_at, read_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, image = excluded.image, items = excluded.items,
+            `INSERT INTO sources (id, provider, key, url, name, image, links, items, feed, refreshed_at, created_at, refresh_at, read_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (id) DO UPDATE SET name = excluded.name, image = excluded.image, links = excluded.links, items = excluded.items,
                feed = excluded.feed, refreshed_at = excluded.refreshed_at, refresh_at = excluded.refresh_at,
                failures = 0, last_error = NULL`,
           )
@@ -91,6 +96,7 @@ export function d1(db: D1Database) {
             value.url,
             value.name,
             value.image,
+            linksJson(value.links),
             json(value.items),
             value.feed === null ? null : json(value.feed),
             value.refreshedAt,

@@ -80,7 +80,17 @@ export const parseChannelPage = (html: string) => {
   const name = meta(html, "og:title")
   if (id === undefined || name === undefined) return undefined
   const image = meta(html, "og:image")
-  return { id, name, image: image?.startsWith("https://") ? image : null }
+  return { id, name, image: image?.startsWith("https://") ? image : null, links: sameAs(html) }
+}
+
+const SameAs = Schema.fromJsonString(Schema.Array(Schema.String))
+
+/** The links in the channel's "More info", from the page's schema.org data. */
+function sameAs(html: string) {
+  const list = /"sameAs":(\[[^\]]*\])/.exec(html)?.[1]
+  if (list === undefined) return []
+  const links = Schema.decodeOption(SameAs)(list)
+  return links._tag === "Some" ? links.value.filter((link) => link.startsWith("https://")) : []
 }
 
 export const parsePlaylist = Effect.fn("youtube.parsePlaylist")(function* (
@@ -139,7 +149,13 @@ const resolve = Effect.fn("youtube.resolve")(function* (url: URL, context: Plugi
   const channel = parseChannelPage(response.text)
   if (!channel)
     return yield* new UpstreamError({ message: "Could not read the YouTube channel page" })
-  return { key: channel.id, url: channelUrl(channel.id), name: channel.name, image: channel.image }
+  return {
+    key: channel.id,
+    url: channelUrl(channel.id),
+    name: channel.name,
+    image: channel.image,
+    links: channel.links,
+  }
 })
 
 export interface YouTubeOptions {

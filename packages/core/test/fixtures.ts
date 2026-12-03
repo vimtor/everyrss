@@ -41,6 +41,7 @@ export const channelPage = `<html><head>
 <meta property="og:title" content="3Blue1Brown &amp; Friends">
 <meta property="og:image" content="https://yt3.example/logo.jpg">
 <link rel="canonical" href="https://www.youtube.com/channel/${channelId}">
+<script type="application/ld+json">{"@type":"Person","sameAs":["https://www.3blue1brown.com/","https://open.spotify.com/show/4JH4tybY1zX6e5hjCwU6gF?si=abc","https://www.youtube.com/@3b1bclips","http://insecure.example/"]}</script>
 </head></html>`
 
 export const playlist = (entries: readonly { id: string; day: number }[]) => `<?xml version="1.0"?>

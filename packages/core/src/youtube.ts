@@ -83,14 +83,16 @@ export const parseChannelPage = (html: string) => {
   return { id, name, image: image?.startsWith("https://") ? image : null, links: sameAs(html) }
 }
 
-const SameAs = Schema.fromJsonString(Schema.Array(Schema.String))
-
-/** The links in the channel's "More info", from the page's schema.org data. */
+/**
+ * The links in the channel's "More info", from the page's schema.org data. Some pages embed
+ * that data as an escaped string, so quotes and slashes may be backslash-escaped.
+ */
 function sameAs(html: string) {
-  const list = /"sameAs":(\[[^\]]*\])/.exec(html)?.[1]
+  const list = /\\?"sameAs\\?":\[([^\]]*)\]/.exec(html)?.[1]
   if (list === undefined) return []
-  const links = Schema.decodeOption(SameAs)(list)
-  return links._tag === "Some" ? links.value.filter((link) => link.startsWith("https://")) : []
+  return [...list.matchAll(/https:(?:\\?\/){2}(?:\\\/|[^"\\\s])+/g)].map((match) =>
+    match[0].replaceAll("\\/", "/"),
+  )
 }
 
 export const parsePlaylist = Effect.fn("youtube.parsePlaylist")(function* (

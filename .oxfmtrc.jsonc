@@ -1,5 +1,5 @@
 {
   "semi": false,
   "printWidth": 100,
-  "ignorePatterns": ["bun.lock", "**/worker-configuration.d.ts"],
+  "ignorePatterns": ["bun.lock", "**/worker-configuration.d.ts", "packages/worker/landing/**"],
 }

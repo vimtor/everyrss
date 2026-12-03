@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { createEngine, memoryStore } from "../src/index.ts"
 import { json, rss } from "../src/formats.ts"
 import { spotify } from "../src/spotify.ts"
-import { hideLiveStreams, hideShorts, youtube } from "../src/youtube.ts"
+import { hideLiveStreams, hideShorts, parseChannelPage, youtube } from "../src/youtube.ts"
 import { channelId, channelPage, fakeHttp, playlist, reply } from "./fixtures.ts"
 
 const provider = youtube().providers[0]
@@ -117,4 +117,14 @@ test("A channel's links point to its feeds elsewhere, like its podcast on Spotif
     "spotify/4JH4tybY1zX6e5hjCwU6gF",
     "youtube/@3b1bclips",
   ])
+})
+
+test("Channel links are read whether the page embeds them as JSON or as an escaped string", () => {
+  const escaped =
+    channelPage.replace(/<script[\s\S]*<\/script>/, "") +
+    String.raw`<script>var data = "{\"sameAs\":[\"https:\/\/open.spotify.com\/show\/4JH4tybY1zX6e5hjCwU6gF\"]}"</script>`
+  expect(parseChannelPage(escaped)?.links).toEqual([
+    "https://open.spotify.com/show/4JH4tybY1zX6e5hjCwU6gF",
+  ])
+  expect(parseChannelPage(channelPage)?.links).toContain("https://www.youtube.com/@3b1bclips")
 })

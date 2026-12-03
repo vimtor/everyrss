@@ -15,7 +15,9 @@ Free, with no accounts. Paste the address into any feed reader, podcast app or r
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                              |
 | `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                             |
-| `/?url={link}`                     | Redirects any YouTube or Spotify link to its feed: videos, `youtu.be`, episodes, `/c/` and `/user/` URLs |
+| `/{link}` or `/?url={link}`        | Redirects any YouTube or Spotify link to its feed: videos, `youtu.be`, episodes, `/c/` and `/user/` URLs |
+
+Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
 
 Add a file name for another format:
 

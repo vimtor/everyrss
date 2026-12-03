@@ -7,6 +7,10 @@
   "workers_dev": true,
   "routes": [{ "pattern": "everyrss.com", "custom_domain": true }],
   "minify": true,
+  "rules": [
+    { "type": "Text", "globs": ["**/*.html"], "fallthrough": true },
+    { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": true },
+  ],
   "d1_databases": [
     {
       "binding": "DB",

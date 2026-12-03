@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>everyrss</title>
+    <meta
+      name="description"
+      content="Feeds for YouTube channels and Spotify shows. Free, no accounts."
+    />
+    <link rel="alternate" type="text/plain" href="/" />
+    <script>
+      // ?font=open previews OpenMono, Anomaly's typeface.
+      if (new URLSearchParams(location.search).get("font") === "open")
+        document.documentElement.dataset.font = "open"
+    </script>
+    <style>
+      @font-face {
+        font-family: "OpenMono";
+        src: url(/fonts/OpenMono-Regular.woff2) format("woff2");
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "OpenMono";
+        src: url(/fonts/OpenMono-Bold.woff2) format("woff2");
+        font-weight: 700;
+        font-display: swap;
+      }
+      :root {
+        --mono: "Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      :root[data-font="open"] {
+        --mono: "OpenMono", ui-monospace, "SF Mono", Menlo, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        font-family: var(--mono);
+        font-size: 14px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+      a {
+        color: inherit;
+      }
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      ::selection {
+        background: #ff6a00;
+        color: #fff;
+      }
+
+      :root {
+        --fg: #111;
+        --dim: #9a9a9a;
+        --faint: #c8c8c8;
+        --accent: #f26b00;
+      }
+      body {
+        background: #fff;
+        color: var(--fg);
+        padding: 9vh 7vw;
+        max-width: 1120px;
+      }
+      pre {
+        margin: 0;
+        font: inherit;
+      }
+      .dim {
+        color: var(--dim);
+      }
+
+      .radio {
+        margin: 64px 0;
+      }
+      #dial {
+        cursor: ew-resize;
+        user-select: none;
+        touch-action: none;
+        outline: none;
+        line-height: 1.5;
+      }
+      #dial .tick {
+        color: var(--faint);
+      }
+      #dial .needle,
+      #dial .on {
+        color: var(--accent);
+      }
+      .rx {
+        margin-top: 22px;
+        min-height: 3em;
+        white-space: pre;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .rx .noise {
+        color: #bdbdbd;
+      }
+      .rx .name {
+        color: var(--accent);
+      }
+      .rx a,
+      #out .also {
+        color: var(--dim);
+      }
+      .ask {
+        margin: 0 0 8px;
+        display: flex;
+        gap: 1ch;
+        align-items: baseline;
+      }
+      .ask input {
+        flex: 1;
+        border: 0;
+        border-bottom: 1px solid var(--fg);
+        outline: none;
+        padding: 2px 0;
+        background: none;
+      }
+      #out {
+        /* Room for three formats and three related feeds, so the footer stays put. */
+        min-height: calc(6 * 1.6em);
+        margin-bottom: 56px;
+      }
+      #out a {
+        color: var(--dim);
+      }
+      #out div {
+        animation: in 0.25s both;
+      }
+      @keyframes in {
+        from {
+          opacity: 0;
+        }
+      }
+
+      .logo {
+        color: var(--accent);
+      }
+      .title {
+        font-weight: 700;
+      }
+      /* The waves light up one after another, then go dark together. No easing: they switch. */
+      .wave {
+        opacity: 0.15;
+        animation: 2.4s steps(1, end) infinite;
+      }
+      .wave:nth-child(1) {
+        animation-name: wave-1;
+      }
+      .wave:nth-child(2) {
+        animation-name: wave-2;
+      }
+      .wave:nth-child(3) {
+        animation-name: wave-3;
+      }
+      @keyframes wave-1 {
+        0% {
+          opacity: 0.15;
+        }
+        12% {
+          opacity: 1;
+        }
+        70% {
+          opacity: 0.15;
+        }
+      }
+      @keyframes wave-2 {
+        0% {
+          opacity: 0.15;
+        }
+        24% {
+          opacity: 1;
+        }
+        70% {
+          opacity: 0.15;
+        }
+      }
+      @keyframes wave-3 {
+        0% {
+          opacity: 0.15;
+        }
+        36% {
+          opacity: 1;
+        }
+        70% {
+          opacity: 0.15;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wave {
+          animation: none;
+          opacity: 1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <pre><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span>
+
+feeds for YouTube channels and Spotify shows.
+free, no accounts. paste the address into any feed reader.</pre>
+
+    <div class="radio">
+      <pre id="dial" tabindex="0" role="slider" aria-label="Tune to a channel"></pre>
+      <pre class="rx" id="rx" aria-live="polite"></pre>
+    </div>
+
+    <div class="ask">
+      <span>paste a link ›</span
+      ><input
+        id="in"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="youtube.com/@3blue1brown"
+      />
+    </div>
+    <div id="out"></div>
+    <pre class="dim">
+formats   /feed.json for JSON Feed  /matter.xml for <a href="https://getmatter.com">Matter</a>
+tip       put everyrss.com/ in front of any link
+limits    refreshed hourly, latest 50 items, unread feeds expire after 30 days
+build     self-host it, or make your own feeds with the <a href="https://github.com/vimtor/everyrss#engine">@everyrss/core</a> SDK
+source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrss</a></pre>
+
+    <script type="module">
+      const featured = [
+        { path: "youtube/@3blue1brown", name: "3Blue1Brown" },
+        { path: "youtube/@veritasium", name: "Veritasium" },
+        { path: "youtube/@dwarkeshpatel", name: "Dwarkesh Patel" },
+        { path: "youtube/@kurzgesagt", name: "Kurzgesagt" },
+        { path: "youtube/@fireship", name: "Fireship" },
+        { path: "spotify/2IqXAVFR4e0Bmyjsdc8QzF", name: "All-In" },
+        { path: "spotify/4rOoJ6Egrf8K2IrywzwOMk", name: "Joe Rogan" },
+      ]
+
+      const feed = (path) =>
+        fetch("/" + path + "/feed.json").then((response) =>
+          response.ok ? response.json() : Promise.reject(new Error(response.statusText)),
+        )
+
+      /** The feed path for a link, asking everyrss only when the link doesn't name the channel or show. */
+      async function convert(link) {
+        link = link.trim()
+        if (!link) return null
+        if (!/^https?:\/\//.test(link)) link = "https://" + link
+        if (!URL.canParse(link)) return { error: "That doesn't look like a link" }
+        const url = new URL(link)
+        const youtube = /(^|\.)youtube\.com$/.test(url.hostname)
+        const handle = /^\/(@[^/]+)/.exec(url.pathname)?.[1]
+        if (youtube && handle)
+          return { path: "youtube/" + decodeURIComponent(handle).toLowerCase() }
+        const channel = /^\/channel\/(UC[\w-]{22})/.exec(url.pathname)?.[1]
+        if (youtube && channel) return { path: "youtube/" + channel }
+        const show = /^\/(?:intl-[\w-]+\/)?show\/([a-zA-Z0-9]{22})/.exec(url.pathname)?.[1]
+        if (url.hostname === "open.spotify.com" && show) return { path: "spotify/" + show }
+        const response = await fetch("/?url=" + encodeURIComponent(url.href), {
+          headers: { accept: "application/json" },
+        })
+        const body = await response.json().catch(() => ({}))
+        return body.path
+          ? { path: body.path }
+          : { error: body.error || "Couldn't find a feed for that" }
+      }
+
+      const formats = (path) => [
+        { path, url: "everyrss.com/" + path, label: "RSS" },
+        {
+          path: path + "/feed.json",
+          url: "everyrss.com/" + path + "/feed.json",
+          label: "JSON Feed",
+        },
+        {
+          path: path + "/matter.xml",
+          url: "everyrss.com/" + path + "/matter.xml",
+          label: "Matter",
+        },
+      ]
+
+      const dial = document.getElementById("dial"),
+        rx = document.getElementById("rx"),
+        out = document.getElementById("out")
+      const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      const glyphs = "░▒▓"
+      const glyph = () => glyphs[Math.floor(Math.random() * 3)]
+
+      const nicknames = {
+        "youtube/@3blue1brown": "3b1b",
+        "youtube/@dwarkeshpatel": "dwarkesh",
+        "spotify/4rOoJ6Egrf8K2IrywzwOMk": "rogan",
+      }
+      const stations = featured.map((s) => ({
+        ...s,
+        label: nicknames[s.path] ?? s.name.toLowerCase(),
+      }))
+      const feeds = new Map()
+      const load = (station) => {
+        if (!feeds.has(station.path))
+          feeds.set(
+            station.path,
+            feed(station.path).catch(() => null),
+          )
+        return feeds.get(station.path).then((data) => (station.data = data))
+      }
+      stations.forEach(load)
+
+      // Everything is measured in dial columns.
+      let width = 72,
+        ch = 8.4,
+        pos = 0,
+        target = 0,
+        lastNoise = 0,
+        locked = null,
+        lockedAt = 0
+      const nameOf = (station) => station.data?.title ?? station.name
+      // Fixed, uneven spots along the band, like real stations. The far right is kept for a pasted link.
+      const spots = [0.05, 0.16, 0.23, 0.37, 0.46, 0.6, 0.7]
+      const yours = 0.93
+
+      function layout() {
+        const probe = document.createElement("span")
+        probe.textContent = "0".repeat(10)
+        dial.append(probe)
+        ch = probe.getBoundingClientRect().width / 10
+        probe.remove()
+        const ratio = width > 1 ? pos / (width - 1) : 0,
+          targetRatio = width > 1 ? target / (width - 1) : 0
+        width = Math.max(32, Math.min(96, Math.floor(dial.parentElement.clientWidth / ch) - 1))
+        stations.forEach((s, i) => (s.col = Math.round((s.yours ? yours : spots[i]) * (width - 1))))
+        // Alternate names above and below the dial, moving one to the other row if it would collide.
+        const taken = [[], []]
+        let previous = 1
+        for (const s of [...stations].sort((a, b) => a.col - b.col)) {
+          const from = s.col - Math.floor((s.label.length - 1) / 2),
+            to = from + s.label.length
+          const fits = (row) => taken[row].every(([a, b]) => to + 1 < a || from > b + 1)
+          s.row = fits(1 - previous) ? 1 - previous : fits(previous) ? previous : 1 - previous
+          taken[s.row].push([from, to])
+          previous = s.row
+        }
+        pos = ratio * (width - 1)
+        target = targetRatio * (width - 1)
+      }
+
+      const nearest = () => {
+        let best = stations[0]
+        for (const s of stations) if (Math.abs(s.col - pos) < Math.abs(best.col - pos)) best = s
+        return { station: best, distance: Math.abs(best.col - pos) }
+      }
+
+      function labels(list) {
+        const cells = Array(width).fill(null)
+        for (const s of list) {
+          const from = Math.max(
+            0,
+            Math.min(width - s.label.length, s.col - Math.floor((s.label.length - 1) / 2)),
+          )
+          if (cells.slice(Math.max(0, from - 1), from + s.label.length + 1).some(Boolean)) continue
+          for (let i = 0; i < s.label.length; i++) cells[from + i] = { c: s.label[i], s }
+        }
+        let html = "",
+          open
+        for (const cell of cells) {
+          const owner = cell?.s ?? null
+          if (owner !== open) {
+            if (open !== undefined) html += "</span>"
+            html += '<span class="' + (owner && owner === locked ? "on" : "dim") + '">'
+            open = owner
+          }
+          html += cell ? esc(cell.c) : " "
+        }
+        return html + "</span>"
+      }
+
+      function render() {
+        const needle = Math.round(pos)
+        const marks = new Map(stations.map((s) => [s.col, s]))
+        let ticks = ""
+        for (let i = 0; i < width; i++) {
+          const s = marks.get(i)
+          if (i === needle) ticks += '<span class="needle">┃</span>'
+          else if (s) ticks += "┃"
+          else ticks += '<span class="tick">' + (i === 0 || i === width - 1 ? "|" : "·") + "</span>"
+        }
+        dial.innerHTML =
+          labels(stations.filter((s) => s.row === 0)) +
+          "\n" +
+          ticks +
+          "\n" +
+          labels(stations.filter((s) => s.row === 1))
+        dial.setAttribute("aria-valuetext", locked ? nameOf(locked) : "static")
+
+        const item = locked?.data?.items?.[0]
+        // Just after locking on, the last of the static clears over a quarter of a second.
+        const settling = (performance.now() - lockedAt) / 260
+        if (locked && item && settling < 1) {
+          const now = performance.now()
+          if (now - lastNoise < 40) return
+          lastNoise = now
+          const chance = 0.6 + 0.4 * settling
+          const clear = (text) =>
+            [...text]
+              .map((c) =>
+                c === " " || Math.random() < chance
+                  ? esc(c)
+                  : '<span class="noise">' + glyph() + "</span>",
+              )
+              .join("")
+          rx.innerHTML =
+            '<span class="name">' +
+            clear(nameOf(locked)) +
+            "</span>  " +
+            clear(item.title) +
+            "\n" +
+            '<a href="/' +
+            locked.path +
+            '">' +
+            clear("everyrss.com/" + locked.path) +
+            "</a>"
+          return
+        }
+        if (locked && item) {
+          rx.innerHTML =
+            '<span class="name">' +
+            esc(nameOf(locked)) +
+            "</span>  " +
+            esc(item.title) +
+            "\n" +
+            '<a href="/' +
+            locked.path +
+            '">everyrss.com/' +
+            locked.path +
+            "</a>"
+          return
+        }
+        const now = performance.now()
+        if (now - lastNoise < 80) return
+        lastNoise = now
+        const { station, distance } = nearest()
+        const clarity = Math.max(0, 1 - distance / 7) ** 2
+        const title = station.data?.items?.[0]?.title ?? "~".repeat(24)
+        // The channel name doubles as the signal: it fades in and sharpens as you close in.
+        const name =
+          '<span class="name" style="opacity:' +
+          (0.2 + clarity * 0.8).toFixed(2) +
+          '">' +
+          [...nameOf(station)].map((c) => (Math.random() < clarity ? esc(c) : glyph())).join("") +
+          "</span>  "
+        const line =
+          name +
+          [...title]
+            .map((c) =>
+              c === " " || Math.random() < clarity
+                ? esc(c)
+                : '<span class="noise">' + glyph() + "</span>",
+            )
+            .join("")
+        const url = "everyrss.com/" + station.path
+        const link = [...url]
+          .map((c) =>
+            Math.random() < clarity * 0.8 ? esc(c) : '<span class="noise">' + glyph() + "</span>",
+          )
+          .join("")
+        rx.innerHTML = line + "\n" + link
+      }
+
+      // Sound: filtered static while tuning, a soft blip when a station locks in. Starts on first touch.
+      let audio = null,
+        muted = false,
+        lastMove = 0
+      function wake() {
+        if (audio) return void audio.context.resume()
+        const context = new AudioContext()
+        const buffer = context.createBuffer(1, context.sampleRate * 2, context.sampleRate)
+        const data = buffer.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+        const source = context.createBufferSource()
+        source.buffer = buffer
+        source.loop = true
+        const band = context.createBiquadFilter()
+        band.type = "bandpass"
+        band.Q.value = 0.7
+        const gain = context.createGain()
+        gain.gain.value = 0
+        source.connect(band).connect(gain).connect(context.destination)
+        source.start()
+        audio = { context, band, gain }
+      }
+      function blip() {
+        if (!audio || muted) return
+        const { context } = audio,
+          at = context.currentTime
+        const tone = context.createOscillator(),
+          level = context.createGain()
+        tone.type = "sine"
+        tone.frequency.setValueAtTime(660, at)
+        tone.frequency.exponentialRampToValueAtTime(990, at + 0.06)
+        level.gain.setValueAtTime(0.0001, at)
+        level.gain.exponentialRampToValueAtTime(0.05, at + 0.01)
+        level.gain.exponentialRampToValueAtTime(0.0001, at + 0.18)
+        tone.connect(level).connect(context.destination)
+        tone.start(at)
+        tone.stop(at + 0.2)
+      }
+      function sound(distance) {
+        if (!audio) return
+        const moving = Math.abs(target - pos) > 0.05 || performance.now() - lastMove < 180
+        const off = Math.min(1, distance / 7)
+        // Louder hiss while tuning between stations, and a quiet one when resting off a station.
+        // Quieter as you close in on a station, then fading out under the blip once it locks.
+        const level = muted || locked ? 0 : moving ? 0.015 + 0.11 * off : 0.008 + 0.035 * off
+        audio.gain.gain.setTargetAtTime(level, audio.context.currentTime, locked ? 0.09 : 0.04)
+        audio.band.frequency.setTargetAtTime(
+          900 + (pos / width) * 2400,
+          audio.context.currentTime,
+          0.05,
+        )
+      }
+
+      function frame() {
+        const step = target - pos
+        pos +=
+          Math.abs(step) < 0.03 ? step : Math.sign(step) * Math.min(Math.abs(step) * 0.35 + 0.08, 3)
+        const { station, distance } = nearest()
+        const next = Math.round(pos) === station.col && Math.abs(step) < 0.5 ? station : null
+        if (next && next !== locked) {
+          blip()
+          lockedAt = performance.now()
+        }
+        locked = next
+        render()
+        sound(distance)
+        requestAnimationFrame(frame)
+      }
+
+      const clamp = (col) => Math.min(width - 1, Math.max(0, col))
+      const move = (col) => {
+        target = clamp(col)
+        lastMove = performance.now()
+      }
+      function jump(direction) {
+        const sorted = [...stations].sort((a, b) => a.col - b.col)
+        const here = Math.round(target)
+        const next =
+          direction > 0
+            ? (sorted.find((s) => s.col > here) ?? sorted[0])
+            : (sorted.findLast((s) => s.col < here) ?? sorted.at(-1))
+        move(next.col)
+      }
+      const snap = () => {
+        const { station } = nearest()
+        if (Math.abs(station.col - target) <= 2) move(station.col)
+      }
+
+      addEventListener("keydown", (e) => {
+        if (e.target.tagName === "INPUT") return
+        const right = e.key === "ArrowRight" || e.key === "l",
+          left = e.key === "ArrowLeft" || e.key === "h"
+        if (right || left) {
+          e.preventDefault()
+          wake()
+          e.shiftKey ? jump(right ? 1 : -1) : move(Math.round(target) + (right ? 1 : -1))
+        }
+        if (e.key === "s") {
+          wake()
+          jump(1)
+        }
+        if (e.key === "m") muted = !muted
+      })
+      const pointer = (e) => move((e.clientX - dial.getBoundingClientRect().left) / ch - 0.5)
+      dial.addEventListener("pointerdown", (e) => {
+        wake()
+        dial.setPointerCapture(e.pointerId)
+        pointer(e)
+      })
+      dial.addEventListener("pointermove", (e) => dial.hasPointerCapture(e.pointerId) && pointer(e))
+      dial.addEventListener("pointerup", snap)
+      let settle
+      dial.addEventListener(
+        "wheel",
+        (e) => {
+          e.preventDefault()
+          wake()
+          move(target + Math.sign(e.deltaY || e.deltaX))
+          clearTimeout(settle)
+          settle = setTimeout(snap, 220)
+        },
+        { passive: false },
+      )
+      addEventListener("resize", layout)
+
+      // Pasting a link shows its feeds and tunes the dial to it.
+      let timer
+      document.getElementById("in").addEventListener("input", (e) => {
+        clearTimeout(timer)
+        timer = setTimeout(async () => {
+          const result = await convert(e.target.value)
+          out.innerHTML = !result
+            ? ""
+            : result.error
+              ? '<div class="dim">' + result.error + "</div>"
+              : formats(result.path)
+                  .map(
+                    (f) =>
+                      '<div><a href="/' +
+                      f.path +
+                      '">' +
+                      f.url +
+                      '</a> <span class="dim">' +
+                      f.label +
+                      "</span></div>",
+                  )
+                  .join("")
+          if (!result || result.error) return
+          const pasted = e.target.value
+          load({ path: result.path }).then((data) => {
+            const related = data?._everyrss?.related ?? []
+            if (e.target.value !== pasted) return
+            out.innerHTML += related
+              .slice(0, 3)
+              .map(
+                (path) =>
+                  '<div><a href="/' +
+                  path +
+                  '">everyrss.com/' +
+                  path +
+                  '</a> <span class="dim">' +
+                  ({ youtube: "YouTube", spotify: "Spotify" }[path.split("/")[0]] ??
+                    path.split("/")[0]) +
+                  "</span></div>",
+              )
+              .join("")
+          })
+          // A pasted link takes the spot at the far right of the dial, replacing the last one.
+          let station = stations.find((s) => s.path === result.path)
+          if (!station) {
+            const previous = stations.findIndex((s) => s.yours)
+            if (previous >= 0) stations.splice(previous, 1)
+            station = { path: result.path, name: "yours", label: "yours", yours: true }
+            stations.push(station)
+            layout()
+            load(station).then((data) => {
+              if (!data) return
+              station.name = data.title
+              station.label = (data.title.split(/\s+/)[0] || "yours").toLowerCase().slice(0, 12)
+              layout()
+            })
+          }
+          move(station.col)
+        }, 300)
+      })
+
+      layout()
+      document.fonts.ready.then(layout)
+      // Switch on: sweep up from the bottom of the band to a random station.
+      move(stations[Math.floor(Math.random() * stations.length)].col)
+      requestAnimationFrame(frame)
+    </script>
+  </body>
+</html>

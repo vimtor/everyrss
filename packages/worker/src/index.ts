@@ -4,7 +4,10 @@ import type { EveryRssError, StoredSource } from "@everyrss/core"
 import { json, matter, rss } from "@everyrss/core/formats"
 import { spotify } from "@everyrss/core/spotify"
 import { hideLiveStreams, hideShorts, youtube } from "@everyrss/core/youtube"
+import openMonoBold from "../assets/OpenMono-Bold.woff2"
+import openMonoRegular from "../assets/OpenMono-Regular.woff2"
 import { d1 } from "./d1.ts"
+import landing from "./landing.html"
 
 type Bindings = Env & {
   readonly SPOTIFY_CLIENT_ID?: string
@@ -20,8 +23,8 @@ const usage = `everyrss turns YouTube channels and Spotify shows into feeds.
   https://everyrss.com/youtube/@3blue1brown            RSS, long-form videos only
   https://everyrss.com/youtube/@3blue1brown/feed.json  JSON Feed
   https://everyrss.com/youtube/@3blue1brown/matter.xml RSS for Matter
-  https://everyrss.com/spotify/{show ID}               the latest episodes of a show
-  https://everyrss.com/?url={any YouTube or Spotify link}
+  https://everyrss.com/spotify/{show ID}               a show's latest episodes
+  https://everyrss.com/{any YouTube or Spotify link}   redirects to its feed
 
 Source and self-hosting: https://github.com/vimtor/everyrss
 `
@@ -170,19 +173,41 @@ async function feed(
   return notModified(request, response)
 }
 
+/** Redirects any link to its feed, or answers `{ path }` to clients that ask for JSON, like the home page. */
 async function locate(request: Request, env: Bindings, link: string) {
   const { database, engine } = instance(env)
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
-  return respond(
+  const json = request.headers.get("accept")?.includes("application/json") === true
+  const response = await respond(
     engine
       .locate(link, { beforeCreate: beforeCreate(env, database, ip) })
       .pipe(
-        Effect.map(
-          (path) =>
-            new Response(null, { status: 302, headers: { location: `/${encodeURI(path)}` } }),
+        Effect.map((path) =>
+          json
+            ? Response.json({ path })
+            : new Response(null, { status: 302, headers: { location: `/${encodeURI(path)}` } }),
         ),
       ),
   )
+  if (!json || response.ok) return response
+  return Response.json({ error: await response.text() }, { status: response.status })
+}
+
+// everyrss.com/https://www.youtube.com/@3blue1brown, and the same without the scheme.
+const prefixed =
+  /^\/(?:https?:\/\/?|(?:www\.|m\.|music\.)?youtube\.com\/|youtu\.be\/|open\.spotify\.com\/)/
+
+const fonts: Record<string, ArrayBuffer> = {
+  "/fonts/OpenMono-Regular.woff2": openMonoRegular,
+  "/fonts/OpenMono-Bold.woff2": openMonoBold,
+}
+
+function home(request: Request) {
+  const browser = request.headers.get("accept")?.includes("text/html") === true
+  const headers = { "cache-control": "public, max-age=300", vary: "accept" }
+  return browser
+    ? new Response(landing, { headers: { ...headers, "content-type": "text/html; charset=utf-8" } })
+    : text(usage, 200, headers)
 }
 
 const refresh = (env: Bindings) =>
@@ -212,9 +237,19 @@ export default {
     if (url.pathname === "/health") return text("ok", 200)
     if (url.pathname === "/") {
       const link = url.searchParams.get("url")
-      return link === null
-        ? text(usage, 200, { "cache-control": "public, max-age=3600" })
-        : locate(request, env, link)
+      return link === null ? home(request) : locate(request, env, link)
+    }
+    const font = fonts[url.pathname]
+    if (font)
+      return new Response(font, {
+        headers: {
+          "content-type": "font/woff2",
+          "cache-control": "public, max-age=31536000, immutable",
+        },
+      })
+    if (prefixed.test(url.pathname)) {
+      const link = (url.pathname.slice(1) + url.search).replace(/^https?:\/\/?/, "https://")
+      return locate(request, env, link.startsWith("https://") ? link : `https://${link}`)
     }
     const segments = url.pathname.slice(1).split("/")
     if (

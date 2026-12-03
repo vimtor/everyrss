@@ -3,12 +3,7 @@ import { defineConfig } from "oxlint"
 
 export default defineConfig({
   extends: [recommended],
-  ignorePatterns: [
-    "**/node_modules/**",
-    "**/.wrangler/**",
-    "**/worker-configuration.d.ts",
-    "packages/worker/landing/**",
-  ],
+  ignorePatterns: ["**/node_modules/**", "**/.wrangler/**", "**/worker-configuration.d.ts"],
   overrides: [
     // Workers and the CLI are Promise-based application boundaries.
     {

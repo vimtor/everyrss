@@ -128,3 +128,25 @@ test("Channel links are read whether the page embeds them as JSON or as an escap
   ])
   expect(parseChannelPage(channelPage)?.links).toContain("https://www.youtube.com/@3b1bclips")
 })
+
+test("A channel ID still resolves through its feed when YouTube answers with a captcha", async () => {
+  const { http } = fakeHttp((url) => {
+    if (url.pathname.startsWith("/channel/")) return reply("", 429)
+    if (url.searchParams.get("channel_id") === channelId)
+      return reply(
+        playlist([{ id: "long", day: 1 }]).replace(
+          "<title>Videos</title>",
+          "<title>3Blue1Brown</title>",
+        ),
+      )
+    return reply(playlist([{ id: "long", day: 1 }]))
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtube({ lists: ["videos"] }), rss()],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", channelId))
+  expect(source).toMatchObject({ name: "3Blue1Brown", image: null, links: [] })
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
+})

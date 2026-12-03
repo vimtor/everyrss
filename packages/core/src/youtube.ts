@@ -18,6 +18,7 @@ const pageHeaders = { cookie: "SOCS=CAI", "accept-language": "en" }
 
 const Atom = Schema.Struct({
   feed: Schema.Struct({
+    title: Schema.optionalKey(Schema.String),
     entry: Schema.optionalKey(
       Schema.Array(
         Schema.Struct({
@@ -48,7 +49,7 @@ const parser = new XMLParser({
 function failure(response: HttpReply, now: number, what: string) {
   if (response.status === 429 || response.status === 403)
     return new RateLimited({
-      message: "YouTube is limiting requests",
+      message: `YouTube is limiting requests (${response.status} on ${URL.canParse(response.url) ? new URL(response.url).pathname : "?"})`,
       retryAfter: retryAfter(response.headers["retry-after"], now),
     })
   if (response.status === 404) return new NotFound({ message: `${what} not found on YouTube` })
@@ -129,6 +130,20 @@ const videoId = (url: URL) => {
 
 const channelUrl = (id: string) => `https://www.youtube.com/channel/${id}`
 
+const fromFeed = Effect.fn("youtube.fromFeed")(function* (id: string, context: PluginContext) {
+  const response = yield* context.http.get(
+    `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`,
+  )
+  if (response.status !== 200) return yield* failure(response, yield* context.now, "Channel")
+  if (XMLValidator.validate(response.text) !== true)
+    return yield* new UpstreamError({ message: "YouTube returned an invalid feed" })
+  const feed = yield* Schema.decodeUnknownEffect(Atom)(parser.parse(response.text)).pipe(
+    Effect.mapError(() => new UpstreamError({ message: "YouTube returned an unexpected feed" })),
+  )
+  const name = feed.feed.title ?? feed.feed.entry?.[0]?.author.name ?? id
+  return { key: id, url: channelUrl(id), name, image: null, links: [] }
+})
+
 const resolve = Effect.fn("youtube.resolve")(function* (url: URL, context: PluginContext) {
   let page = url
   const video = videoId(url)
@@ -147,6 +162,10 @@ const resolve = Effect.fn("youtube.resolve")(function* (url: URL, context: Plugi
     `https://www.youtube.com${page.pathname.replace(/\/(videos|shorts|streams|featured)\/?$/, "")}`,
     pageHeaders,
   )
+  const known = /^\/channel\/(UC[\w-]{22})/.exec(page.pathname)?.[1]
+  // YouTube sometimes answers servers with a captcha. The channel's feed still names it.
+  if (response.status !== 200 && known !== undefined && response.status !== 404)
+    return yield* fromFeed(known, context)
   if (response.status !== 200) return yield* failure(response, yield* context.now, "Channel")
   const channel = parseChannelPage(response.text)
   if (!channel)

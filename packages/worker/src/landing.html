@@ -121,10 +121,11 @@
       .ask input {
         flex: 1;
         border: 0;
-        border-bottom: 1px solid var(--fg);
         outline: none;
-        padding: 2px 0;
-        background: none;
+        padding: 2px 0 6px;
+        /* Dotted like the dial's ticks, one dot per character cell. */
+        background: radial-gradient(circle, var(--faint) 1px, transparent 1.2px) left bottom / 1ch
+          4px repeat-x;
       }
       #out {
         /* Room for three formats and three related feeds, so the footer stays put. */
@@ -238,7 +239,7 @@
   <body>
     <pre><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span>
 
-feeds for YouTube channels and Spotify shows.
+feeds for youtube channels and spotify shows.
 free, no accounts. paste the address into any feed reader.</pre>
 
     <div class="radio">
@@ -258,9 +259,7 @@ free, no accounts. paste the address into any feed reader.</pre>
     <div id="out"></div>
     <dl class="notes dim">
       <dt>formats</dt>
-      <dd>
-        /feed.json for JSON Feed&nbsp; /matter.xml for <a href="https://getmatter.com">Matter</a>
-      </dd>
+      <dd>/feed.json for JSON Feed, /matter.xml for <a href="https://getmatter.com">Matter</a></dd>
       <dt>tip</dt>
       <dd>put everyrss.com/ in front of any link</dd>
       <dt>limits</dt>
@@ -365,7 +364,9 @@ free, no accounts. paste the address into any feed reader.</pre>
         lockedAt = 0
       const nameOf = (station) => station.data?.title ?? station.name
       // Fixed, uneven spots along the band, like real stations. The far right is kept for a pasted link.
-      const spots = [0.05, 0.16, 0.23, 0.37, 0.46, 0.6, 0.7]
+      const spots = [0.04, 0.17, 0.27, 0.41, 0.52, 0.66, 0.78]
+      // A few fading dots past each end of the band, just one on narrow screens.
+      let edge = 3
       const yours = 0.93
 
       function layout() {
@@ -379,7 +380,9 @@ free, no accounts. paste the address into any feed reader.</pre>
           resting = Math.abs(target - pos) < 0.5,
           ratio = width > 1 ? pos / (width - 1) : 0,
           targetRatio = width > 1 ? target / (width - 1) : 0
-        width = Math.max(28, Math.min(96, Math.floor(dial.parentElement.clientWidth / ch) - 1))
+        const room = Math.floor(dial.parentElement.clientWidth / ch) - 1
+        edge = room < 60 ? 1 : 3
+        width = Math.max(28, Math.min(96, room - 2 * edge))
         stations.forEach((s, i) => (s.col = Math.round((s.yours ? yours : spots[i]) * (width - 1))))
         // Alternate names above and below the dial, moving one to the other row if it would collide.
         const taken = [[], []]
@@ -430,18 +433,25 @@ free, no accounts. paste the address into any feed reader.</pre>
       function render() {
         const needle = Math.round(pos)
         const marks = new Map(stations.map((s) => [s.col, s]))
+        const fade = (k) =>
+          '<span class="tick" style="opacity:' + ((k + 1) / (edge + 1)).toFixed(2) + '">·</span>'
         let ticks = ""
+        for (let k = 0; k < edge; k++) ticks += fade(k)
         for (let i = 0; i < width; i++) {
           const s = marks.get(i)
           if (i === needle) ticks += '<span class="needle">┃</span>'
           else if (s) ticks += "┃"
           else ticks += '<span class="tick">' + (i === 0 || i === width - 1 ? "|" : "·") + "</span>"
         }
+        for (let k = edge - 1; k >= 0; k--) ticks += fade(k)
+        const margin = " ".repeat(edge)
         dial.innerHTML =
+          margin +
           labels(stations.filter((s) => s.row === 0)) +
           "\n" +
           ticks +
           "\n" +
+          margin +
           labels(stations.filter((s) => s.row === 1))
         dial.setAttribute("aria-valuetext", locked ? nameOf(locked) : "static")
 
@@ -621,7 +631,7 @@ free, no accounts. paste the address into any feed reader.</pre>
         }
         if (e.key === "m") muted = !muted
       })
-      const pointer = (e) => move((e.clientX - dial.getBoundingClientRect().left) / ch - 0.5)
+      const pointer = (e) => move((e.clientX - dial.getBoundingClientRect().left) / ch - edge - 0.5)
       dial.addEventListener("pointerdown", (e) => {
         wake()
         dial.setPointerCapture(e.pointerId)

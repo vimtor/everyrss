@@ -9,11 +9,13 @@
       content="Feeds for YouTube channels and Spotify shows. Free, no accounts."
     />
     <link rel="alternate" type="text/plain" href="/" />
-    <script>
-      // ?font=open previews OpenMono, Anomaly's typeface.
-      if (new URLSearchParams(location.search).get("font") === "open")
-        document.documentElement.dataset.font = "open"
-    </script>
+    <link
+      rel="preload"
+      href="/fonts/OpenMono-Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <style>
       @font-face {
         font-family: "OpenMono";
@@ -27,12 +29,6 @@
         font-weight: 700;
         font-display: swap;
       }
-      :root {
-        --mono: "Berkeley Mono", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
-      }
-      :root[data-font="open"] {
-        --mono: "OpenMono", ui-monospace, "SF Mono", Menlo, monospace;
-      }
       * {
         box-sizing: border-box;
       }
@@ -41,10 +37,12 @@
         margin: 0;
       }
       body {
-        font-family: var(--mono);
-        font-size: 14px;
+        font-family: "OpenMono", ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 17px;
         line-height: 1.6;
         -webkit-font-smoothing: antialiased;
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
       }
       a {
         color: inherit;
@@ -73,6 +71,7 @@
       pre {
         margin: 0;
         font: inherit;
+        white-space: pre-wrap;
       }
       .dim {
         color: var(--dim);
@@ -87,6 +86,7 @@
         touch-action: none;
         outline: none;
         line-height: 1.5;
+        white-space: pre;
       }
       #dial .tick {
         color: var(--faint);
@@ -133,6 +133,38 @@
       }
       #out a {
         color: var(--dim);
+      }
+      #out div {
+        overflow-wrap: anywhere;
+      }
+      .ask span {
+        white-space: nowrap;
+      }
+      .notes {
+        display: grid;
+        grid-template-columns: 10ch minmax(0, 1fr);
+        margin: 0;
+      }
+      .notes dd {
+        margin: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      /* Phones: a little smaller, and a finer dial so more stations fit on it. */
+      @media (max-width: 520px) {
+        body {
+          font-size: 16px;
+          padding: 7vh 6vw;
+        }
+        #dial {
+          font-size: 14px;
+        }
+        .radio {
+          margin: 48px 0;
+        }
+        .notes {
+          grid-template-columns: 9ch minmax(0, 1fr);
+        }
       }
       #out div {
         animation: in 0.25s both;
@@ -225,12 +257,21 @@ free, no accounts. paste the address into any feed reader.</pre>
       />
     </div>
     <div id="out"></div>
-    <pre class="dim">
-formats   /feed.json for JSON Feed  /matter.xml for <a href="https://getmatter.com">Matter</a>
-tip       put everyrss.com/ in front of any link
-limits    refreshed hourly, latest 50 items, unread feeds expire after 30 days
-build     self-host it, or make your own feeds with the <a href="https://github.com/vimtor/everyrss#engine">@everyrss/core</a> SDK
-source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrss</a></pre>
+    <dl class="notes dim">
+      <dt>formats</dt>
+      <dd>/feed.json for JSON Feed /matter.xml for <a href="https://getmatter.com">Matter</a></dd>
+      <dt>tip</dt>
+      <dd>put everyrss.com/ in front of any link</dd>
+      <dt>limits</dt>
+      <dd>refreshed hourly, latest 50 items, unread feeds expire after 30 days</dd>
+      <dt>build</dt>
+      <dd>
+        self-host it, or make your own feeds with the
+        <a href="https://github.com/vimtor/everyrss#engine">@everyrss/core</a> SDK
+      </dd>
+      <dt>source</dt>
+      <dd><a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrss</a></dd>
+    </dl>
 
     <script type="module">
       const featured = [
@@ -332,9 +373,12 @@ source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrs
         dial.append(probe)
         ch = probe.getBoundingClientRect().width / 10
         probe.remove()
-        const ratio = width > 1 ? pos / (width - 1) : 0,
+        // Stay on the same station, or the same spot, when the dial changes width.
+        const tuned = stations.find((s) => s.col === Math.round(target)),
+          resting = Math.abs(target - pos) < 0.5,
+          ratio = width > 1 ? pos / (width - 1) : 0,
           targetRatio = width > 1 ? target / (width - 1) : 0
-        width = Math.max(32, Math.min(96, Math.floor(dial.parentElement.clientWidth / ch) - 1))
+        width = Math.max(28, Math.min(96, Math.floor(dial.parentElement.clientWidth / ch) - 1))
         stations.forEach((s, i) => (s.col = Math.round((s.yours ? yours : spots[i]) * (width - 1))))
         // Alternate names above and below the dial, moving one to the other row if it would collide.
         const taken = [[], []]
@@ -347,8 +391,8 @@ source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrs
           taken[s.row].push([from, to])
           previous = s.row
         }
-        pos = ratio * (width - 1)
-        target = targetRatio * (width - 1)
+        target = tuned ? tuned.col : Math.round(targetRatio * (width - 1))
+        pos = resting ? target : ratio * (width - 1)
       }
 
       const nearest = () => {
@@ -359,7 +403,8 @@ source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrs
 
       function labels(list) {
         const cells = Array(width).fill(null)
-        for (const s of list) {
+        // When the names don't all fit, the ones nearest the needle win.
+        for (const s of [...list].sort((a, b) => Math.abs(a.col - pos) - Math.abs(b.col - pos))) {
           const from = Math.max(
             0,
             Math.min(width - s.label.length, s.col - Math.floor((s.label.length - 1) / 2)),
@@ -528,8 +573,7 @@ source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrs
 
       function frame() {
         const step = target - pos
-        pos +=
-          Math.abs(step) < 0.03 ? step : Math.sign(step) * Math.min(Math.abs(step) * 0.35 + 0.08, 3)
+        pos += Math.sign(step) * Math.min(Math.abs(step), Math.abs(step) * 0.35 + 0.08, 3)
         const { station, distance } = nearest()
         const next = Math.round(pos) === station.col && Math.abs(step) < 0.5 ? station : null
         if (next && next !== locked) {
@@ -544,7 +588,7 @@ source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrs
 
       const clamp = (col) => Math.min(width - 1, Math.max(0, col))
       const move = (col) => {
-        target = clamp(col)
+        target = clamp(Math.round(col))
         lastMove = performance.now()
       }
       function jump(direction) {
@@ -597,6 +641,7 @@ source    <a href="https://github.com/vimtor/everyrss">github.com/vimtor/everyrs
         { passive: false },
       )
       addEventListener("resize", layout)
+      document.fonts.ready.then(layout)
 
       // Pasting a link shows its feeds and tunes the dial to it.
       let timer

@@ -631,9 +631,11 @@ free, no accounts. paste the address into any feed reader.</pre>
       }
 
       addEventListener("keydown", (e) => {
-        if (e.target.tagName === "INPUT") return
-        const right = e.key === "ArrowRight" || e.key === "l",
-          left = e.key === "ArrowLeft" || e.key === "h"
+        // Leave typing and the browser's own shortcuts (⌘L, Ctrl+S, ⌥←…) alone.
+        if (e.target.closest("input, textarea, [contenteditable]")) return
+        if (e.metaKey || e.ctrlKey || e.altKey) return
+        const right = e.key === "ArrowRight",
+          left = e.key === "ArrowLeft"
         if (right || left) {
           e.preventDefault()
           wake()

@@ -7,10 +7,15 @@ export default defineConfig({
   overrides: [
     // Workers and the CLI are Promise-based application boundaries.
     {
-      files: ["packages/worker/src/index.ts", "packages/cli/src/**", "**/test/**"],
+      files: [
+        "packages/worker/src/index.ts",
+        "packages/core/src/cli.ts",
+        "packages/core/src/bin.ts",
+        "**/test/**",
+      ],
       rules: { "effecttsgo/async-function": "off" },
     },
-    { files: ["packages/cli/**"], rules: { "effecttsgo/node-builtin-import": "off" } },
+    { files: ["packages/core/src/cli.ts"], rules: { "effecttsgo/node-builtin-import": "off" } },
     // Workers Logs reads console output.
     { files: ["packages/worker/src/index.ts"], rules: { "effecttsgo/global-console": "off" } },
     // The platform's fetch, so Workers don't build an HttpClient layer per request.

@@ -1,7 +1,7 @@
 import { Clock, Effect, Random, Schema } from "effect"
-import { NotFound, StorageError } from "everyrss-core"
-import { Item } from "everyrss-core"
-import type { Store, StoredSource } from "everyrss-core"
+import { NotFound, StorageError } from "everyrss"
+import { Item } from "everyrss"
+import type { Store, StoredSource } from "everyrss"
 
 interface Row {
   id: string

@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "effect": "4.2.0",
-    "everyrss-core": "workspace:*"
+    "everyrss": "workspace:*"
   },
   "devDependencies": {
     "wrangler": "4.129.0"

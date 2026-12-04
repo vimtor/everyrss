@@ -1,8 +1,7 @@
 # everyrss
 
-- `packages/core` (`everyrss-core`): the engine and built-in plugins. No Cloudflare or database code.
+- `packages/core` (`everyrss` on npm): the engine, built-in plugins and the CLI. No Cloudflare or database code.
 - `packages/worker`: everyrss.com on Cloudflare Workers and D1. Routes, limits, scheduled refresh, edge cache.
-- `packages/cli` (`everyrss`): prints a feed locally with the in-memory store.
 - Plugins register providers (sources), steps (filters and transforms) and formats. Keep new behaviour a plugin.
 - A provider's `id` is the first path segment of its feeds: `/{provider}/{ref}/{format file}`.
 - Steps run once per refresh, in memory. Only steps with a `version` save results, for expensive work.

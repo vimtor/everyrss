@@ -57,15 +57,15 @@ bunx everyrss https://youtu.be/aircAruvnKk --format feed.json --shorts
 
 ## Engine
 
-`everyrss-core` is the engine behind everyrss.com (`npm install everyrss-core effect`). Plugins add
+The `everyrss` package is also the engine behind everyrss.com (`npm install everyrss effect`). Plugins add
 sources, steps that filter or change items, and formats:
 
 ```ts
 import { Effect } from "effect"
-import { createEngine, filter, memoryStore } from "everyrss-core"
-import { json, matter, rss } from "everyrss-core/formats"
-import { spotify } from "everyrss-core/spotify"
-import { hideLiveStreams, hideShorts, youtube } from "everyrss-core/youtube"
+import { createEngine, filter, memoryStore } from "everyrss"
+import { json, matter, rss } from "everyrss/formats"
+import { spotify } from "everyrss/spotify"
+import { hideLiveStreams, hideShorts, youtube } from "everyrss/youtube"
 
 const engine = createEngine({
   store: memoryStore(),

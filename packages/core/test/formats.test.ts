@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
-import { json, matter, renderRss, rss } from "../src/formats.ts"
+import { json, matter, rss } from "../src/formats.ts"
 import type { Feed } from "../src/index.ts"
 import { item } from "./fixtures.ts"
 
@@ -25,6 +25,7 @@ const feed: Feed = {
   selfUrl: "https://everyrss.com/youtube/UC1/rss.xml",
   now: Date.UTC(2026, 10, 30),
 }
+const renderRss = (input: Feed) => rss().formats[0].render(input)
 const parse = (xml: string) => new XMLParser({ ignoreAttributes: false }).parse(xml).rss.channel
 
 test("RSS is valid, escapes upstream text and only changes its build date with new items", () => {

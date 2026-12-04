@@ -44,7 +44,7 @@ function rssItem(item: Item, options: RssOptions) {
   }
 }
 
-export function renderRss(feed: Feed, options: RssOptions = {}) {
+function renderRss(feed: Feed, options: RssOptions = {}) {
   const buildDate = options.buildDate ?? feed.items[0]?.publishedAt ?? 0
   const link = text(feed.source.url)
   return builder.build({

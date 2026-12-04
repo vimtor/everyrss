@@ -89,7 +89,7 @@ const meta = (html: string, property: string) => {
   return value === undefined ? undefined : decodeEntities(value)
 }
 
-export const parseChannelPage = (html: string) => {
+const parseChannelPage = (html: string) => {
   const id =
     /<link rel="canonical" href="https:\/\/www\.youtube\.com\/channel\/(UC[\w-]{22})"/.exec(
       html,
@@ -112,7 +112,7 @@ function sameAs(html: string) {
   )
 }
 
-export const parsePlaylist = Effect.fn("youtube.parsePlaylist")(function* (
+const parsePlaylist = Effect.fn("youtube.parsePlaylist")(function* (
   text: string,
   list: YouTubeList,
 ) {

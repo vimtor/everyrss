@@ -109,8 +109,12 @@
         color: var(--accent);
       }
       .rx a,
+      .rx .link,
       #out .also {
         color: var(--dim);
+      }
+      .rx .link {
+        text-decoration: underline;
       }
       .ask {
         margin: 0 0 8px;
@@ -531,7 +535,7 @@ free, no accounts. paste the address into any feed reader.</pre>
             Math.random() < clarity * 0.8 ? esc(c) : '<span class="noise">' + glyph() + "</span>",
           )
           .join("")
-        rx.innerHTML = line + "\n" + link
+        rx.innerHTML = line + '\n<span class="link">' + link + "</span>"
       }
 
       // Sound: filtered static while tuning, a soft blip when a station locks in. Starts on first touch.
@@ -686,20 +690,23 @@ free, no accounts. paste the address into any feed reader.</pre>
           load({ path: result.path }).then((data) => {
             const related = data?._everyrss?.related ?? []
             if (e.target.value !== pasted) return
-            out.innerHTML += related
-              .slice(0, 3)
-              .map(
-                (path) =>
-                  '<div><a href="/' +
-                  path +
-                  '">everyrss.com/' +
-                  path +
-                  '</a> <span class="dim">' +
-                  ({ youtube: "YouTube", spotify: "Spotify" }[path.split("/")[0]] ??
-                    path.split("/")[0]) +
-                  "</span></div>",
-              )
-              .join("")
+            out.insertAdjacentHTML(
+              "beforeend",
+              related
+                .slice(0, 3)
+                .map(
+                  (path) =>
+                    '<div><a href="/' +
+                    path +
+                    '">everyrss.com/' +
+                    path +
+                    '</a> <span class="dim">' +
+                    ({ youtube: "YouTube", spotify: "Spotify" }[path.split("/")[0]] ??
+                      path.split("/")[0]) +
+                    "</span></div>",
+                )
+                .join(""),
+            )
           })
           // A pasted link takes the spot at the far right of the dial, replacing the last one.
           let station = stations.find((s) => s.path === result.path)

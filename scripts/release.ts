@@ -15,7 +15,8 @@ manifest.exports = rewrite(manifest.exports, (path) => ({
   types: `${built(path)}.d.ts`,
   default: `${built(path)}.js`,
 }))
-manifest.bin = rewrite(manifest.bin, (path) => `${built(path)}.js`)
+// npm drops bin paths that start with ./ when publishing.
+manifest.bin = rewrite(manifest.bin, (path) => `${built(path).slice(2)}.js`)
 manifest.engines = { node: ">=20" }
 await Bun.write(`${dir}/dist/package.json`, `${JSON.stringify(manifest, null, 2)}\n`)
 await $`cp ${dir}/../../README.md ${dir}/../../LICENSE ${dir}/dist/`

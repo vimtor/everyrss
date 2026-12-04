@@ -1,3 +1,6 @@
 # Spotify Web API app credentials. Without them, Spotify feeds return 404.
 # SPOTIFY_CLIENT_ID=your-client-id
 # SPOTIFY_CLIENT_SECRET=your-client-secret
+
+# Optional YouTube Data API key. Only used to look up @handles when YouTube shows a captcha.
+# YOUTUBE_API_KEY=your-api-key

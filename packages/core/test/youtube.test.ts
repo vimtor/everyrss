@@ -129,6 +129,67 @@ test("Channel links are read whether the page embeds them as JSON or as an escap
   expect(parseChannelPage(channelPage)?.links).toContain("https://www.youtube.com/@3b1bclips")
 })
 
+test("A handle resolves through the Data API when YouTube answers with a captcha", async () => {
+  const { http, requests } = fakeHttp((url) => {
+    if (url.pathname === "/@3blue1brown") return reply("", 429)
+    if (
+      url.hostname === "www.googleapis.com" &&
+      url.searchParams.get("forHandle") === "@3blue1brown"
+    )
+      return reply(
+        JSON.stringify({
+          items: [
+            {
+              id: channelId,
+              snippet: {
+                title: "3Blue1Brown",
+                thumbnails: { high: { url: "https://yt3.example/high.jpg" } },
+              },
+            },
+          ],
+        }),
+      )
+    return reply(playlist([{ id: "long", day: 1 }]))
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtube({ lists: ["videos"], apiKey: "key" }), rss()],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
+  expect(source).toMatchObject({
+    key: channelId,
+    name: "3Blue1Brown",
+    image: "https://yt3.example/high.jpg",
+  })
+  expect(requests.some((request) => request.includes("key=key"))).toBe(true)
+})
+
+test("Without an API key, a captcha on a handle is a rate limit and the Data API is never asked", async () => {
+  const { http, requests } = fakeHttp((url) =>
+    url.pathname === "/@3blue1brown" ? reply("", 429) : undefined,
+  )
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtube(), rss()] })
+  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "@3blue1brown")))
+  expect(error).toMatchObject({ _tag: "RateLimited" })
+  expect(requests.some((request) => request.includes("googleapis"))).toBe(false)
+})
+
+test("A handle the Data API doesn't know is not found", async () => {
+  const { http } = fakeHttp((url) => {
+    if (url.pathname === "/@nobody") return reply("", 429)
+    if (url.hostname === "www.googleapis.com") return reply(JSON.stringify({}))
+    return undefined
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtube({ apiKey: "key" }), rss()],
+  })
+  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "@nobody")))
+  expect(error).toMatchObject({ _tag: "NotFound" })
+})
+
 test("A channel ID still resolves through its feed when YouTube answers with a captcha", async () => {
   const { http } = fakeHttp((url) => {
     if (url.pathname.startsWith("/channel/")) return reply("", 429)

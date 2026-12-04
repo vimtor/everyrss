@@ -88,7 +88,8 @@ const { body } = await Effect.runPromise(engine.render(source, "rss.xml", selfUr
 ```
 
 - **Providers** turn links into sources and fetch their items. `youtube()` reads YouTube's public
-  feeds, without an API key. `youtube({ lists: ["videos"] })` fetches only long-form videos, in one
+  feeds, without an API key. `youtube({ apiKey })` adds a YouTube Data API key, used only to look up
+  an `@handle` when YouTube answers its channel page with a captcha. `youtube({ lists: ["videos"] })` fetches only long-form videos, in one
   request. `spotify()` uses the Spotify Web API.
 - **Steps** run after every refresh, in order. Return `null` from `transform()` to drop an item.
 - **Formats** render a feed. A format's `file` is the last part of its address.

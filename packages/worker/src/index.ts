@@ -14,6 +14,7 @@ import landing from "./landing.html"
 type Bindings = Env & {
   readonly SPOTIFY_CLIENT_ID?: string
   readonly SPOTIFY_CLIENT_SECRET?: string
+  readonly YOUTUBE_API_KEY?: string
 }
 
 const day = 86_400_000
@@ -36,7 +37,10 @@ function setup(env: Bindings) {
   const engine = createEngine({
     store: database.store,
     plugins: [
-      youtube({ lists: ["videos"] }),
+      youtube({
+        lists: ["videos"],
+        ...(env.YOUTUBE_API_KEY ? { apiKey: env.YOUTUBE_API_KEY } : {}),
+      }),
       ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
         ? [
             spotify({
@@ -223,49 +227,99 @@ const refresh = (env: Bindings) =>
     const { database, engine } = instance(env)
     const now = yield* Clock.currentTimeMillis
     const due = yield* database.due(now, Number(env.REFRESH_BATCH))
-    yield* Effect.forEach(
+    const results = yield* Effect.forEach(
       due,
       (source) =>
         engine.refresh(source).pipe(
           Effect.matchEffect({
-            onFailure: (error) => database.failed(source.id, source.failures, error.message, now),
-            onSuccess: () => Effect.void,
+            onFailure: (error) =>
+              database
+                .failed(source.id, source.failures, error.message, now)
+                .pipe(Effect.as(`${source.provider}/${source.key}: ${error.message}`)),
+            onSuccess: () => Effect.succeed(null),
           }),
         ),
-      { concurrency: 6, discard: true },
+      { concurrency: 6 },
     )
     yield* database.evict(now - 30 * day)
-  }).pipe(Effect.ignore)
+    return { due: due.length, errors: results.filter((result) => result !== null) }
+  }).pipe(Effect.orElseSucceed(() => ({ due: 0, errors: ["refresh did not run"] })))
+
+// Workers Logs indexes the fields of JSON lines, so each request and refresh writes one.
+const write = (line: Record<string, unknown>) => {
+  // @effect-diagnostics-next-line prefer-schema-over-json:off
+  const text = JSON.stringify(line)
+  console.log(text)
+}
+
+function kind(url: URL, provider: string | undefined) {
+  if (provider) return "feed"
+  if (prefixed.test(url.pathname) || url.searchParams.has("url")) return "locate"
+  return url.pathname === "/" ? "home" : "other"
+}
+
+// Feed readers often report their subscriber count in the user agent, like
+// "Feedly/1.0 (+http://feedly.com; 12 subscribers)".
+function log(request: Request, response: Response) {
+  const url = new URL(request.url)
+  const agent = request.headers.get("user-agent") ?? ""
+  const segments = url.pathname.slice(1).split("/")
+  const provider = segments[0] === "youtube" || segments[0] === "spotify" ? segments[0] : undefined
+  const subscribers = /(\d+)\s+(?:subscribers|readers)/i.exec(agent)?.[1]
+  write({
+    event: kind(url, provider),
+    path: url.pathname,
+    provider,
+    format: provider ? (segments[2] ?? "rss") : undefined,
+    status: response.status,
+    // The landing page's dial loads its stations' feeds; those aren't subscribers.
+    landing: request.headers.get("referer")?.startsWith(url.origin) === true,
+    reader: agent.split(/[\s/;(]/)[0]?.slice(0, 40) || undefined,
+    subscribers: subscribers === undefined ? undefined : Number(subscribers),
+    country: request.cf?.country,
+  })
+}
+
+async function route(request: Request, env: Bindings, context: ExecutionContext) {
+  if (request.method !== "GET" && request.method !== "HEAD") return text("Method not allowed", 405)
+  const url = new URL(request.url)
+  if (url.pathname === "/health") return text("ok", 200)
+  if (url.pathname === "/") {
+    const link = url.searchParams.get("url")
+    return link === null ? home(request) : locate(request, env, link)
+  }
+  const file = files[url.pathname]
+  if (file)
+    return new Response(file[0], {
+      headers: { "content-type": file[1], "cache-control": file[2] },
+    })
+  if (prefixed.test(url.pathname)) {
+    const link = (url.pathname.slice(1) + url.search).replace(/^https?:\/\/?/, "https://")
+    return locate(request, env, link.startsWith("https://") ? link : `https://${link}`)
+  }
+  const segments = url.pathname.slice(1).split("/")
+  if (
+    segments.length < 2 ||
+    segments.length > 3 ||
+    segments.some((segment) => !URL.canParse(`x:${segment}`))
+  )
+    return text("Not found", 404)
+  return feed(request, env, context, segments)
+}
 
 export default {
   async fetch(request, env, context) {
-    if (request.method !== "GET" && request.method !== "HEAD")
-      return text("Method not allowed", 405)
-    const url = new URL(request.url)
-    if (url.pathname === "/health") return text("ok", 200)
-    if (url.pathname === "/") {
-      const link = url.searchParams.get("url")
-      return link === null ? home(request) : locate(request, env, link)
-    }
-    const file = files[url.pathname]
-    if (file)
-      return new Response(file[0], {
-        headers: { "content-type": file[1], "cache-control": file[2] },
-      })
-    if (prefixed.test(url.pathname)) {
-      const link = (url.pathname.slice(1) + url.search).replace(/^https?:\/\/?/, "https://")
-      return locate(request, env, link.startsWith("https://") ? link : `https://${link}`)
-    }
-    const segments = url.pathname.slice(1).split("/")
-    if (
-      segments.length < 2 ||
-      segments.length > 3 ||
-      segments.some((segment) => !URL.canParse(`x:${segment}`))
-    )
-      return text("Not found", 404)
-    return feed(request, env, context, segments)
+    const response = await route(request, env, context)
+    const path = new URL(request.url).pathname
+    if (path !== "/health" && !files[path]) log(request, response)
+    return response
   },
   async scheduled(_controller, env, context) {
-    context.waitUntil(Effect.runPromise(refresh(env)))
+    context.waitUntil(
+      Effect.runPromise(refresh(env)).then(
+        ({ due, errors }) =>
+          due > 0 && write({ event: "refresh", due, failed: errors.length, errors }),
+      ),
+    )
   },
 } satisfies ExportedHandler<Bindings>

@@ -36,6 +36,22 @@ const Atom = Schema.Struct({
   }),
 })
 const OEmbed = Schema.fromJsonString(Schema.Struct({ author_url: Schema.String }))
+const Thumbnail = Schema.optionalKey(Schema.Struct({ url: Schema.String }))
+const Channels = Schema.fromJsonString(
+  Schema.Struct({
+    items: Schema.optionalKey(
+      Schema.Array(
+        Schema.Struct({
+          id: Schema.String,
+          snippet: Schema.Struct({
+            title: Schema.String,
+            thumbnails: Schema.optionalKey(Schema.Struct({ high: Thumbnail, default: Thumbnail })),
+          }),
+        }),
+      ),
+    ),
+  }),
+)
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -144,7 +160,38 @@ const fromFeed = Effect.fn("youtube.fromFeed")(function* (id: string, context: P
   return { key: id, url: channelUrl(id), name, image: null, links: [] }
 })
 
-const resolve = Effect.fn("youtube.resolve")(function* (url: URL, context: PluginContext) {
+/** A handle through the YouTube Data API, for when the channel page is behind a captcha. */
+const fromApi = Effect.fn("youtube.fromApi")(function* (
+  handle: string,
+  apiKey: string,
+  context: PluginContext,
+) {
+  const response = yield* context.http.get(
+    `https://www.googleapis.com/youtube/v3/channels?part=snippet&forHandle=${encodeURIComponent(handle)}&key=${encodeURIComponent(apiKey)}`,
+  )
+  if (response.status !== 200) return yield* failure(response, yield* context.now, "Channel")
+  const result = yield* Schema.decodeEffect(Channels)(response.text).pipe(
+    Effect.mapError(() => new UpstreamError({ message: "YouTube returned an unexpected channel" })),
+  )
+  const channel = result.items?.[0]
+  if (channel === undefined || !channelPattern.test(channel.id))
+    return yield* new NotFound({ message: "Channel not found on YouTube" })
+  const thumbnails = channel.snippet.thumbnails
+  const image = thumbnails?.high?.url ?? thumbnails?.default?.url
+  return {
+    key: channel.id,
+    url: channelUrl(channel.id),
+    name: channel.snippet.title,
+    image: image?.startsWith("https://") ? image : null,
+    links: [],
+  }
+})
+
+const resolve = Effect.fn("youtube.resolve")(function* (
+  url: URL,
+  context: PluginContext,
+  apiKey: string | undefined,
+) {
   let page = url
   const video = videoId(url)
   if (video !== undefined) {
@@ -166,8 +213,15 @@ const resolve = Effect.fn("youtube.resolve")(function* (url: URL, context: Plugi
   // YouTube sometimes answers servers with a captcha. The channel's feed still names it.
   if (response.status !== 200 && known !== undefined && response.status !== 404)
     return yield* fromFeed(known, context)
-  if (response.status !== 200) return yield* failure(response, yield* context.now, "Channel")
+  // A handle has no feed of its own, but the Data API can look it up.
+  const handle = /^\/(@[^/]+)/.exec(page.pathname)?.[1]
+  const fallback = apiKey !== undefined && handle !== undefined && response.status !== 404
+  if (response.status !== 200)
+    return yield* fallback
+      ? fromApi(decodeURIComponent(handle), apiKey, context)
+      : failure(response, yield* context.now, "Channel")
   const channel = parseChannelPage(response.text)
+  if (!channel && fallback) return yield* fromApi(decodeURIComponent(handle), apiKey, context)
   if (!channel)
     return yield* new UpstreamError({ message: "Could not read the YouTube channel page" })
   return {
@@ -182,9 +236,14 @@ const resolve = Effect.fn("youtube.resolve")(function* (url: URL, context: Plugi
 export interface YouTubeOptions {
   /** Which of a channel's lists to fetch. Each list is one request per refresh. Default: all. */
   readonly lists?: readonly YouTubeList[]
+  /**
+   * A YouTube Data API key, used only to look up a handle when YouTube answers the channel page
+   * with a captcha. Optional: everything else uses public feeds.
+   */
+  readonly apiKey?: string
 }
 
-/** YouTube channels through their public feeds, without an API key. */
+/** YouTube channels through their public feeds. An API key is an optional fallback. */
 export function youtube(options: YouTubeOptions = {}) {
   const selected = options.lists ?? (["videos", "shorts", "live"] as const)
   const fetchList = Effect.fn("youtube.fetchList")(function* (
@@ -221,7 +280,7 @@ export function youtube(options: YouTubeOptions = {}) {
         return new URL(`https://www.youtube.com/@${encodeURIComponent(ref.slice(1))}`)
       return undefined
     },
-    resolve,
+    resolve: (url, context) => resolve(url, context, options.apiKey),
     fetch: (source, context) =>
       Effect.forEach(selected, (list) => fetchList(source, list, context), {
         concurrency: "unbounded",

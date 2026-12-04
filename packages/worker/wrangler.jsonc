@@ -9,7 +9,8 @@
   "minify": true,
   "rules": [
     { "type": "Text", "globs": ["**/*.html"], "fallthrough": true },
-    { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": true },
+    { "type": "Text", "globs": ["**/*.svg"], "fallthrough": true },
+    { "type": "Data", "globs": ["**/*.woff2", "**/*.png"], "fallthrough": true },
   ],
   "d1_databases": [
     {

@@ -4,6 +4,8 @@ import type { EveryRssError, StoredSource } from "@everyrss/core"
 import { json, matter, rss } from "@everyrss/core/formats"
 import { spotify } from "@everyrss/core/spotify"
 import { hideLiveStreams, hideShorts, youtube } from "@everyrss/core/youtube"
+import appleTouchIcon from "../assets/apple-touch-icon.png"
+import favicon from "../assets/favicon.svg"
 import openMonoBold from "../assets/OpenMono-Bold.woff2"
 import openMonoRegular from "../assets/OpenMono-Regular.woff2"
 import { d1 } from "./d1.ts"
@@ -197,9 +199,15 @@ async function locate(request: Request, env: Bindings, link: string) {
 const prefixed =
   /^\/(?:https?:\/\/?|(?:www\.|m\.|music\.)?youtube\.com\/|youtu\.be\/|open\.spotify\.com\/)/
 
-const fonts: Record<string, ArrayBuffer> = {
-  "/fonts/OpenMono-Regular.woff2": openMonoRegular,
-  "/fonts/OpenMono-Bold.woff2": openMonoBold,
+const files: Record<string, [body: ArrayBuffer | string, type: string, cache: string]> = {
+  "/fonts/OpenMono-Regular.woff2": [
+    openMonoRegular,
+    "font/woff2",
+    "public, max-age=31536000, immutable",
+  ],
+  "/fonts/OpenMono-Bold.woff2": [openMonoBold, "font/woff2", "public, max-age=31536000, immutable"],
+  "/favicon.svg": [favicon, "image/svg+xml", "public, max-age=86400"],
+  "/apple-touch-icon.png": [appleTouchIcon, "image/png", "public, max-age=86400"],
 }
 
 function home(request: Request) {
@@ -239,13 +247,10 @@ export default {
       const link = url.searchParams.get("url")
       return link === null ? home(request) : locate(request, env, link)
     }
-    const font = fonts[url.pathname]
-    if (font)
-      return new Response(font, {
-        headers: {
-          "content-type": "font/woff2",
-          "cache-control": "public, max-age=31536000, immutable",
-        },
+    const file = files[url.pathname]
+    if (file)
+      return new Response(file[0], {
+        headers: { "content-type": file[1], "cache-control": file[2] },
       })
     if (prefixed.test(url.pathname)) {
       const link = (url.pathname.slice(1) + url.search).replace(/^https?:\/\/?/, "https://")

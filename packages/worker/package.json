@@ -8,8 +8,8 @@
     "types": "wrangler types"
   },
   "dependencies": {
-    "@everyrss/core": "workspace:*",
-    "effect": "4.2.0"
+    "effect": "4.2.0",
+    "everyrss-core": "workspace:*"
   },
   "devDependencies": {
     "wrangler": "4.129.0"

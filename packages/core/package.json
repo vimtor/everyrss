@@ -1,5 +1,5 @@
 {
-  "name": "@everyrss/core",
+  "name": "everyrss-core",
   "version": "0.1.0",
   "description": "Turn YouTube channels and Spotify shows into feeds, with plugins for filters and formats",
   "keywords": [

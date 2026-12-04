@@ -23,7 +23,7 @@
   },
   "type": "module",
   "dependencies": {
-    "@everyrss/core": "workspace:*",
-    "effect": "^4.2.0"
+    "effect": "^4.2.0",
+    "everyrss-core": "workspace:*"
   }
 }

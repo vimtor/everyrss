@@ -1,6 +1,6 @@
 # everyrss
 
-- `packages/core` (`@everyrss/core`): the engine and built-in plugins. No Cloudflare or database code.
+- `packages/core` (`everyrss-core`): the engine and built-in plugins. No Cloudflare or database code.
 - `packages/worker`: everyrss.com on Cloudflare Workers and D1. Routes, limits, scheduled refresh, edge cache.
 - `packages/cli` (`everyrss`): prints a feed locally with the in-memory store.
 - Plugins register providers (sources), steps (filters and transforms) and formats. Keep new behaviour a plugin.

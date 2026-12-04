@@ -1,9 +1,9 @@
 import { parseArgs } from "node:util"
 import { Effect } from "effect"
-import { createEngine, memoryStore } from "@everyrss/core"
-import { json, matter, rss } from "@everyrss/core/formats"
-import { spotify } from "@everyrss/core/spotify"
-import { hideLiveStreams, hideShorts, youtube } from "@everyrss/core/youtube"
+import { createEngine, memoryStore } from "everyrss-core"
+import { json, matter, rss } from "everyrss-core/formats"
+import { spotify } from "everyrss-core/spotify"
+import { hideLiveStreams, hideShorts, youtube } from "everyrss-core/youtube"
 
 const help = `Usage: everyrss <url> [options]
 

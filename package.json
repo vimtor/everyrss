@@ -11,7 +11,8 @@
     "check": "oxlint --type-aware --type-check",
     "format": "oxfmt",
     "test": "bun test packages",
-    "cli": "bun packages/cli/src/index.ts",
+    "cli": "bun packages/cli/src/bin.ts",
+    "release": "bun scripts/release.ts",
     "db:migrate": "bun run --cwd packages/worker db:migrate",
     "types": "bun run --cwd packages/worker types"
   },

@@ -1,4 +1,3 @@
-#!/usr/bin/env bun
 import { parseArgs } from "node:util"
 import { Effect } from "effect"
 import { createEngine, memoryStore } from "@everyrss/core"
@@ -36,6 +35,13 @@ export async function main(
   const [link] = positionals
   if (values.help || link === undefined)
     return { output: help, code: link === undefined && !values.help ? 1 : 0 }
+  const spotifyCredentials = env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
+  if (!spotifyCredentials && URL.canParse(link) && new URL(link).hostname === "open.spotify.com")
+    return {
+      output:
+        "everyrss: Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment\n",
+      code: 1,
+    }
   const engine = createEngine({
     store: memoryStore(),
     plugins: [
@@ -67,10 +73,4 @@ export async function main(
       onSuccess: (output) => ({ output: `${output}\n`, code: 0 }),
     }),
   )
-}
-
-if (import.meta.main) {
-  const result = await main(Bun.argv.slice(2), Bun.env)
-  ;(result.code === 0 ? process.stdout : process.stderr).write(result.output)
-  process.exitCode = result.code
 }

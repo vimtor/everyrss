@@ -2,9 +2,24 @@
   "name": "everyrss",
   "version": "0.1.0",
   "description": "Print a feed for any YouTube channel or Spotify show",
+  "keywords": [
+    "feed",
+    "json-feed",
+    "podcast",
+    "rss",
+    "spotify",
+    "youtube"
+  ],
+  "homepage": "https://everyrss.com",
+  "bugs": "https://github.com/vimtor/everyrss/issues",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vimtor/everyrss.git",
+    "directory": "packages/cli"
+  },
   "bin": {
-    "everyrss": "./src/index.ts"
+    "everyrss": "./src/bin.ts"
   },
   "type": "module",
   "dependencies": {

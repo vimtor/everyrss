@@ -52,13 +52,13 @@ bunx everyrss https://www.youtube.com/@3blue1brown
 bunx everyrss https://youtu.be/aircAruvnKk --format feed.json --shorts
 ```
 
-It runs everything locally and prints the feed. Spotify needs `SPOTIFY_CLIENT_ID` and
+`npx everyrss` works too. It runs everything locally and prints the feed. Spotify needs `SPOTIFY_CLIENT_ID` and
 `SPOTIFY_CLIENT_SECRET` from a [Spotify app](https://developer.spotify.com/dashboard).
 
 ## Engine
 
-`@everyrss/core` is the engine behind everyrss.com. Plugins add sources, steps that filter or change
-items, and formats:
+`@everyrss/core` is the engine behind everyrss.com (`npm install @everyrss/core effect`). Plugins add
+sources, steps that filter or change items, and formats:
 
 ```ts
 import { Effect } from "effect"

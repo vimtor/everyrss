@@ -2,7 +2,22 @@
   "name": "@everyrss/core",
   "version": "0.1.0",
   "description": "Turn YouTube channels and Spotify shows into feeds, with plugins for filters and formats",
+  "keywords": [
+    "feed",
+    "json-feed",
+    "podcast",
+    "rss",
+    "spotify",
+    "youtube"
+  ],
+  "homepage": "https://everyrss.com",
+  "bugs": "https://github.com/vimtor/everyrss/issues",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/vimtor/everyrss.git",
+    "directory": "packages/core"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

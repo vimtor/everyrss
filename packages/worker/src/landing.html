@@ -408,6 +408,7 @@ free, no accounts. paste the address into any feed reader.</pre>
         pos = resting ? target : ratio * (width - 1)
       }
 
+      const live = (station) => Boolean(station.data?.items?.length)
       const nearest = () => {
         let best = stations[0]
         for (const s of stations) if (Math.abs(s.col - pos) < Math.abs(best.col - pos)) best = s
@@ -511,14 +512,17 @@ free, no accounts. paste the address into any feed reader.</pre>
         if (now - lastNoise < 80) return
         lastNoise = now
         const { station, distance } = nearest()
-        const clarity = Math.max(0, 1 - distance / 7) ** 2
-        const title = station.data?.items?.[0]?.title ?? "~".repeat(24)
+        // A station whose feed hasn't loaded yet is only static.
+        const clarity = live(station) ? Math.max(0, 1 - distance / 7) ** 2 : 0
+        const title = station.data?.items?.[0]?.title ?? "x".repeat(28)
         // The channel name doubles as the signal: it fades in and sharpens as you close in.
         const name =
           '<span class="name" style="opacity:' +
           (0.2 + clarity * 0.8).toFixed(2) +
           '">' +
-          [...nameOf(station)].map((c) => (Math.random() < clarity ? esc(c) : glyph())).join("") +
+          [...(nameOf(station) || "x".repeat(10))]
+            .map((c) => (Math.random() < clarity ? esc(c) : glyph()))
+            .join("") +
           "</span>  "
         const line =
           name +
@@ -595,14 +599,15 @@ free, no accounts. paste the address into any feed reader.</pre>
         const step = target - pos
         pos += Math.sign(step) * Math.min(Math.abs(step), Math.abs(step) * 0.35 + 0.08, 3)
         const { station, distance } = nearest()
-        const next = Math.round(pos) === station.col && Math.abs(step) < 0.5 ? station : null
+        const next =
+          live(station) && Math.round(pos) === station.col && Math.abs(step) < 0.5 ? station : null
         if (next && next !== locked) {
           blip()
           lockedAt = performance.now()
         }
         locked = next
         render()
-        sound(distance)
+        sound(live(station) ? distance : 7)
         requestAnimationFrame(frame)
       }
 
@@ -669,61 +674,68 @@ free, no accounts. paste the address into any feed reader.</pre>
         clearTimeout(timer)
         timer = setTimeout(async () => {
           const result = await convert(e.target.value)
-          out.innerHTML = !result
-            ? ""
-            : result.error
-              ? '<div class="dim">' + result.error + "</div>"
-              : formats(result.path)
-                  .map(
-                    (f) =>
-                      '<div><a href="/' +
-                      f.path +
-                      '">' +
-                      f.url +
-                      '</a> <span class="dim">' +
-                      f.label +
-                      "</span></div>",
-                  )
-                  .join("")
-          if (!result || result.error) return
+          if (!result || result.error) {
+            out.innerHTML = result ? '<div class="dim">' + result.error + "</div>" : ""
+            return
+          }
           const pasted = e.target.value
-          load({ path: result.path }).then((data) => {
-            const related = data?._everyrss?.related ?? []
-            if (e.target.value !== pasted) return
-            out.insertAdjacentHTML(
-              "beforeend",
-              related
-                .slice(0, 3)
-                .map(
-                  (path) =>
-                    '<div><a href="/' +
-                    path +
-                    '">everyrss.com/' +
-                    path +
-                    '</a> <span class="dim">' +
-                    ({ youtube: "YouTube", spotify: "Spotify" }[path.split("/")[0]] ??
-                      path.split("/")[0]) +
-                    "</span></div>",
-                )
-                .join(""),
-            )
-          })
-          // A pasted link takes the spot at the far right of the dial, replacing the last one.
+          out.innerHTML = ""
+          // A pasted link takes the spot at the far right of the dial, replacing the last one,
+          // and stays static until its feed is found.
           let station = stations.find((s) => s.path === result.path)
           if (!station) {
             const previous = stations.findIndex((s) => s.yours)
             if (previous >= 0) stations.splice(previous, 1)
-            station = { path: result.path, name: "yours", label: "yours", yours: true }
+            station = { path: result.path, name: "", label: "", yours: true }
             stations.push(station)
             layout()
-            load(station).then((data) => {
-              if (!data) return
-              station.name = data.title
-              station.label = (data.title.split(/\s+/)[0] || "yours").toLowerCase().slice(0, 12)
-              layout()
-            })
           }
           move(station.col)
+          const data = await load(station)
+          if (e.target.value !== pasted) return
+          if (!data) {
+            feeds.delete(station.path)
+            // Nothing to tune to: drop its mark and leave the needle in the static.
+            if (station.yours) {
+              stations.splice(stations.indexOf(station), 1)
+              layout()
+            }
+            out.innerHTML = '<div class="dim">Couldn\'t find that channel</div>'
+            return
+          }
+          if (station.yours) {
+            station.name = data.title
+            station.label = (data.title.split(/\s+/)[0] || "").toLowerCase().slice(0, 12)
+            layout()
+          }
+          const related = data._everyrss?.related ?? []
+          out.innerHTML =
+            formats(result.path)
+              .map(
+                (f) =>
+                  '<div><a href="/' +
+                  f.path +
+                  '">' +
+                  f.url +
+                  '</a> <span class="dim">' +
+                  f.label +
+                  "</span></div>",
+              )
+              .join("") +
+            related
+              .slice(0, 3)
+              .map(
+                (path) =>
+                  '<div><a href="/' +
+                  path +
+                  '">everyrss.com/' +
+                  path +
+                  '</a> <span class="dim">' +
+                  ({ youtube: "YouTube", spotify: "Spotify" }[path.split("/")[0]] ??
+                    path.split("/")[0]) +
+                  "</span></div>",
+              )
+              .join("")
         }, 300)
       })
 

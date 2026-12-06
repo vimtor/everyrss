@@ -1,12 +1,19 @@
 import { Effect, Schema } from "effect"
-import { NotFound } from "./errors.ts"
+import { InvalidInput, NotFound } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
 import { fetchHttp } from "./http.ts"
 import type { Http } from "./http.ts"
-import { registry } from "./plugin.ts"
-import type { Plugin, PluginContext, Provider, Step } from "./plugin.ts"
+import type {
+  FeedDefinition,
+  FeedStep,
+  Format,
+  Plugin,
+  PluginContext,
+  Provider,
+  Step,
+} from "./plugin.ts"
 import { Item } from "./schema.ts"
-import type { Source, StoredSource } from "./schema.ts"
+import type { Feed, Source, StoredSource } from "./schema.ts"
 import type { Store } from "./store.ts"
 
 export interface EngineOptions {
@@ -23,12 +30,77 @@ export interface OpenOptions {
   readonly beforeCreate?: Effect.Effect<void, EveryRssError>
 }
 
-const SavedResult = Schema.fromJsonString(Schema.NullOr(Item))
-const decodeResult = Schema.decodeSync(SavedResult)
+/** A custom feed with its sources opened and its items merged, ready to render. */
+export interface CustomFeed {
+  readonly definition: FeedDefinition
+  readonly sources: readonly StoredSource[]
+  readonly items: readonly Item[]
+}
+
+const SavedResult = Schema.fromJsonString(
+  Schema.Struct({ item: Schema.NullOr(Item), at: Schema.Finite }),
+)
+const decodeResult = Schema.decodeUnknownOption(SavedResult)
 const encodeResult = Schema.encodeSync(SavedResult)
 
 const newestFirst = (a: Item, b: Item) =>
   b.publishedAt - a.publishedAt || a.key.localeCompare(b.key)
+
+function registry(plugins: readonly Plugin[]) {
+  const unique = <A>(entries: readonly A[], name: (entry: A) => string, kind: string) => {
+    const map = new Map<string, A>()
+    for (const entry of entries) {
+      if (map.has(name(entry)))
+        throw new InvalidInput({ message: `Duplicate ${kind}: ${name(entry)}` })
+      map.set(name(entry), entry)
+    }
+    return map
+  }
+  unique(plugins, (plugin) => plugin.id, "plugin")
+  const providers = unique(
+    plugins.flatMap((plugin) => plugin.providers ?? []),
+    (provider) => provider.id,
+    "provider",
+  )
+  const scoped =
+    <A extends { readonly id: string }>(
+      pick: (plugin: Plugin) => readonly A[] | undefined,
+      kind: string,
+    ) =>
+    (list: readonly Plugin[]) => [
+      ...unique(
+        list.flatMap((plugin) =>
+          (pick(plugin) ?? []).map((entry) => ({ ...entry, id: `${plugin.id}/${entry.id}` })),
+        ),
+        (entry) => entry.id,
+        kind,
+      ).values(),
+    ]
+  const steps = scoped<Step>((plugin) => plugin.steps, "step")
+  const feedSteps = scoped<FeedStep>((plugin) => plugin.feedSteps, "feed step")
+  const formats = unique(
+    plugins.flatMap((plugin) => plugin.formats ?? []),
+    (format) => format.file,
+    "format",
+  )
+  const feeds = unique(
+    plugins.flatMap((plugin) => plugin.feeds ?? []),
+    (feed) => feed.id,
+    "feed",
+  )
+  const first = formats.values().next()
+  if (first.done) throw new InvalidInput({ message: "Install a format plugin, for example rss()" })
+  return {
+    providers,
+    steps: steps(plugins),
+    feedSteps: feedSteps(plugins),
+    formats,
+    feeds,
+    defaultFormat: first.value,
+    scopedSteps: steps,
+    scopedFeedSteps: feedSteps,
+  }
+}
 
 export function createEngine(options: EngineOptions) {
   const plugins = registry(options.plugins)
@@ -66,15 +138,20 @@ export function createEngine(options: EngineOptions) {
     }
     const key = (item: Item) => `${step.id}@${step.version}/${item.key}`
     const saved = yield* store.getResults(items.map(key))
+    const now = clock()
     const computed = new Map<string, string>()
     const results = yield* Effect.forEach(
       items,
       Effect.fnUntraced(function* (item) {
         const value = saved.get(key(item))
-        if (value !== undefined) return decodeResult(value)
-        const result = yield* step.apply(item, source, context)
-        computed.set(key(item), encodeResult(result))
-        return result
+        const result = value === undefined ? undefined : decodeResult(value)
+        const fresh =
+          result?._tag === "Some" &&
+          (step.freshFor === undefined || now - result.value.at < step.freshFor)
+        if (fresh && result?._tag === "Some") return result.value.item
+        const next = yield* step.apply(item, source, context)
+        computed.set(key(item), encodeResult({ item: next, at: now }))
+        return next
       }),
       { concurrency: 4 },
     )
@@ -82,20 +159,33 @@ export function createEngine(options: EngineOptions) {
     return results.filter((item) => item !== null)
   })
 
+  const runSteps = Effect.fn("engine.runSteps")(function* (
+    steps: readonly Step[],
+    feedSteps: readonly FeedStep[],
+    items: readonly Item[],
+    source: Source,
+  ) {
+    let feed = items
+    for (const step of steps) feed = yield* runStep(step, feed, source)
+    for (const step of feedSteps) feed = yield* step.apply(feed, [source], context)
+    return feed
+  })
+
   const refresh = Effect.fn("engine.refresh")(function* (source: StoredSource) {
     const upstream = yield* provider(source.provider)
     const fetched = yield* upstream.fetch(source, context)
     const byKey = new Map(source.items.map((item) => [item.key, item]))
-    for (const item of fetched.items) byKey.set(item.key, item)
+    if (!fetched.notModified) for (const item of fetched.items) byKey.set(item.key, item)
+    for (const key of fetched.removed ?? []) byKey.delete(key)
     const items = [...byKey.values()].sort(newestFirst).slice(0, upstream.retain ?? 100)
-    let feed: readonly Item[] = items
-    for (const step of plugins.steps) feed = yield* runStep(step, feed, source)
+    const feed = yield* runSteps(plugins.steps, plugins.feedSteps, items, source)
     const next: StoredSource = {
       ...source,
       name: fetched.name ?? source.name,
       image: fetched.image === undefined ? source.image : fetched.image,
       items,
       feed: feed.slice(0, limit),
+      validators: fetched.validators ?? source.validators,
       refreshedAt: clock(),
     }
     yield* store.putSource(next)
@@ -120,6 +210,7 @@ export function createEngine(options: EngineOptions) {
       links: resolved.links ?? [],
       items: [],
       feed: null,
+      validators: {},
       refreshedAt: null,
       createdAt: clock(),
     }
@@ -161,7 +252,46 @@ export function createEngine(options: EngineOptions) {
     return `${upstream.id}/${resolved.key}`
   })
 
-  const format = (file: string | undefined) =>
+  /** Opens a feed path like `youtube/@3blue1brown`, or any supported link. */
+  const openPath = Effect.fn("engine.openPath")(function* (
+    input: string,
+    openOptions: OpenOptions = {},
+  ) {
+    const path = URL.canParse(input) ? yield* locate(input, openOptions) : input
+    const slash = path.indexOf("/")
+    if (slash < 0) return yield* new NotFound({ message: `Not a feed path: ${input}` })
+    return yield* open(path.slice(0, slash), path.slice(slash + 1), openOptions)
+  })
+
+  /** A custom feed defined with `defineFeed()`, merging its sources' feeds. */
+  const feed = Effect.fn("engine.feed")(function* (id: string, openOptions: OpenOptions = {}) {
+    const definition = plugins.feeds.get(id)
+    if (!definition) return yield* new NotFound({ message: `Unknown feed ${id}` })
+    const sources = yield* Effect.forEach(
+      definition.sources,
+      (path) => openPath(path, openOptions),
+      {
+        concurrency: 4,
+      },
+    )
+    const steps = plugins.scopedSteps(definition.steps ?? [])
+    const feedSteps = plugins.scopedFeedSteps(definition.steps ?? [])
+    const perSource = yield* Effect.forEach(sources, (source) =>
+      runSteps(steps, [], source.feed ?? [], source),
+    )
+    let items: readonly Item[] = [
+      ...new Map(perSource.flat().map((item) => [item.key, item])).values(),
+    ].sort(newestFirst)
+    for (const step of feedSteps) items = yield* step.apply(items, sources, context)
+    const custom: CustomFeed = {
+      definition,
+      sources,
+      items: items.slice(0, definition.limit ?? limit),
+    }
+    return custom
+  })
+
+  const format = (file: string | undefined): Format | undefined =>
     file === undefined ? plugins.defaultFormat : plugins.formats.get(file)
 
   /** Feed paths for a source's links that a provider recognises without network access. */
@@ -179,30 +309,57 @@ export function createEngine(options: EngineOptions) {
     return [...paths]
   }
 
-  const render = (source: StoredSource, file: string | undefined, selfUrl: string) => {
+  const document = (target: StoredSource | CustomFeed, selfUrl: string): Feed => {
+    if ("definition" in target) {
+      const { definition } = target
+      return {
+        title: definition.title,
+        description: definition.description ?? `${definition.title}, via everyrss`,
+        link: definition.link ?? selfUrl,
+        image: definition.image ?? null,
+        items: target.items,
+        sources: target.sources,
+        related: [],
+        selfUrl,
+        now: clock(),
+      }
+    }
+    const name = plugins.providers.get(target.provider)?.name ?? target.provider
+    return {
+      title: target.name,
+      description: `${target.name} on ${name}, via everyrss`,
+      link: target.url,
+      image: target.image,
+      items: target.feed ?? [],
+      sources: [target],
+      related: related(target),
+      selfUrl,
+      now: clock(),
+    }
+  }
+
+  /** Renders a source's feed, or a custom feed, in one of the installed formats. */
+  const render = (target: StoredSource | CustomFeed, file: string | undefined, selfUrl: string) => {
     const found = format(file)
     if (!found) return Effect.fail(new NotFound({ message: `Unknown format ${file}` }))
     return Effect.sync(() => ({
       contentType: found.contentType,
       live: found.live === true,
-      body: found.render({
-        source,
-        items: source.feed ?? [],
-        related: related(source),
-        selfUrl,
-        now: clock(),
-      }),
+      body: found.render(document(target, selfUrl)),
     }))
   }
 
   return {
     providers: [...plugins.providers.keys()],
     formats: [...plugins.formats.keys()],
+    feeds: [...plugins.feeds.keys()],
     /** Whether a format renders differently on every request, so responses mustn't be cached. */
     live: (file: string | undefined) => format(file)?.live === true,
     open,
+    openPath,
     locate,
     refresh,
+    feed,
     render,
   }
 }

@@ -23,10 +23,8 @@ export function fakeHttp(route: Route) {
   const answer = (url: string, method: string, headers: Record<string, string>, body?: string) =>
     Effect.sync(() => {
       requests.push(`${method} ${url}`)
-      return (
-        route(new URL(url), { method, headers, ...(body === undefined ? {} : { body }) }) ??
-        reply("", 404)
-      )
+      const request = body === undefined ? { method, headers } : { method, headers, body }
+      return route(new URL(url), request) ?? reply("", 404)
     })
   const http: Http = {
     get: (url, headers = {}) => answer(url, "GET", { ...headers }),

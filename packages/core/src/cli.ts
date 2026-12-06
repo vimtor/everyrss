@@ -1,22 +1,29 @@
 import { parseArgs } from "node:util"
 import { Effect } from "effect"
-import { createEngine, memoryStore } from "./index.ts"
+import { createEngine, defineFeed } from "./index.ts"
 import { json, matter, rss } from "./formats.ts"
-import { spotify } from "./spotify.ts"
-import { hideLiveStreams, hideShorts, youtube } from "./youtube.ts"
+import { spotifyAPI } from "./spotify.ts"
+import { memoryStore } from "./store.ts"
+import { fallback } from "./utils.ts"
+import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "./youtube.ts"
 
-const help = `Usage: everyrss <url> [options]
+const help = `Usage: everyrss <url> [more urls] [options]
 
-Print the feed for a YouTube channel or Spotify show.
+Print the feed for a YouTube channel or Spotify show. Give several links to merge them into one feed.
 
 Options:
   --format <file>  rss.xml (default), feed.json or matter.xml
+  --title <title>  The merged feed's title. Default: everyrss
   --shorts         Include YouTube Shorts
   --live           Include YouTube livestreams
   -h, --help       Show this help
 
 Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment.
+With YOUTUBE_API_KEY set, YouTube falls back to its API when its public feeds fail.
 `
+
+// Links copied without their scheme, like youtube.com/@mkbhd, are fine too.
+const withScheme = (input: string) => (/^https?:\/\//.test(input) ? input : `https://${input}`)
 
 export async function main(
   argv: readonly string[],
@@ -27,18 +34,23 @@ export async function main(
     allowPositionals: true,
     options: {
       format: { type: "string", default: "rss.xml" },
+      title: { type: "string", default: "everyrss" },
       shorts: { type: "boolean", default: false },
       live: { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   })
-  const [input] = positionals
-  if (values.help || input === undefined)
-    return { output: help, code: input === undefined && !values.help ? 1 : 0 }
-  // Links copied without their scheme, like youtube.com/@mkbhd, are fine too.
-  const link = /^https?:\/\//.test(input) ? input : `https://${input}`
-  const spotifyCredentials = env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
-  if (!spotifyCredentials && URL.canParse(link) && new URL(link).hostname === "open.spotify.com")
+  if (values.help || positionals.length === 0)
+    return { output: help, code: positionals.length === 0 && !values.help ? 1 : 0 }
+  const links = positionals.map(withScheme)
+  const spotifyCredentials =
+    env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
+      ? { clientId: env.SPOTIFY_CLIENT_ID, clientSecret: env.SPOTIFY_CLIENT_SECRET }
+      : undefined
+  if (
+    !spotifyCredentials &&
+    links.some((link) => URL.canParse(link) && new URL(link).hostname === "open.spotify.com")
+  )
     return {
       output:
         "everyrss: Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment\n",
@@ -47,21 +59,28 @@ export async function main(
   const engine = createEngine({
     store: memoryStore(),
     plugins: [
-      youtube(),
-      ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
-        ? [spotify({ clientId: env.SPOTIFY_CLIENT_ID, clientSecret: env.SPOTIFY_CLIENT_SECRET })]
-        : []),
+      env.YOUTUBE_API_KEY
+        ? fallback([youtubeRSS(), youtubeAPI({ apiKey: env.YOUTUBE_API_KEY })])
+        : youtubeRSS(),
+      ...(spotifyCredentials ? [spotifyAPI(spotifyCredentials)] : []),
       ...(values.shorts ? [] : [hideShorts()]),
       ...(values.live ? [] : [hideLiveStreams()]),
+      ...(links.length > 1
+        ? [defineFeed({ id: "merged", title: values.title, sources: links })]
+        : []),
       rss(),
       json(),
       matter(),
     ],
   })
   const program = Effect.gen(function* () {
-    const path = yield* engine.locate(link)
-    const [provider = "", ...ref] = path.split("/")
-    const source = yield* engine.open(provider, ref.join("/"))
+    if (links.length > 1) {
+      const merged = yield* engine.feed("merged")
+      return (yield* engine.render(merged, values.format, `https://everyrss.com/${values.format}`))
+        .body
+    }
+    const path = yield* engine.locate(links[0] ?? "")
+    const source = yield* engine.openPath(path)
     const rendered = yield* engine.render(
       source,
       values.format,

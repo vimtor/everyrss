@@ -44,7 +44,7 @@ function failure(response: HttpReply, now: number) {
 const releaseDate = (value: string) => Date.parse(`${value}-01-01`.slice(0, 10) + "T00:00:00Z")
 
 /** Spotify shows through the Spotify Web API, with client credentials. */
-export function spotify(options: SpotifyOptions) {
+export function spotifyAPI(options: SpotifyOptions) {
   if (!options.clientId || !options.clientSecret)
     throw new InvalidInput({ message: "Spotify needs a client ID and secret" })
   const market = options.market ?? "US"
@@ -69,29 +69,39 @@ export function spotify(options: SpotifyOptions) {
     return token.value
   })
 
-  const get = <A>(path: string, schema: Schema.Decoder<A>, context: PluginContext) =>
+  const request = (path: string, context: PluginContext, etag?: string) =>
     Effect.gen(function* () {
       const url = `https://api.spotify.com/v1/${path}${path.includes("?") ? "&" : "?"}market=${market}`
-      let response = yield* context.http.get(url, {
-        authorization: `Bearer ${yield* accessToken(context)}`,
+      const send = Effect.gen(function* () {
+        const authorization = `Bearer ${yield* accessToken(context)}`
+        const headers =
+          etag === undefined ? { authorization } : { authorization, "if-none-match": etag }
+        return yield* context.http.get(url, headers)
       })
+      let response = yield* send
       if (response.status === 401) {
         token = undefined
-        response = yield* context.http.get(url, {
-          authorization: `Bearer ${yield* accessToken(context)}`,
-        })
+        response = yield* send
       }
-      if (response.status !== 200) return yield* failure(response, yield* context.now)
-      return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(response.text).pipe(
-        Effect.mapError(() => new UpstreamError({ message: "Spotify returned unexpected data" })),
-      )
+      if (response.status !== 200 && response.status !== 304)
+        return yield* failure(response, yield* context.now)
+      return response
     })
+
+  const decode = <A>(schema: Schema.Decoder<A>, text: string) =>
+    Schema.decodeEffect(Schema.fromJsonString(schema))(text).pipe(
+      Effect.mapError(() => new UpstreamError({ message: "Spotify returned unexpected data" })),
+    )
+
+  const get = <A>(path: string, schema: Schema.Decoder<A>, context: PluginContext) =>
+    request(path, context).pipe(Effect.flatMap((response) => decode(schema, response.text)))
 
   const reference = (url: URL) =>
     /^\/(?:intl-[a-zA-Z-]+\/)?(show|episode)\/([a-zA-Z0-9]{22})\/?$/.exec(url.pathname)
 
   const provider: Provider = {
     id: "spotify",
+    name: "Spotify",
     retain: 50,
     matches: (url) =>
       url.protocol === "https:" && url.hostname === "open.spotify.com" && reference(url) !== null,
@@ -116,7 +126,12 @@ export function spotify(options: SpotifyOptions) {
       }
     }),
     fetch: Effect.fn("spotify.fetch")(function* (source, context) {
-      const page = yield* get(`shows/${source.key}/episodes?limit=50`, Episodes, context)
+      // Spotify answers a repeat request for unchanged episodes with 304, by ETag.
+      const path = `shows/${source.key}/episodes?limit=50`
+      const response = yield* request(path, context, source.validators[path])
+      if (response.status === 304) return { items: [], notModified: true }
+      const etag = response.headers.etag
+      const page = yield* decode(Episodes, response.text)
       const items = page.items.flatMap((episode): Item[] =>
         episode === null
           ? []
@@ -135,8 +150,8 @@ export function spotify(options: SpotifyOptions) {
               },
             ],
       )
-      return { items }
+      return { items, validators: etag === undefined ? {} : { [path]: etag } }
     }),
   }
-  return definePlugin({ id: "spotify", providers: [provider] })
+  return definePlugin({ id: "spotify-api", providers: [provider] })
 }

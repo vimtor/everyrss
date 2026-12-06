@@ -5,7 +5,7 @@ import { $ } from "bun"
 const dir = new URL("../packages/core", import.meta.url).pathname
 const publish = process.argv.includes("--publish")
 const built = (path: string) => path.replace(/^\.\/src\//, "./").replace(/\.ts$/, "")
-const rewrite = (paths: Record<string, string>, to: (path: string) => unknown) =>
+const rewrite = <A>(paths: Record<string, string>, to: (path: string) => A) =>
   Object.fromEntries(Object.entries(paths).map(([key, path]) => [key, to(path)]))
 
 await $`rm -rf ${dir}/dist`

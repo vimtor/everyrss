@@ -37,13 +37,22 @@ export type Source = typeof Source.Type
 export interface StoredSource extends Source {
   readonly items: readonly Item[]
   readonly feed: readonly Item[] | null
+  /** Cache validators from the last refresh, such as ETags by URL, for conditional requests. */
+  readonly validators: Readonly<Record<string, string>>
   readonly refreshedAt: number | null
   readonly createdAt: number
 }
 
+/** What a format renders: one source's feed or a custom feed of several. */
 export interface Feed {
-  readonly source: Source
+  readonly title: string
+  readonly description: string
+  /** The page the feed is about, such as the channel. */
+  readonly link: string
+  readonly image: string | null
   readonly items: readonly Item[]
+  /** The sources in the feed: one for a source's own feed, any number for a custom feed. */
+  readonly sources: readonly Source[]
   /** Feed paths for the source's links that another provider supports, such as `spotify/4JH4tybY1zX6e5hjCwU6gF`. */
   readonly related: readonly string[]
   readonly selfUrl: string

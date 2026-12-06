@@ -1,0 +1,272 @@
+import { DateTime, Effect, Schema } from "effect"
+import { InvalidInput, NotFound, RateLimited, Unavailable, UpstreamError } from "./errors.ts"
+import type { HttpReply } from "./http.ts"
+import { definePlugin } from "./plugin.ts"
+import type { PluginContext, Provider } from "./plugin.ts"
+import type { Item } from "./schema.ts"
+import {
+  allLists,
+  channelPattern,
+  channelUrl,
+  kinds,
+  playlistId,
+  videoId,
+  videoUrl,
+  youtubeLinks,
+} from "./youtube-shared.ts"
+import type { YouTubeList } from "./youtube-shared.ts"
+
+const Thumbnail = Schema.optionalKey(Schema.Struct({ url: Schema.String }))
+const Thumbnails = Schema.optionalKey(
+  Schema.Struct({
+    default: Thumbnail,
+    medium: Thumbnail,
+    high: Thumbnail,
+    standard: Thumbnail,
+    maxres: Thumbnail,
+  }),
+)
+const Channels = Schema.Struct({
+  items: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        snippet: Schema.Struct({ title: Schema.String, thumbnails: Thumbnails }),
+      }),
+    ),
+  ),
+})
+const PlaylistItems = Schema.Struct({
+  items: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ contentDetails: Schema.Struct({ videoId: Schema.String }) })),
+  ),
+})
+const Videos = Schema.Struct({
+  items: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        snippet: Schema.Struct({
+          title: Schema.String,
+          description: Schema.optionalKey(Schema.String),
+          channelId: Schema.String,
+          channelTitle: Schema.String,
+          publishedAt: Schema.DateTimeUtcFromString,
+          thumbnails: Thumbnails,
+          liveBroadcastContent: Schema.optionalKey(Schema.String),
+        }),
+        contentDetails: Schema.optionalKey(
+          Schema.Struct({ duration: Schema.optionalKey(Schema.String) }),
+        ),
+        liveStreamingDetails: Schema.optionalKey(
+          Schema.Struct({ actualEndTime: Schema.optionalKey(Schema.String) }),
+        ),
+      }),
+    ),
+  ),
+})
+const ApiError = Schema.fromJsonString(
+  Schema.Struct({
+    error: Schema.Struct({
+      errors: Schema.optionalKey(Schema.Array(Schema.Struct({ reason: Schema.String }))),
+    }),
+  }),
+)
+
+type Thumbnails = { readonly [size: string]: { readonly url: string } | undefined } | undefined
+
+const image = (thumbnails: Thumbnails) => {
+  const url =
+    thumbnails?.maxres?.url ??
+    thumbnails?.standard?.url ??
+    thumbnails?.high?.url ??
+    thumbnails?.medium?.url ??
+    thumbnails?.default?.url
+  return url?.startsWith("https://") ? url : null
+}
+
+/** ISO 8601 durations such as PT1H2M3S, in milliseconds. */
+const duration = (value: string | undefined) => {
+  const match =
+    value === undefined ? null : /^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec(value)
+  if (!match) return null
+  const [days, hours, minutes, seconds] = match.slice(1).map((part) => Number(part ?? 0))
+  const total = (((days ?? 0) * 24 + (hours ?? 0)) * 60 + (minutes ?? 0)) * 60 + (seconds ?? 0)
+  return total > 0 ? total * 1000 : null
+}
+
+const chunks = <A>(values: readonly A[], size: number) =>
+  Array.from({ length: Math.ceil(values.length / size) }, (_, index) =>
+    values.slice(index * size, (index + 1) * size),
+  )
+
+const reasons = (response: HttpReply) => {
+  const parsed = Schema.decodeOption(ApiError)(response.text)
+  return parsed._tag === "Some"
+    ? (parsed.value.error.errors ?? []).map((error) => error.reason)
+    : []
+}
+
+function failure(response: HttpReply, what: string) {
+  const why = reasons(response)
+  if (response.status === 429 || why.some((reason) => /quota|rateLimit/i.test(reason)))
+    return new RateLimited({
+      message: "The YouTube API key is out of quota",
+      retryAfter: 3_600_000,
+    })
+  if (response.status === 400 || response.status === 401 || response.status === 403)
+    return new Unavailable({ message: "YouTube rejected the API key or request" })
+  if (response.status === 404) return new NotFound({ message: `${what} not found on YouTube` })
+  return new UpstreamError({ message: `The YouTube API returned ${response.status}` })
+}
+
+export interface YouTubeAPIOptions {
+  /** A YouTube Data API v3 key from Google Cloud. */
+  readonly apiKey: string
+  /** Which of a channel's lists to fetch. Each list is one quota unit per refresh. Default: all. */
+  readonly lists?: readonly YouTubeList[]
+}
+
+/**
+ * YouTube channels through the YouTube Data API: no captchas, 50 videos per list, durations and
+ * livestream status. Finding a channel costs 1 quota unit; a refresh costs 1 per list plus 1 or 2.
+ */
+export function youtubeAPI(options: YouTubeAPIOptions) {
+  if (!options.apiKey) throw new InvalidInput({ message: "youtubeAPI() needs an API key" })
+  const selected = options.lists ?? allLists
+
+  const get = <A>(path: string, schema: Schema.Decoder<A>, what: string, context: PluginContext) =>
+    Effect.gen(function* () {
+      const separator = path.includes("?") ? "&" : "?"
+      const response = yield* context.http.get(
+        `https://www.googleapis.com/youtube/v3/${path}${separator}key=${encodeURIComponent(options.apiKey)}`,
+      )
+      if (response.status !== 200) return yield* failure(response, what)
+      return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(response.text).pipe(
+        Effect.mapError(
+          () => new UpstreamError({ message: "The YouTube API returned unexpected data" }),
+        ),
+      )
+    })
+
+  const channel = Effect.fn("youtubeAPI.channel")(function* (
+    query: string,
+    context: PluginContext,
+  ) {
+    const result = yield* get(`channels?part=snippet&${query}`, Channels, "Channel", context)
+    const found = result.items?.[0]
+    if (!found || !channelPattern.test(found.id))
+      return yield* new NotFound({ message: "Channel not found on YouTube" })
+    return {
+      key: found.id,
+      url: channelUrl(found.id),
+      name: found.snippet.title,
+      image: image(found.snippet.thumbnails),
+      links: [],
+    }
+  })
+
+  const resolve = Effect.fn("youtubeAPI.resolve")(function* (url: URL, context: PluginContext) {
+    const video = videoId(url)
+    if (video !== undefined) {
+      const result = yield* get(
+        `videos?part=snippet&id=${encodeURIComponent(video)}`,
+        Videos,
+        "Video",
+        context,
+      )
+      const owner = result.items?.[0]?.snippet.channelId
+      if (owner === undefined) return yield* new NotFound({ message: "Video not found on YouTube" })
+      return yield* channel(`id=${owner}`, context)
+    }
+    const ref = youtubeLinks.ref(url)
+    if (ref?.startsWith("@")) return yield* channel(`forHandle=${encodeURIComponent(ref)}`, context)
+    if (ref !== undefined) return yield* channel(`id=${ref}`, context)
+    const user = /^\/user\/([^/]+)/.exec(url.pathname)?.[1]
+    if (user !== undefined)
+      return yield* channel(`forUsername=${encodeURIComponent(user)}`, context)
+    // Custom /c/ links have no API lookup; youtubeRSS() can read them in a fallback().
+    return yield* new Unavailable({ message: "The YouTube API can't look up this kind of link" })
+  })
+
+  const playlist = Effect.fn("youtubeAPI.playlist")(function* (
+    channelId: string,
+    list: YouTubeList,
+    context: PluginContext,
+  ) {
+    const result = yield* get(
+      `playlistItems?part=contentDetails&maxResults=50&playlistId=${playlistId(channelId, list)}`,
+      PlaylistItems,
+      "Playlist",
+      context,
+    ).pipe(
+      // A channel that never posted to a list has no playlist for it.
+      Effect.catchTag("NotFound", () => Effect.succeed({ items: [] })),
+    )
+    return (result.items ?? []).map((entry) => ({ id: entry.contentDetails.videoId, list }))
+  })
+
+  const provider: Provider = {
+    ...youtubeLinks,
+    resolve,
+    fetch: Effect.fn("youtubeAPI.fetch")(function* (source, context) {
+      const pages = yield* Effect.forEach(selected, (list) => playlist(source.key, list, context), {
+        concurrency: "unbounded",
+      })
+      // Shorts and livestreams also show up in uploads; the more specific list wins.
+      const listed = new Map<string, YouTubeList>()
+      for (const entry of pages.flat())
+        if (!listed.has(entry.id) || entry.list !== "videos") listed.set(entry.id, entry.list)
+      // Recheck up to 50 kept videos outside this page, so deleted ones leave the feed.
+      const kept = source.items
+        .map((item) => item.key.replace(/^youtube:/, ""))
+        .filter((id) => !listed.has(id))
+        .slice(-50)
+      const ids = [...listed.keys(), ...kept]
+      const details = yield* Effect.forEach(chunks(ids, 50), (batch) =>
+        get(
+          `videos?part=snippet,contentDetails,liveStreamingDetails&id=${batch.join(",")}`,
+          Videos,
+          "Video",
+          context,
+        ),
+      )
+      const found = new Map(
+        details.flatMap((page) => page.items ?? []).map((video) => [video.id, video]),
+      )
+      const previous = new Map(source.items.map((item) => [item.key, item]))
+      const items = ids.flatMap((id): Item[] => {
+        const video = found.get(id)
+        if (!video) return []
+        const list = listed.get(id)
+        const status = video.liveStreamingDetails?.actualEndTime
+          ? "ended"
+          : video.snippet.liveBroadcastContent === "live" ||
+              video.snippet.liveBroadcastContent === "upcoming"
+            ? video.snippet.liveBroadcastContent
+            : "none"
+        const kind = list ? kinds[list] : (previous.get(`youtube:${id}`)?.kind ?? "video")
+        return [
+          {
+            key: `youtube:${id}`,
+            url: videoUrl(id, list ?? (kind === "short" ? "shorts" : "videos")),
+            title: video.snippet.title,
+            description: video.snippet.description ?? "",
+            author: video.snippet.channelTitle,
+            publishedAt: DateTime.toEpochMillis(video.snippet.publishedAt),
+            duration:
+              status === "live" || status === "upcoming"
+                ? null
+                : duration(video.contentDetails?.duration),
+            image: image(video.snippet.thumbnails) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+            kind,
+            metadata: { youtube: { videoId: id, liveStatus: status } },
+          },
+        ]
+      })
+      const removed = ids.filter((id) => !found.has(id)).map((id) => `youtube:${id}`)
+      return items[0] ? { items, removed, name: items[0].author } : { items, removed }
+    }),
+  }
+  return definePlugin({ id: "youtube-api", providers: [provider] })
+}

@@ -14,6 +14,7 @@ export interface Store {
   putResults(entries: ReadonlyMap<string, string>): Effect.Effect<void, StorageError>
 }
 
+/** Keeps everything in memory, for scripts, tests and the CLI. */
 export function memoryStore(): Store {
   const aliases = new Map<string, string>()
   const sources = new Map<string, StoredSource>()
@@ -34,3 +35,12 @@ export function memoryStore(): Store {
       }),
   }
 }
+
+export {
+  d1Store,
+  schema,
+  type D1Options,
+  type SqlDatabase,
+  type SqlStatement,
+  type SqlValue,
+} from "./d1.ts"

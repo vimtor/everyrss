@@ -1,20 +1,16 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import {
-  createEngine,
-  definePlugin,
-  filter,
-  memoryStore,
-  transform,
-  Unavailable,
-} from "../src/index.ts"
-import type { Item, Provider } from "../src/index.ts"
+import { createEngine, defineFeed, Unavailable } from "../src/index.ts"
+import { definePlugin, filter, transform, transformFeed } from "../src/plugin.ts"
+import type { Fetched, Item, Provider } from "../src/plugin.ts"
+import { memoryStore } from "../src/store.ts"
 import { rss } from "../src/formats.ts"
 import { fakeHttp, item } from "./fixtures.ts"
 
 /** A provider whose upstream window is whatever `upstream` holds, like YouTube's latest 15. */
 function testProvider() {
-  const state = { upstream: [] as Item[], resolves: 0, fetches: 0 }
+  const upstream: Item[] = []
+  const state = { upstream, resolves: 0, fetches: 0 }
   const provider: Provider = {
     id: "test",
     retain: 4,
@@ -140,4 +136,102 @@ test("Plugins can't register the same provider, step or format twice", () => {
   expect(() => createEngine({ store: memoryStore(), plugins: [] })).toThrow(
     "Install a format plugin",
   )
+})
+
+test("Refreshes drop items upstream confirmed gone, keep the feed on 304, and save validators", async () => {
+  let next: Fetched = { items: [item("a", 1), item("b", 2)], validators: { page: "v1" } }
+  const seen: Record<string, string>[] = []
+  const provider: Provider = {
+    id: "test",
+    matches: () => true,
+    ref: () => "one",
+    url: () => new URL("https://test.example/c/one"),
+    resolve: () =>
+      Effect.succeed({ key: "one", url: "https://test.example", name: "One", image: null }),
+    fetch: (source) =>
+      Effect.sync(() => {
+        seen.push({ ...source.validators })
+        return next
+      }),
+  }
+  const engine = createEngine({
+    store: memoryStore(),
+    plugins: [definePlugin({ id: "test", providers: [provider] }), rss()],
+  })
+  let source = await Effect.runPromise(engine.open("test", "one"))
+  next = { items: [], notModified: true }
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["b", "a"])
+  expect(source.validators).toEqual({ page: "v1" })
+  next = { items: [item("c", 3)], removed: ["a"], validators: { page: "v2" } }
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["c", "b"])
+  expect(seen).toEqual([{}, { page: "v1" }, { page: "v1" }])
+})
+
+test("A saved step result is recomputed once it's older than freshFor", async () => {
+  let now = 0
+  let calls = 0
+  const { state, plugin } = testProvider()
+  const engine = createEngine({
+    store: memoryStore(),
+    now: () => now,
+    plugins: [
+      plugin,
+      transform(
+        (entry) => {
+          calls++
+          return entry
+        },
+        { id: "fresh", version: "1", freshFor: 1000 },
+      ),
+      rss(),
+    ],
+  })
+  state.upstream = [item("a", 1)]
+  let source = await Effect.runPromise(engine.open("test", "one"))
+  now = 500
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(calls).toBe(1)
+  now = 2000
+  await Effect.runPromise(engine.refresh(source))
+  expect(calls).toBe(2)
+})
+
+test("Feed steps see the whole feed, after the item steps", async () => {
+  const { state, engine } = engineWith(
+    transformFeed((items) => items.filter((entry, index) => index % 2 === 0)),
+  )
+  state.upstream = [item("a", 1), item("b", 2), item("c", 3)]
+  const source = await Effect.runPromise(engine.open("test", "one"))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["c", "a"])
+})
+
+test("A custom feed merges its sources newest first, with steps of its own", async () => {
+  const { state, plugin } = testProvider()
+  const engine = createEngine({
+    store: memoryStore(),
+    plugins: [
+      plugin,
+      defineFeed({
+        id: "mix",
+        title: "My mix",
+        sources: ["test/one", "https://test.example/c/two"],
+        steps: [filter((entry) => entry.key !== "skip")],
+        limit: 2,
+      }),
+      rss(),
+    ],
+  })
+  state.upstream = [item("a", 1), item("skip", 9), item("b", 4)]
+  const feed = await Effect.runPromise(engine.feed("mix"))
+  expect(feed.sources.map((source) => source.id)).toEqual(["test:one", "test:two"])
+  expect(feed.items.map((entry) => entry.key)).toEqual(["b", "a"])
+  const rendered = await Effect.runPromise(
+    engine.render(feed, undefined, "https://example.com/mix.xml"),
+  )
+  expect(rendered.body).toContain("<![CDATA[My mix]]>")
+  expect(await Effect.runPromise(Effect.flip(engine.feed("nope")))).toMatchObject({
+    _tag: "NotFound",
+  })
 })

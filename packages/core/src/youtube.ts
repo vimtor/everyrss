@@ -1,18 +1,24 @@
 import { DateTime, Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
-import { NotFound, RateLimited, retryAfter, UpstreamError } from "./errors.ts"
-import type { HttpReply } from "./http.ts"
+import { UpstreamError } from "./errors.ts"
 import { definePlugin, filter } from "./plugin.ts"
 import type { PluginContext, Provider } from "./plugin.ts"
-import type { Item, Source } from "./schema.ts"
+import type { Item } from "./schema.ts"
+import {
+  allLists,
+  channelUrl,
+  failure,
+  kinds,
+  playlistId,
+  videoId,
+  videoUrl,
+  youtubeLinks,
+} from "./youtube-shared.ts"
+import type { YouTubeList } from "./youtube-shared.ts"
 
-/** YouTube's generated playlists per channel: long-form uploads, Shorts and livestreams. */
-const lists = { videos: "UULF", shorts: "UUSH", live: "UULV" } as const
-export type YouTubeList = keyof typeof lists
-const kinds = { videos: "video", shorts: "short", live: "live" } as const
+export { youtubeAPI, type YouTubeAPIOptions } from "./youtube-api.ts"
+export type { YouTubeList } from "./youtube-shared.ts"
 
-const channelPattern = /^UC[\w-]{22}$/
-const hosts = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]
 // Skips the cookie consent interstitial that some regions get instead of the page.
 const pageHeaders = { cookie: "SOCS=CAI", "accept-language": "en" }
 
@@ -36,22 +42,6 @@ const Atom = Schema.Struct({
   }),
 })
 const OEmbed = Schema.fromJsonString(Schema.Struct({ author_url: Schema.String }))
-const Thumbnail = Schema.optionalKey(Schema.Struct({ url: Schema.String }))
-const Channels = Schema.fromJsonString(
-  Schema.Struct({
-    items: Schema.optionalKey(
-      Schema.Array(
-        Schema.Struct({
-          id: Schema.String,
-          snippet: Schema.Struct({
-            title: Schema.String,
-            thumbnails: Schema.optionalKey(Schema.Struct({ high: Thumbnail, default: Thumbnail })),
-          }),
-        }),
-      ),
-    ),
-  }),
-)
 
 const parser = new XMLParser({
   ignoreAttributes: false,
@@ -61,16 +51,6 @@ const parser = new XMLParser({
   parseAttributeValue: false,
   isArray: (_name, path) => path === "feed.entry",
 })
-
-function failure(response: HttpReply, now: number, what: string) {
-  if (response.status === 429 || response.status === 403)
-    return new RateLimited({
-      message: `YouTube is limiting requests (${response.status} on ${URL.canParse(response.url) ? new URL(response.url).pathname : "?"})`,
-      retryAfter: retryAfter(response.headers["retry-after"], now),
-    })
-  if (response.status === 404) return new NotFound({ message: `${what} not found on YouTube` })
-  return new UpstreamError({ message: `YouTube returned ${response.status}` })
-}
 
 const decodeEntities = (value: string) =>
   value
@@ -112,7 +92,7 @@ function sameAs(html: string) {
   )
 }
 
-const parsePlaylist = Effect.fn("youtube.parsePlaylist")(function* (
+const parsePlaylist = Effect.fn("youtubeRSS.parsePlaylist")(function* (
   text: string,
   list: YouTubeList,
 ) {
@@ -123,10 +103,7 @@ const parsePlaylist = Effect.fn("youtube.parsePlaylist")(function* (
   )
   return (feed.feed.entry ?? []).map((entry): Item => ({
     key: `youtube:${entry.videoId}`,
-    url:
-      list === "shorts"
-        ? `https://www.youtube.com/shorts/${entry.videoId}`
-        : `https://www.youtube.com/watch?v=${entry.videoId}`,
+    url: videoUrl(entry.videoId, list),
     title: entry.title,
     description: entry.group.description ?? "",
     author: entry.author.name,
@@ -138,15 +115,7 @@ const parsePlaylist = Effect.fn("youtube.parsePlaylist")(function* (
   }))
 })
 
-const videoId = (url: URL) => {
-  if (url.hostname === "youtu.be") return url.pathname.slice(1).split("/")[0] || undefined
-  if (url.pathname === "/watch") return url.searchParams.get("v") ?? undefined
-  return /^\/(?:shorts|live|embed)\/([\w-]+)/.exec(url.pathname)?.[1]
-}
-
-const channelUrl = (id: string) => `https://www.youtube.com/channel/${id}`
-
-const fromFeed = Effect.fn("youtube.fromFeed")(function* (id: string, context: PluginContext) {
+const fromFeed = Effect.fn("youtubeRSS.fromFeed")(function* (id: string, context: PluginContext) {
   const response = yield* context.http.get(
     `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`,
   )
@@ -160,38 +129,7 @@ const fromFeed = Effect.fn("youtube.fromFeed")(function* (id: string, context: P
   return { key: id, url: channelUrl(id), name, image: null, links: [] }
 })
 
-/** A handle through the YouTube Data API, for when the channel page is behind a captcha. */
-const fromApi = Effect.fn("youtube.fromApi")(function* (
-  handle: string,
-  apiKey: string,
-  context: PluginContext,
-) {
-  const response = yield* context.http.get(
-    `https://www.googleapis.com/youtube/v3/channels?part=snippet&forHandle=${encodeURIComponent(handle)}&key=${encodeURIComponent(apiKey)}`,
-  )
-  if (response.status !== 200) return yield* failure(response, yield* context.now, "Channel")
-  const result = yield* Schema.decodeEffect(Channels)(response.text).pipe(
-    Effect.mapError(() => new UpstreamError({ message: "YouTube returned an unexpected channel" })),
-  )
-  const channel = result.items?.[0]
-  if (channel === undefined || !channelPattern.test(channel.id))
-    return yield* new NotFound({ message: "Channel not found on YouTube" })
-  const thumbnails = channel.snippet.thumbnails
-  const image = thumbnails?.high?.url ?? thumbnails?.default?.url
-  return {
-    key: channel.id,
-    url: channelUrl(channel.id),
-    name: channel.snippet.title,
-    image: image?.startsWith("https://") ? image : null,
-    links: [],
-  }
-})
-
-const resolve = Effect.fn("youtube.resolve")(function* (
-  url: URL,
-  context: PluginContext,
-  apiKey: string | undefined,
-) {
+const resolve = Effect.fn("youtubeRSS.resolve")(function* (url: URL, context: PluginContext) {
   let page = url
   const video = videoId(url)
   if (video !== undefined) {
@@ -213,15 +151,8 @@ const resolve = Effect.fn("youtube.resolve")(function* (
   // YouTube sometimes answers servers with a captcha. The channel's feed still names it.
   if (response.status !== 200 && known !== undefined && response.status !== 404)
     return yield* fromFeed(known, context)
-  // A handle has no feed of its own, but the Data API can look it up.
-  const handle = /^\/(@[^/]+)/.exec(page.pathname)?.[1]
-  const fallback = apiKey !== undefined && handle !== undefined && response.status !== 404
-  if (response.status !== 200)
-    return yield* fallback
-      ? fromApi(decodeURIComponent(handle), apiKey, context)
-      : failure(response, yield* context.now, "Channel")
+  if (response.status !== 200) return yield* failure(response, yield* context.now, "Channel")
   const channel = parseChannelPage(response.text)
-  if (!channel && fallback) return yield* fromApi(decodeURIComponent(handle), apiKey, context)
   if (!channel)
     return yield* new UpstreamError({ message: "Could not read the YouTube channel page" })
   return {
@@ -233,26 +164,21 @@ const resolve = Effect.fn("youtube.resolve")(function* (
   }
 })
 
-export interface YouTubeOptions {
+export interface YouTubeRSSOptions {
   /** Which of a channel's lists to fetch. Each list is one request per refresh. Default: all. */
   readonly lists?: readonly YouTubeList[]
-  /**
-   * A YouTube Data API key, used only to look up a handle when YouTube answers the channel page
-   * with a captcha. Optional: everything else uses public feeds.
-   */
-  readonly apiKey?: string
 }
 
-/** YouTube channels through their public feeds. An API key is an optional fallback. */
-export function youtube(options: YouTubeOptions = {}) {
-  const selected = options.lists ?? (["videos", "shorts", "live"] as const)
-  const fetchList = Effect.fn("youtube.fetchList")(function* (
-    source: Source,
+/** YouTube channels through their public feeds: no API key, the latest 15 videos per list. */
+export function youtubeRSS(options: YouTubeRSSOptions = {}) {
+  const selected = options.lists ?? allLists
+  const fetchList = Effect.fn("youtubeRSS.fetchList")(function* (
+    channel: string,
     list: YouTubeList,
     context: PluginContext,
   ) {
     const response = yield* context.http.get(
-      `https://www.youtube.com/feeds/videos.xml?playlist_id=${lists[list]}${source.key.slice(2)}`,
+      `https://www.youtube.com/feeds/videos.xml?playlist_id=${playlistId(channel, list)}`,
     )
     // A channel that never posted to a list has no playlist for it.
     if (response.status === 404) return []
@@ -260,40 +186,57 @@ export function youtube(options: YouTubeOptions = {}) {
     return yield* parsePlaylist(response.text, list)
   })
   const provider: Provider = {
-    id: "youtube",
-    matches: (url) =>
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      (url.hostname === "youtu.be" || hosts.includes(url.hostname)),
-    ref: (url) => {
-      if (url.hostname === "youtu.be") return undefined
-      const handle = /^\/(@[^/]+)/.exec(url.pathname)?.[1]
-      if (handle !== undefined) return decodeURIComponent(handle).toLowerCase()
-      const id =
-        url.pathname === "/feeds/videos.xml"
-          ? url.searchParams.get("channel_id")
-          : /^\/channel\/([^/]+)/.exec(url.pathname)?.[1]
-      return id && channelPattern.test(id) ? id : undefined
-    },
-    url: (ref) => {
-      if (channelPattern.test(ref)) return new URL(channelUrl(ref))
-      if (/^@[^/?#\s]{1,100}$/.test(ref))
-        return new URL(`https://www.youtube.com/@${encodeURIComponent(ref.slice(1))}`)
-      return undefined
-    },
-    resolve: (url, context) => resolve(url, context, options.apiKey),
+    ...youtubeLinks,
+    resolve,
     fetch: (source, context) =>
-      Effect.forEach(selected, (list) => fetchList(source, list, context), {
+      Effect.forEach(selected, (list) => fetchList(source.key, list, context), {
         concurrency: "unbounded",
       }).pipe(
         Effect.map((results) => {
           const items = results.flat()
-          return { items, ...(items[0] ? { name: items[0].author } : {}) }
+          // The channel's name follows what its latest video says.
+          return items[0] ? { items, name: items[0].author } : { items }
         }),
       ),
   }
-  return definePlugin({ id: "youtube", providers: [provider] })
+  return definePlugin({ id: "youtube-rss", providers: [provider] })
 }
 
-export const hideShorts = () => filter((item) => item.kind !== "short", { id: "hide-shorts" })
-export const hideLiveStreams = () =>
-  filter((item) => item.kind !== "live", { id: "hide-live-streams" })
+export interface HideShortsOptions {
+  /** What to do with YouTube items not known to be a video, Short or livestream. Default: keep. */
+  readonly unknown?: "keep" | "drop"
+}
+
+/** Hides YouTube Shorts. Items from other providers pass through. */
+export const hideShorts = (options: HideShortsOptions = {}) =>
+  filter(
+    (item, source) =>
+      source.provider !== "youtube" ||
+      (item.kind !== "short" &&
+        (options.unknown !== "drop" || item.kind === "video" || item.kind === "live")),
+    { id: "hide-shorts" },
+  )
+
+export interface HideLiveStreamsOptions {
+  /** Recordings of finished livestreams. Upcoming and live ones are always hidden. Default: hide. */
+  readonly replays?: "hide" | "keep"
+}
+
+const LiveStatus = Schema.Struct({ youtube: Schema.Struct({ liveStatus: Schema.String }) })
+const liveStatus = (item: Item) => {
+  const parsed = Schema.decodeUnknownOption(LiveStatus)(item.metadata)
+  return parsed._tag === "Some" ? parsed.value.youtube.liveStatus : undefined
+}
+
+/** Hides upcoming and live YouTube streams, and finished ones unless `replays: "keep"`. */
+export const hideLiveStreams = (options: HideLiveStreamsOptions = {}) =>
+  filter(
+    (item, source) => {
+      if (source.provider !== "youtube") return true
+      const status = liveStatus(item)
+      if (status === "upcoming" || status === "live") return false
+      const replay = status === "ended" || (item.kind === "live" && status === undefined)
+      return !replay || options.replays === "keep"
+    },
+    { id: "hide-live-streams" },
+  )

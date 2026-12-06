@@ -5,15 +5,21 @@ import type { Feed } from "../src/index.ts"
 import { item } from "./fixtures.ts"
 
 const feed: Feed = {
-  source: {
-    id: "youtube:UC1",
-    provider: "youtube",
-    key: "UC1",
-    url: "https://www.youtube.com/channel/UC1",
-    name: "A & B",
-    image: null,
-    links: [],
-  },
+  title: "A & B",
+  description: "A & B on YouTube, via everyrss",
+  link: "https://www.youtube.com/channel/UC1",
+  image: null,
+  sources: [
+    {
+      id: "youtube:UC1",
+      provider: "youtube",
+      key: "UC1",
+      url: "https://www.youtube.com/channel/UC1",
+      name: "A & B",
+      image: null,
+      links: [],
+    },
+  ],
   items: [
     item("youtube:new", Date.UTC(2026, 10, 2), {
       title: "Ends with ]]> & <b>",

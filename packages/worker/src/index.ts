@@ -1,15 +1,16 @@
-import { Clock, Effect } from "effect"
+import { Clock, Effect, Option, Schema } from "effect"
 import { createEngine, RateLimited, Unavailable } from "everyrss"
 import type { EveryRssError, StoredSource } from "everyrss"
 import { json, matter, rss } from "everyrss/formats"
-import { spotify } from "everyrss/spotify"
-import { hideLiveStreams, hideShorts, youtube } from "everyrss/youtube"
+import { spotifyAPI } from "everyrss/spotify"
+import { fallback } from "everyrss/utils"
+import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "everyrss/youtube"
 import appleTouchIcon from "../assets/apple-touch-icon.png"
 import favicon from "../assets/favicon.svg"
 import og from "../assets/og.png"
 import openMonoBold from "../assets/OpenMono-Bold.woff2"
 import openMonoRegular from "../assets/OpenMono-Regular.woff2"
-import { d1 } from "./d1.ts"
+import { hosting } from "./hosting.ts"
 import landing from "./landing.html"
 
 type Bindings = Env & {
@@ -34,17 +35,20 @@ Source and self-hosting: https://github.com/vimtor/everyrss
 `
 
 function setup(env: Bindings) {
-  const database = d1(env.DB)
+  const database = hosting(env.DB)
   const engine = createEngine({
     store: database.store,
     plugins: [
-      youtube({
-        lists: ["videos"],
-        ...(env.YOUTUBE_API_KEY ? { apiKey: env.YOUTUBE_API_KEY } : {}),
-      }),
+      // Public feeds first; the API only when YouTube refuses them, such as with its captcha.
+      env.YOUTUBE_API_KEY
+        ? fallback([
+            youtubeRSS({ lists: ["videos"] }),
+            youtubeAPI({ apiKey: env.YOUTUBE_API_KEY, lists: ["videos"] }),
+          ])
+        : youtubeRSS({ lists: ["videos"] }),
       ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
         ? [
-            spotify({
+            spotifyAPI({
               clientId: env.SPOTIFY_CLIENT_ID,
               clientSecret: env.SPOTIFY_CLIENT_SECRET,
               market: env.SPOTIFY_MARKET,
@@ -112,7 +116,7 @@ const limit = (limiter: RateLimit, key: string, what: string) =>
   )
 
 /** Limits for adding a channel or show nobody has asked for yet. */
-const beforeCreate = (env: Bindings, database: ReturnType<typeof d1>, ip: string) =>
+const beforeCreate = (env: Bindings, database: ReturnType<typeof hosting>, ip: string) =>
   Effect.gen(function* () {
     if (env.NEW_SOURCES_ENABLED !== "true")
       return yield* new Unavailable({
@@ -204,17 +208,15 @@ async function locate(request: Request, env: Bindings, link: string) {
 const prefixed =
   /^\/(?:https?:\/\/?|(?:www\.|m\.|music\.)?youtube\.com\/|youtu\.be\/|open\.spotify\.com\/)/
 
-const files: Record<string, [body: ArrayBuffer | string, type: string, cache: string]> = {
-  "/fonts/OpenMono-Regular.woff2": [
-    openMonoRegular,
-    "font/woff2",
-    "public, max-age=31536000, immutable",
-  ],
-  "/fonts/OpenMono-Bold.woff2": [openMonoBold, "font/woff2", "public, max-age=31536000, immutable"],
-  "/favicon.svg": [favicon, "image/svg+xml", "public, max-age=86400"],
-  "/apple-touch-icon.png": [appleTouchIcon, "image/png", "public, max-age=86400"],
-  "/og.png": [og, "image/png", "public, max-age=86400"],
-}
+const immutable = "public, max-age=31536000, immutable"
+const daily = "public, max-age=86400"
+const files = new Map<string, readonly [body: ArrayBuffer | string, type: string, cache: string]>([
+  ["/fonts/OpenMono-Regular.woff2", [openMonoRegular, "font/woff2", immutable]],
+  ["/fonts/OpenMono-Bold.woff2", [openMonoBold, "font/woff2", immutable]],
+  ["/favicon.svg", [favicon, "image/svg+xml", daily]],
+  ["/apple-touch-icon.png", [appleTouchIcon, "image/png", daily]],
+  ["/og.png", [og, "image/png", daily]],
+])
 
 function home(request: Request) {
   const browser = request.headers.get("accept")?.includes("text/html") === true
@@ -248,13 +250,34 @@ const refresh = (env: Bindings) =>
   }).pipe(Effect.orElseSucceed(() => ({ due: 0, errors: ["refresh did not run"] })))
 
 // Workers Logs indexes the fields of JSON lines, so each request and refresh writes one.
-const write = (line: Record<string, unknown>) => {
+const Cf = Schema.Struct({ country: Schema.String })
+
+interface RequestLog {
+  readonly event: "home" | "feed" | "locate" | "other"
+  readonly path: string
+  readonly provider: string | undefined
+  readonly format: string | undefined
+  readonly status: number
+  readonly landing: boolean
+  readonly reader: string | undefined
+  readonly subscribers: number | undefined
+  readonly country: string | undefined
+}
+
+interface RefreshLog {
+  readonly event: "refresh"
+  readonly due: number
+  readonly failed: number
+  readonly errors: readonly string[]
+}
+
+const write = (line: RequestLog | RefreshLog) => {
   // @effect-diagnostics-next-line prefer-schema-over-json:off
   const text = JSON.stringify(line)
   console.log(text)
 }
 
-function kind(url: URL, provider: string | undefined) {
+function kind(url: URL, provider: string | undefined): RequestLog["event"] {
   if (provider) return "feed"
   if (prefixed.test(url.pathname) || url.searchParams.has("url")) return "locate"
   return url.pathname === "/" ? "home" : "other"
@@ -278,7 +301,7 @@ function log(request: Request, response: Response) {
     landing: request.headers.get("referer")?.startsWith(url.origin) === true,
     reader: agent.split(/[\s/;(]/)[0]?.slice(0, 40) || undefined,
     subscribers: subscribers === undefined ? undefined : Number(subscribers),
-    country: request.cf?.country,
+    country: Option.getOrUndefined(Schema.decodeUnknownOption(Cf)(request.cf))?.country,
   })
 }
 
@@ -290,7 +313,7 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
     const link = url.searchParams.get("url")
     return link === null ? home(request) : locate(request, env, link)
   }
-  const file = files[url.pathname]
+  const file = files.get(url.pathname)
   if (file)
     return new Response(file[0], {
       headers: { "content-type": file[1], "cache-control": file[2] },
@@ -313,7 +336,7 @@ export default {
   async fetch(request, env, context) {
     const response = await route(request, env, context)
     const path = new URL(request.url).pathname
-    if (path !== "/health" && !files[path]) log(request, response)
+    if (path !== "/health" && !files.has(path)) log(request, response)
     return response
   },
   async scheduled(_controller, env, context) {

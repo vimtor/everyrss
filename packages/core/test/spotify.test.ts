@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { createEngine, memoryStore } from "../src/index.ts"
+import { createEngine } from "../src/index.ts"
 import { rss } from "../src/formats.ts"
-import { spotify } from "../src/spotify.ts"
+import { spotifyAPI } from "../src/spotify.ts"
+import { memoryStore } from "../src/store.ts"
 import { fakeHttp, reply } from "./fixtures.ts"
 
 const showId = "2IqXAVFR4e0Bmyjsdc8QzF"
@@ -19,7 +20,8 @@ const episode = {
 }
 
 function fixture() {
-  const state = { tokens: 0, expire: false }
+  const conditional: (string | undefined)[] = []
+  const state = { tokens: 0, expire: false, etag: "", conditional }
   const { http, requests } = fakeHttp((url, request) => {
     if (url.host === "accounts.spotify.com") {
       expect(request.body).toBe("grant_type=client_credentials")
@@ -34,14 +36,21 @@ function fixture() {
     expect(request.headers.authorization).toBe(`Bearer token${state.tokens}`)
     if (url.pathname === `/v1/episodes/${episodeId}`) return reply(JSON.stringify({ show }))
     if (url.pathname === `/v1/shows/${showId}`) return reply(JSON.stringify(show))
-    if (url.pathname === `/v1/shows/${showId}/episodes`)
-      return reply(JSON.stringify({ items: [episode, null] }))
+    if (url.pathname === `/v1/shows/${showId}/episodes`) {
+      state.conditional.push(request.headers["if-none-match"])
+      if (state.etag && request.headers["if-none-match"] === state.etag) return reply("", 304)
+      return reply(
+        JSON.stringify({ items: [episode, null] }),
+        200,
+        state.etag ? { etag: state.etag } : {},
+      )
+    }
     return undefined
   })
   const engine = createEngine({
     store: memoryStore(),
     http,
-    plugins: [spotify({ clientId: "id", clientSecret: "secret", market: "ES" }), rss()],
+    plugins: [spotifyAPI({ clientId: "id", clientSecret: "secret", market: "ES" }), rss()],
   })
   return { state, engine, requests }
 }
@@ -73,4 +82,14 @@ test("An expired token is replaced once", async () => {
   state.expire = true
   await Effect.runPromise(engine.refresh(source))
   expect(state.tokens).toBe(2)
+})
+
+test("Unchanged episodes come back as 304 through their ETag, and the feed stays as it was", async () => {
+  const { engine, state } = fixture()
+  state.etag = '"v1"'
+  const first = await Effect.runPromise(engine.open("spotify", showId))
+  expect(first.validators).toEqual({ [`shows/${showId}/episodes?limit=50`]: '"v1"' })
+  const second = await Effect.runPromise(engine.refresh(first))
+  expect(state.conditional).toEqual([undefined, '"v1"'])
+  expect(second.feed).toEqual(first.feed)
 })

@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { createEngine, memoryStore } from "../src/index.ts"
+import { createEngine } from "../src/index.ts"
 import { json, rss } from "../src/formats.ts"
-import { spotify } from "../src/spotify.ts"
-import { hideLiveStreams, hideShorts, youtube } from "../src/youtube.ts"
+import { spotifyAPI } from "../src/spotify.ts"
+import { memoryStore } from "../src/store.ts"
+import { fallback } from "../src/utils.ts"
+import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "../src/youtube.ts"
 import { channelId, channelPage, fakeHttp, playlist, reply } from "./fixtures.ts"
 
-const provider = youtube().providers[0]
+const provider = youtubeRSS().providers[0]
 
 test("YouTube links map to feed paths without network access when they name the channel", () => {
   const ref = (link: string) => provider.ref(new URL(link))
@@ -26,7 +28,7 @@ test("A video link resolves to its uploader's channel through oEmbed", async () 
     if (url.pathname === "/@3blue1brown") return reply(channelPage)
     return undefined
   })
-  const engine = createEngine({ store: memoryStore(), http, plugins: [youtube(), rss()] })
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
   expect(await Effect.runPromise(engine.locate("https://youtu.be/aircAruvnKk?si=tracking"))).toBe(
     `youtube/${channelId}`,
   )
@@ -42,7 +44,7 @@ test("Feeds fetch each selected list, tag items by list and let filters drop Sho
     // Channels that never streamed have no live playlist.
     return undefined
   })
-  const engine = createEngine({ store: memoryStore(), http, plugins: [youtube(), rss()] })
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
   const all = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
   // The page names the channel; later refreshes follow what its videos say.
   expect(all.name).toBe("3Blue1Brown")
@@ -56,7 +58,7 @@ test("Feeds fetch each selected list, tag items by list and let filters drop Sho
   const filtered = createEngine({
     store: memoryStore(),
     http,
-    plugins: [youtube(), hideShorts(), hideLiveStreams(), rss()],
+    plugins: [youtubeRSS(), hideShorts(), hideLiveStreams(), rss()],
   })
   const source = await Effect.runPromise(filtered.open("youtube", "@3blue1brown"))
   expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
@@ -72,7 +74,7 @@ test("Fetching only long-form videos makes one request per refresh", async () =>
   const engine = createEngine({
     store: memoryStore(),
     http,
-    plugins: [youtube({ lists: ["videos"] }), rss()],
+    plugins: [youtubeRSS({ lists: ["videos"] }), rss()],
   })
   await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
   expect(requests.filter((request) => request.includes("playlist_id"))).toEqual([
@@ -86,7 +88,7 @@ test("YouTube refusing requests is a rate limit with its retry delay", async () 
       ? reply(channelPage)
       : reply("", 429, { "retry-after": "120" }),
   )
-  const engine = createEngine({ store: memoryStore(), http, plugins: [youtube(), rss()] })
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
   const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "@3blue1brown")))
   expect(error).toMatchObject({ _tag: "RateLimited", retryAfter: 120_000 })
 })
@@ -101,8 +103,8 @@ test("A channel's links point to its feeds elsewhere, like its podcast on Spotif
     store: memoryStore(),
     http,
     plugins: [
-      youtube({ lists: ["videos"] }),
-      spotify({ clientId: "id", clientSecret: "secret" }),
+      youtubeRSS({ lists: ["videos"] }),
+      spotifyAPI({ clientId: "id", clientSecret: "secret" }),
       json(),
     ],
   })
@@ -127,39 +129,87 @@ test("Channel links are read whether the page embeds them as JSON or as an escap
     const { http } = fakeHttp((url) =>
       url.pathname === "/@3blue1brown" ? reply(page) : reply(playlist([])),
     )
-    const engine = createEngine({ store: memoryStore(), http, plugins: [youtube(), rss()] })
+    const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
     return (await Effect.runPromise(engine.open("youtube", "@3blue1brown"))).links
   }
   expect(await links(escaped)).toEqual(["https://open.spotify.com/show/4JH4tybY1zX6e5hjCwU6gF"])
   expect(await links(channelPage)).toContain("https://www.youtube.com/@3b1bclips")
 })
 
-test("A handle resolves through the Data API when YouTube answers with a captcha", async () => {
+interface VideoOptions {
+  readonly live?: "upcoming" | "live"
+  readonly endedAt?: string
+  readonly duration?: string
+}
+
+const apiVideo = (id: string, options: VideoOptions = {}) => ({
+  id,
+  snippet: {
+    title: `Video ${id}`,
+    description: "Full description",
+    channelId,
+    channelTitle: "3Blue1Brown",
+    publishedAt: "2026-11-02T12:00:00Z",
+    thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/high.jpg` } },
+    liveBroadcastContent: options.live ?? "none",
+  },
+  contentDetails: { duration: options.duration ?? "PT1H2M3S" },
+  liveStreamingDetails: options.endedAt === undefined ? {} : { actualEndTime: options.endedAt },
+})
+type ApiVideo = ReturnType<typeof apiVideo>
+
+/** The Data API: channels, playlists by prefix and video details, answering only for known IDs. */
+const api = (
+  url: URL,
+  playlists: ReadonlyMap<string, readonly string[]>,
+  videos: ReadonlyMap<string, ApiVideo>,
+) => {
+  if (url.hostname !== "www.googleapis.com") return undefined
+  if (url.pathname.endsWith("/channels"))
+    return reply(
+      JSON.stringify({
+        items: [
+          {
+            id: channelId,
+            snippet: {
+              title: "3Blue1Brown",
+              thumbnails: { high: { url: "https://yt3.example/high.jpg" } },
+            },
+          },
+        ],
+      }),
+    )
+  if (url.pathname.endsWith("/playlistItems")) {
+    const ids = playlists.get(url.searchParams.get("playlistId")?.slice(0, 4) ?? "")
+    return ids
+      ? reply(JSON.stringify({ items: ids.map((videoId) => ({ contentDetails: { videoId } })) }))
+      : reply("", 404)
+  }
+  if (url.pathname.endsWith("/videos")) {
+    const ids = url.searchParams.get("id")?.split(",") ?? []
+    return reply(JSON.stringify({ items: ids.flatMap((id) => videos.get(id) ?? []) }))
+  }
+  return undefined
+}
+
+test("In a fallback, YouTube's captcha switches to the Data API until YouTube's cooldown ends", async () => {
   const { http, requests } = fakeHttp((url) => {
     if (url.pathname === "/@3blue1brown") return reply("", 429)
-    if (
-      url.hostname === "www.googleapis.com" &&
-      url.searchParams.get("forHandle") === "@3blue1brown"
+    return (
+      api(url, new Map([["UULF", ["long"]]]), new Map([["long", apiVideo("long")]])) ??
+      reply(playlist([{ id: "rss", day: 1 }]))
     )
-      return reply(
-        JSON.stringify({
-          items: [
-            {
-              id: channelId,
-              snippet: {
-                title: "3Blue1Brown",
-                thumbnails: { high: { url: "https://yt3.example/high.jpg" } },
-              },
-            },
-          ],
-        }),
-      )
-    return reply(playlist([{ id: "long", day: 1 }]))
   })
   const engine = createEngine({
     store: memoryStore(),
     http,
-    plugins: [youtube({ lists: ["videos"], apiKey: "key" }), rss()],
+    plugins: [
+      fallback([
+        youtubeRSS({ lists: ["videos"] }),
+        youtubeAPI({ apiKey: "key", lists: ["videos"] }),
+      ]),
+      rss(),
+    ],
   })
   const source = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
   expect(source).toMatchObject({
@@ -167,32 +217,81 @@ test("A handle resolves through the Data API when YouTube answers with a captcha
     name: "3Blue1Brown",
     image: "https://yt3.example/high.jpg",
   })
-  expect(requests.some((request) => request.includes("key=key"))).toBe(true)
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
+  expect(requests.some((request) => request.includes("playlist_id"))).toBe(false)
 })
 
-test("Without an API key, a captcha on a handle is a rate limit and the Data API is never asked", async () => {
-  const { http, requests } = fakeHttp((url) =>
-    url.pathname === "/@3blue1brown" ? reply("", 429) : undefined,
-  )
-  const engine = createEngine({ store: memoryStore(), http, plugins: [youtube(), rss()] })
-  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "@3blue1brown")))
-  expect(error).toMatchObject({ _tag: "RateLimited" })
-  expect(requests.some((request) => request.includes("googleapis"))).toBe(false)
-})
-
-test("A handle the Data API doesn't know is not found", async () => {
-  const { http } = fakeHttp((url) => {
-    if (url.pathname === "/@nobody") return reply("", 429)
-    if (url.hostname === "www.googleapis.com") return reply(JSON.stringify({}))
-    return undefined
-  })
+test("The Data API gives 50-item pages with durations and live status, and drops deleted videos", async () => {
+  const videos = new Map([
+    ["long", apiVideo("long")],
+    ["stream", apiVideo("stream", { live: "upcoming", duration: "P0D" })],
+    ["replay", apiVideo("replay", { endedAt: "2026-11-01T00:00:00Z" })],
+    ["short", apiVideo("short", { duration: "PT45S" })],
+  ])
+  const playlists = new Map([
+    ["UULF", ["long", "short"]],
+    ["UUSH", ["short"]],
+    ["UULV", ["stream", "replay"]],
+  ])
+  const { http } = fakeHttp((url) => api(url, playlists, videos))
   const engine = createEngine({
     store: memoryStore(),
     http,
-    plugins: [youtube({ apiKey: "key" }), rss()],
+    plugins: [youtubeAPI({ apiKey: "key" }), json()],
   })
-  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "@nobody")))
-  expect(error).toMatchObject({ _tag: "NotFound" })
+  let source = await Effect.runPromise(engine.open("youtube", channelId))
+  const byKey = new Map(source.items.map((entry) => [entry.key, entry]))
+  expect(byKey.get("youtube:long")).toMatchObject({
+    kind: "video",
+    duration: 3_723_000,
+    description: "Full description",
+  })
+  expect(byKey.get("youtube:short")).toMatchObject({
+    kind: "short",
+    url: "https://www.youtube.com/shorts/short",
+  })
+  expect(byKey.get("youtube:stream")).toMatchObject({
+    kind: "live",
+    duration: null,
+    metadata: { youtube: { videoId: "stream", liveStatus: "upcoming" } },
+  })
+  expect(byKey.get("youtube:replay")?.metadata).toEqual({
+    youtube: { videoId: "replay", liveStatus: "ended" },
+  })
+
+  // "long" leaves the uploads page and is then deleted: the recheck finds it gone.
+  playlists.set("UULF", ["short"])
+  videos.delete("long")
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(source.items.map((entry) => entry.key)).not.toContain("youtube:long")
+})
+
+test("hideShorts can drop unclassified YouTube items, and hideLiveStreams can keep replays", async () => {
+  const videos = new Map([
+    ["long", apiVideo("long")],
+    ["replay", apiVideo("replay", { endedAt: "2026-11-01T00:00:00Z" })],
+    ["soon", apiVideo("soon", { live: "upcoming" })],
+  ])
+  const playlists = new Map([
+    ["UULF", ["long"]],
+    ["UULV", ["replay", "soon"]],
+  ])
+  const { http } = fakeHttp((url) => api(url, playlists, videos))
+  const keys = async (...plugins: Parameters<typeof createEngine>[0]["plugins"]) => {
+    const engine = createEngine({
+      store: memoryStore(),
+      http,
+      plugins: [youtubeAPI({ apiKey: "key" }), ...plugins, rss()],
+    })
+    const source = await Effect.runPromise(engine.open("youtube", channelId))
+    return source.feed?.map((entry) => entry.key).sort()
+  }
+  expect(await keys(hideLiveStreams())).toEqual(["youtube:long"])
+  expect(await keys(hideLiveStreams({ replays: "keep" }))).toEqual([
+    "youtube:long",
+    "youtube:replay",
+  ])
+  expect(await keys(hideShorts({ unknown: "drop" }))).toHaveLength(3)
 })
 
 test("A channel ID still resolves through its feed when YouTube answers with a captcha", async () => {
@@ -210,7 +309,7 @@ test("A channel ID still resolves through its feed when YouTube answers with a c
   const engine = createEngine({
     store: memoryStore(),
     http,
-    plugins: [youtube({ lists: ["videos"] }), rss()],
+    plugins: [youtubeRSS({ lists: ["videos"] }), rss()],
   })
   const source = await Effect.runPromise(engine.open("youtube", channelId))
   expect(source).toMatchObject({ name: "3Blue1Brown", image: null, links: [] })

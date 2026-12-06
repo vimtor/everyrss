@@ -1,9 +1,26 @@
 import { recommended } from "@effect/tsgo/oxlint-presets"
 import { defineConfig } from "oxlint"
+import antiSlop from "./tooling/anti-slop/index.ts"
 
 export default defineConfig({
   extends: [recommended],
-  ignorePatterns: ["**/node_modules/**", "**/.wrangler/**", "**/worker-configuration.d.ts"],
+  ignorePatterns: [
+    "**/node_modules/**",
+    "**/.wrangler/**",
+    "**/worker-configuration.d.ts",
+    "tooling/anti-slop/**",
+  ],
+  // Vendored from dmmulroy/anti-slop: rules that reject low-evidence patterns.
+  jsPlugins: [
+    { name: "anti-slop", specifier: "./tooling/anti-slop/index.ts" },
+    { name: "anti-slop-effect", specifier: "./tooling/anti-slop/effect/index.ts" },
+  ],
+  rules: {
+    ...Object.fromEntries(
+      Object.keys(antiSlop.rules).map((rule) => [`anti-slop/${rule}`, "error"]),
+    ),
+    "anti-slop-effect/no-service-constructor-imports": "error",
+  },
   overrides: [
     // Workers and the CLI are Promise-based application boundaries.
     {

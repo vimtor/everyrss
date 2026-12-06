@@ -30,7 +30,7 @@
     "MAX_SOURCES": "5000",
     "NEW_SOURCES_ENABLED": "true",
     "REFRESH_BATCH": "25",
-    "SPOTIFY_MARKET": "ES",
+    "SPOTIFY_MARKET": "US",
   },
   "triggers": { "crons": ["* * * * *"] },
   "dev": { "port": 8787 },

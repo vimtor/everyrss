@@ -26,7 +26,10 @@ export interface EngineOptions {
 }
 
 export interface OpenOptions {
-  /** Runs before a source is added, for limits. Fail to refuse it. */
+  /**
+   * Runs right before a new source is saved, for limits: after its link resolved, and only when no
+   * source by that identity exists yet. Fail to refuse it.
+   */
   readonly beforeCreate?: Effect.Effect<void, EveryRssError>
   /**
    * Refresh a source on read once its feed is older than this many milliseconds. If the refresh
@@ -202,10 +205,13 @@ export function createEngine(options: EngineOptions) {
     upstream: Provider,
     url: URL,
     alias: string,
+    beforeCreate: Effect.Effect<void, EveryRssError> | undefined,
   ) {
     const resolved = yield* upstream.resolve(url, context)
     const id = `${upstream.id}:${resolved.key}`
     const existing = yield* store.getSource(id)
+    // Links that don't resolve, and new aliases of known sources, don't count as new sources.
+    if (!existing && beforeCreate) yield* beforeCreate
     const source: StoredSource = existing ?? {
       id,
       provider: upstream.id,
@@ -237,10 +243,7 @@ export function createEngine(options: EngineOptions) {
     const alias = `${upstream.id}:${upstream.ref(url) ?? ref}`
     const id = yield* store.getAlias(alias)
     let source = id === undefined ? undefined : yield* store.getSource(id)
-    if (!source) {
-      if (openOptions.beforeCreate) yield* openOptions.beforeCreate
-      source = yield* create(upstream, url, alias)
-    }
+    if (!source) source = yield* create(upstream, url, alias, openOptions.beforeCreate)
     if (source.feed === null) return yield* refresh(source)
     const stale =
       openOptions.maxAge !== undefined &&
@@ -251,15 +254,11 @@ export function createEngine(options: EngineOptions) {
   })
 
   /** The feed path for any supported URL, such as `youtube/@3blue1brown`. */
-  const locate = Effect.fn("engine.locate")(function* (
-    input: string,
-    openOptions: OpenOptions = {},
-  ) {
+  const locate = Effect.fn("engine.locate")(function* (input: string) {
     const url = yield* parse(input)
     const upstream = yield* providerFor(url)
     const ref = upstream.ref(url)
     if (ref !== undefined) return `${upstream.id}/${ref}`
-    if (openOptions.beforeCreate) yield* openOptions.beforeCreate
     const resolved = yield* upstream.resolve(url, context)
     return `${upstream.id}/${resolved.key}`
   })
@@ -269,7 +268,7 @@ export function createEngine(options: EngineOptions) {
     input: string,
     openOptions: OpenOptions = {},
   ) {
-    const path = URL.canParse(input) ? yield* locate(input, openOptions) : input
+    const path = URL.canParse(input) ? yield* locate(input) : input
     const slash = path.indexOf("/")
     if (slash < 0) return yield* new NotFound({ message: `Not a feed path: ${input}` })
     return yield* open(path.slice(0, slash), path.slice(slash + 1), openOptions)

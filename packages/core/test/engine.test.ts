@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
-import { Unavailable } from "../src/errors.ts"
+import { NotFound, Unavailable } from "../src/errors.ts"
 import { defineFeed, definePlugin } from "../src/plugin-core.ts"
 import type { Fetched, Provider } from "../src/plugin-core.ts"
 import type { Item } from "../src/schema.ts"
@@ -99,7 +99,33 @@ test("beforeCreate can refuse new sources while existing ones keep working", asy
   expect(await Effect.runPromise(Effect.flip(engine.open("test", "two", refuse)))).toMatchObject({
     _tag: "Unavailable",
   })
-  expect(state.resolves).toBe(1)
+  // "two" was looked up, then refused before it was saved.
+  expect(state.resolves).toBe(2)
+})
+
+test("beforeCreate only counts sources that are actually new", async () => {
+  let checks = 0
+  const counted = { beforeCreate: Effect.sync(() => void checks++) }
+  const provider: Provider = {
+    id: "test",
+    matches: () => true,
+    ref: (url) => url.pathname.slice(1) || undefined,
+    url: (ref) => new URL(`https://test.example/${ref}`),
+    resolve: (url) =>
+      url.pathname === "/missing"
+        ? Effect.fail(new NotFound({ message: "No such channel" }))
+        : Effect.succeed({ key: "one", url: url.href, name: "One", image: null }),
+    fetch: () => Effect.succeed({ items: [] }),
+  }
+  const engine = createEngine({
+    store: memoryStore(),
+    plugins: [definePlugin({ id: "test", providers: [provider] }), rss()],
+  })
+  await Effect.runPromise(engine.open("test", "one", counted))
+  // Another name for the same channel, and a link that doesn't resolve: neither is a new source.
+  await Effect.runPromise(engine.open("test", "alias", counted))
+  await Effect.runPromise(Effect.flip(engine.open("test", "missing", counted)))
+  expect(checks).toBe(1)
 })
 
 test("Links become feed paths, resolving only links that don't name a source", async () => {

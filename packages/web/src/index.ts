@@ -190,19 +190,19 @@ async function feed(
 
 /** Redirects any link to its feed, or answers `{ path }` to clients that ask for JSON, like the home page. */
 async function locate(request: Request, env: Bindings, link: string) {
-  const { database, engine } = instance(env)
+  const { engine } = instance(env)
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
   const json = request.headers.get("accept")?.includes("application/json") === true
+  // Finding a link's feed adds nothing, so it counts as a read; opening the feed may add a source.
   const response = await respond(
-    engine
-      .locate(link, { beforeCreate: beforeCreate(env, database, ip) })
-      .pipe(
-        Effect.map((path) =>
-          json
-            ? Response.json({ path })
-            : new Response(null, { status: 302, headers: { location: `/${encodeURI(path)}` } }),
-        ),
+    limit(env.READS, ip, "requests").pipe(
+      Effect.andThen(engine.locate(link)),
+      Effect.map((path) =>
+        json
+          ? Response.json({ path })
+          : new Response(null, { status: 302, headers: { location: `/${encodeURI(path)}` } }),
       ),
+    ),
   )
   if (!json || response.ok) return response
   return Response.json({ error: await response.text() }, { status: response.status })

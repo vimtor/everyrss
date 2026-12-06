@@ -692,9 +692,20 @@ free, no accounts. paste the address into any feed reader.</pre>
       document.fonts.ready.then(layout)
 
       // Pasting a link shows its feeds and tunes the dial to it.
+      // A paste looks the link up right away; typing waits for Enter or a pause, so half-typed
+      // handles like @m don't add feeds of their own.
       let timer
-      document.getElementById("in").addEventListener("input", (e) => {
+      const input = document.getElementById("in")
+      input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          clearTimeout(timer)
+          input.dispatchEvent(new InputEvent("input", { inputType: "insertFromPaste" }))
+        }
+      })
+      input.addEventListener("input", (e) => {
         clearTimeout(timer)
+        const delay =
+          e.inputType === "insertFromPaste" || e.inputType === "insertFromDrop" ? 50 : 1200
         timer = setTimeout(async () => {
           const result = await convert(e.target.value)
           if (!result || result.error) {
@@ -759,7 +770,7 @@ free, no accounts. paste the address into any feed reader.</pre>
                   "</span></div>",
               )
               .join("")
-        }, 300)
+        }, delay)
       })
 
       layout()

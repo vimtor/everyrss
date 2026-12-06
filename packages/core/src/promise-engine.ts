@@ -18,7 +18,7 @@ export interface EngineOptions {
 }
 
 export interface OpenOptions {
-  /** Runs before a source is added, for limits. Throw to refuse it. */
+  /** Runs right before a new source is saved, for limits. Throw to refuse it. */
   readonly beforeCreate?: () => void | Promise<void>
   /** Refresh a source on read once its feed is older than this many milliseconds. */
   readonly maxAge?: number
@@ -60,8 +60,7 @@ export function createEngine(options: EngineOptions) {
     openPath: (input: string, openOptions?: OpenOptions) =>
       run(engine.openPath(input, effectOptions(openOptions))),
     /** The feed path for any supported link, such as `youtube/@3blue1brown`. */
-    locate: (link: string, openOptions?: OpenOptions) =>
-      run(engine.locate(link, effectOptions(openOptions))),
+    locate: (link: string) => run(engine.locate(link)),
     /** Fetches a source again and runs its steps. Call it on your own schedule. */
     refresh: (source: StoredSource) => run(engine.refresh(source)),
     /** A custom feed defined with `defineFeed()`. */

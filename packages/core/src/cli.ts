@@ -32,9 +32,11 @@ export async function main(
       help: { type: "boolean", short: "h", default: false },
     },
   })
-  const [link] = positionals
-  if (values.help || link === undefined)
-    return { output: help, code: link === undefined && !values.help ? 1 : 0 }
+  const [input] = positionals
+  if (values.help || input === undefined)
+    return { output: help, code: input === undefined && !values.help ? 1 : 0 }
+  // Links copied without their scheme, like youtube.com/@mkbhd, are fine too.
+  const link = /^https?:\/\//.test(input) ? input : `https://${input}`
   const spotifyCredentials = env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
   if (!spotifyCredentials && URL.canParse(link) && new URL(link).hostname === "open.spotify.com")
     return {

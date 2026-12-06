@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { createEngine } from "../src/index.ts"
+import { createEngine } from "../src/effect.ts"
 import { rss } from "../src/formats.ts"
 import { d1Store, schema } from "../src/store.ts"
 import type { SqlDatabase, SqlStatement, SqlValue } from "../src/store.ts"

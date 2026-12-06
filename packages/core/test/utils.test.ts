@@ -4,6 +4,7 @@ import { NotFound, RateLimited, UpstreamError } from "../src/errors.ts"
 import type { EveryRssError } from "../src/errors.ts"
 import { definePlugin } from "../src/plugin.ts"
 import type { PluginContext, Provider } from "../src/plugin.ts"
+import { toEffect } from "../src/async.ts"
 import { fallback, loadBalancer } from "../src/utils.ts"
 import { fakeHttp } from "./fixtures.ts"
 
@@ -28,17 +29,19 @@ function backend(name: string, log: string[], errors: EveryRssError[] = []) {
 }
 
 let clock = 0
+const http = fakeHttp(() => undefined).http
 const context: PluginContext = {
-  http: fakeHttp(() => undefined).http,
+  http,
+  get: (url) => Effect.runPromise(http.get(url)),
   now: Effect.sync(() => clock),
 }
-const resolveWith = (plugin: ReturnType<typeof fallback>) =>
-  Effect.runPromise(
-    Effect.result(
-      plugin.providers?.[0]?.resolve(new URL("https://test.example"), context) ??
-        Effect.die("no provider"),
-    ),
+const resolveWith = (plugin: ReturnType<typeof fallback>) => {
+  const provider = plugin.providers?.[0]
+  if (!provider) throw new Error("no provider")
+  return Effect.runPromise(
+    Effect.result(toEffect(provider.resolve(new URL("https://test.example"), context), "resolve")),
   )
+}
 
 test("fallback() moves to the next backend on upstream failures, but stops on a missing channel", async () => {
   const log: string[] = []

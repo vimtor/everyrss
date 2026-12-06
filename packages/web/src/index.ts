@@ -1,6 +1,6 @@
 import { Clock, Effect, Option, Schema } from "effect"
-import { createEngine, RateLimited, Unavailable } from "everyrss"
-import type { EveryRssError, StoredSource } from "everyrss"
+import { createEngine, RateLimited, Unavailable } from "everyrss/effect"
+import type { EveryRssError, StoredSource } from "everyrss/effect"
 import { json, matter, rss } from "everyrss/formats"
 import { spotifyAPI } from "everyrss/spotify"
 import { fallback } from "everyrss/utils"

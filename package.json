@@ -2,19 +2,20 @@
   "name": "everyrss-workspace",
   "private": true,
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "examples/*"
   ],
   "type": "module",
   "scripts": {
     "prepare": "effect-tsgo patch --oxlint",
-    "dev": "bun run --cwd packages/worker dev",
+    "dev": "bun run --cwd packages/web dev",
     "check": "oxlint --type-aware --type-check",
     "format": "oxfmt",
     "test": "bun test packages",
     "cli": "bun packages/core/src/bin.ts",
     "release": "bun scripts/release.ts",
-    "db:migrate": "bun run --cwd packages/worker db:migrate",
-    "types": "bun run --cwd packages/worker types"
+    "db:migrate": "bun run --cwd packages/web db:migrate",
+    "types": "bun run --cwd packages/web types"
   },
   "devDependencies": {
     "@effect/tsgo": "0.41.0",

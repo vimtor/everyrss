@@ -1,6 +1,10 @@
 # everyrss
 
-Feeds for YouTube channels and Spotify shows. <https://everyrss.com>
+Build RSS and JSON feeds from YouTube channels, Spotify shows and anything else you write a plugin
+for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a free public
+instance built with it, and [its code](packages/web) is one example of what you can make.
+
+## everyrss.com
 
 ```
 https://everyrss.com/youtube/@3blue1brown
@@ -9,7 +13,7 @@ https://everyrss.com/spotify/2IqXAVFR4e0Bmyjsdc8QzF
 
 Free, with no accounts. Paste the address into any feed reader, podcast app or read-later app.
 
-## Feeds
+### Feeds
 
 | Address                            | What it is                                                                                               |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -35,7 +39,7 @@ https://everyrss.com/youtube/@3blue1brown/matter.xml
 Feeds list the latest 50 items, newest first, and link to the original video or episode. everyrss
 doesn't host any media.
 
-## Limits
+### Limits
 
 - Feeds refresh about once an hour and may be cached for 15 minutes.
 - Adding a channel or show nobody has used yet is limited per IP address. Reading feeds that exist isn't.
@@ -57,16 +61,13 @@ npx everyrss youtube.com/@veritasium youtube.com/@3blue1brown --title Science   
 and `SPOTIFY_CLIENT_SECRET` from a [Spotify app](https://developer.spotify.com/dashboard). With
 `YOUTUBE_API_KEY` set, YouTube falls back to its API when the public feeds fail.
 
-## SDK
-
-everyrss.com is one way to run the `everyrss` package. Use it to build your own feeds:
+## Build your own feeds
 
 ```sh
-npm install everyrss effect
+npm install everyrss
 ```
 
 ```ts
-import { Effect } from "effect"
 import { createEngine, defineFeed } from "everyrss"
 import { json, rss } from "everyrss/formats"
 import { filter } from "everyrss/plugin"
@@ -92,26 +93,52 @@ const engine = createEngine({
 })
 
 // One source's feed, added and fetched on first use:
-const source = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
-const { body } = await Effect.runPromise(engine.render(source, "rss.xml", selfUrl))
+const source = await engine.open("youtube", "@3blue1brown")
+const { body } = await engine.render(source, "rss.xml", selfUrl)
 
-// A custom feed of several sources:
-const science = await Effect.runPromise(engine.feed("science"))
-await Effect.runPromise(engine.render(science, "feed.json", selfUrl))
+// Your own feed of several sources:
+const science = await engine.feed("science")
+await engine.render(science, "feed.json", selfUrl)
 ```
 
-Engine methods return [Effect](https://effect.website) values. Run them with `Effect.runPromise`.
-`engine.refresh(source)` fetches a source again; call it on your own schedule.
+Methods return Promises. Failures reject with everyrss errors you can check with `instanceof`, such
+as `NotFound` or `RateLimited`. `engine.refresh(source)` fetches a source again; or pass
+`{ maxAge }` to `open()` and `feed()` to refresh stale sources when they're read.
+
+### Serve them
+
+`createHandler()` from `everyrss/server` turns an engine into a Fetch handler, so it runs on Bun,
+Deno, Node, Cloudflare Workers or inside Hono:
+
+```ts
+import { createHandler } from "everyrss/server"
+
+const feeds = createHandler(engine)
+
+Bun.serve({ fetch: feeds }) // Bun
+export default { fetch: feeds } // Cloudflare Workers
+app.all("*", (c) => feeds(c.req.raw)) // Hono
+```
+
+It serves `/{provider}/{ref}` (`/youtube/@3blue1brown`, `/youtube/@3blue1brown/feed.json`),
+`/feeds/{id}` for feeds from `defineFeed()`, and `/?url={link}`, which redirects any supported link to
+its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when read.
+Options: `basePath`, `refreshAfter` and `maxAge` for caching.
+
+[`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
+with Hono.
 
 | Import             | What's there                                                                                   |
 | ------------------ | ---------------------------------------------------------------------------------------------- |
-| `everyrss`         | `createEngine`, `defineFeed`, the `Item` and `Source` schemas, errors and types                |
+| `everyrss`         | `createEngine`, `defineFeed`, errors, the `Item` and `Source` schemas and types                |
+| `everyrss/server`  | `createHandler`                                                                                |
 | `everyrss/youtube` | `youtubeRSS`, `youtubeAPI`, `hideShorts`, `hideLiveStreams`                                    |
 | `everyrss/spotify` | `spotifyAPI`                                                                                   |
 | `everyrss/formats` | `rss`, `json`, `matter`                                                                        |
 | `everyrss/store`   | `memoryStore`, `d1Store` and its `schema`                                                      |
 | `everyrss/utils`   | `fallback`, `loadBalancer`                                                                     |
 | `everyrss/plugin`  | `definePlugin`, `filter`, `transform`, `transformFeed` and the types to write your own plugins |
+| `everyrss/effect`  | the same engine returning [Effect](https://effect.website) values, for Effect programs         |
 
 ### YouTube
 
@@ -214,43 +241,38 @@ definePlugin({
       matches: (url) => url.hostname === "example.com",
       ref: (url) => url.pathname.slice(1) || undefined,
       url: (ref) => new URL(`https://example.com/${ref}`),
-      resolve: (url, { http }) => …, // Effect of { key, url, name, image }
-      fetch: (source, { http }) => …, // Effect of { items, removed?, notModified?, validators? }
+      resolve: async (url, { get }) => ({ key, url: url.href, name, image: null }),
+      fetch: async (source, { get }) => ({ items }),
     },
   ],
 })
 ```
 
+`resolve` and `fetch` can be async functions or return Effects. Throw an everyrss error, such as
+`new NotFound({ message })` or `new RateLimited({ message, retryAfter })`, to choose what readers and
+`fallback()` see; anything else becomes an `UpstreamError`. `get(url, headers)` uses the engine's HTTP
+client, which tests can replace.
+
 `fetch` gets the items the last refresh kept and its validators, such as ETags, for conditional
-requests. Return `notModified: true` when upstream says nothing changed, and `removed` for items
-upstream confirmed are gone.
+requests. Return `notModified: true` when upstream says nothing changed, `removed` for items upstream
+confirmed are gone, and `validators` to keep for next time.
 
-## Self-hosting
+### Effect
 
-everyrss.com is `packages/worker`, a Cloudflare Worker with D1, built on the SDK above. To run your own copy of it:
+The engine is written with [Effect](https://effect.website). `everyrss/effect` exports the same
+`createEngine` with methods that return Effects and typed errors, and plugins can return Effects
+too. You don't need Effect to use everyrss.
 
-```sh
-bun install
-cp packages/worker/.dev.vars.example packages/worker/.dev.vars   # optional Spotify credentials
-bun run dev                                                       # http://localhost:8787
-```
+## everyrss.com's code
 
-To deploy, create a D1 database, put its ID in `packages/worker/wrangler.jsonc`, then:
-
-```sh
-cd packages/worker
-bunx wrangler d1 migrations apply everyrss --remote
-bunx wrangler secret put SPOTIFY_CLIENT_ID
-bunx wrangler secret put SPOTIFY_CLIENT_SECRET
-bunx wrangler secret put YOUTUBE_API_KEY   # optional, for the YouTube API fallback
-bunx wrangler deploy
-```
-
-Limits are variables in `wrangler.jsonc`: `MAX_SOURCES`, `NEW_SOURCES_ENABLED`, `REFRESH_BATCH`, and
-the `NEW_SOURCES` and `READS` rate limits. Take a feed down with:
+[`packages/web`](packages/web) is everyrss.com: a Cloudflare Worker with D1 built on the package.
+On top of it, it adds what a public instance needs: the landing page, per-IP limits, a cap on
+sources, an hourly cron refresh, an edge cache, takedowns and removing feeds nobody reads. It's a
+fuller example than `examples/custom-feed`, not something you need to run.
 
 ```sh
-bunx wrangler d1 execute everyrss --remote --command "UPDATE sources SET blocked = 1 WHERE id = 'youtube:UC…'"
+cp packages/web/.dev.vars.example packages/web/.dev.vars   # optional credentials
+bun run dev                                                 # http://localhost:8787
 ```
 
 ## Development
@@ -260,6 +282,7 @@ bun run check    # Oxlint, TypeScript and Effect diagnostics
 bun run format
 bun run test
 bun run cli https://www.youtube.com/@3blue1brown
+bun --cwd examples/custom-feed start
 ```
 
 Releases: bump the version in `packages/core/package.json` and push to `main`. GitHub Actions publishes it

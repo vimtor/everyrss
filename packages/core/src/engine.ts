@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect"
+import { toEffect } from "./async.ts"
 import { InvalidInput, NotFound } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
 import { fetchHttp } from "./http.ts"
@@ -28,6 +29,11 @@ export interface EngineOptions {
 export interface OpenOptions {
   /** Runs before a source is added, for limits. Fail to refuse it. */
   readonly beforeCreate?: Effect.Effect<void, EveryRssError>
+  /**
+   * Refresh a source on read once its feed is older than this many milliseconds. If the refresh
+   * fails, the feed as it was is returned. Without it, reads only fetch sources never fetched.
+   */
+  readonly maxAge?: number
 }
 
 /** A custom feed with its sources opened and its items merged, ready to render. */
@@ -106,7 +112,12 @@ export function createEngine(options: EngineOptions) {
   const plugins = registry(options.plugins)
   const { store, limit = 50 } = options
   const clock = options.now ?? Date.now
-  const context: PluginContext = { http: options.http ?? fetchHttp(), now: Effect.sync(clock) }
+  const http = options.http ?? fetchHttp()
+  const context: PluginContext = {
+    http,
+    get: (url, headers) => Effect.runPromise(http.get(url, headers)),
+    now: Effect.sync(clock),
+  }
 
   const provider = (id: string) => {
     const found = plugins.providers.get(id)
@@ -173,7 +184,7 @@ export function createEngine(options: EngineOptions) {
 
   const refresh = Effect.fn("engine.refresh")(function* (source: StoredSource) {
     const upstream = yield* provider(source.provider)
-    const fetched = yield* upstream.fetch(source, context)
+    const fetched = yield* toEffect(upstream.fetch(source, context), `Fetching ${source.id}`)
     const byKey = new Map(source.items.map((item) => [item.key, item]))
     if (!fetched.notModified) for (const item of fetched.items) byKey.set(item.key, item)
     for (const key of fetched.removed ?? []) byKey.delete(key)
@@ -197,7 +208,7 @@ export function createEngine(options: EngineOptions) {
     url: URL,
     alias: string,
   ) {
-    const resolved = yield* upstream.resolve(url, context)
+    const resolved = yield* toEffect(upstream.resolve(url, context), `Finding ${url.href}`)
     const id = `${upstream.id}:${resolved.key}`
     const existing = yield* store.getSource(id)
     const source: StoredSource = existing ?? {
@@ -235,7 +246,13 @@ export function createEngine(options: EngineOptions) {
       if (openOptions.beforeCreate) yield* openOptions.beforeCreate
       source = yield* create(upstream, url, alias)
     }
-    return source.feed === null ? yield* refresh(source) : source
+    if (source.feed === null) return yield* refresh(source)
+    const stale =
+      openOptions.maxAge !== undefined &&
+      source.refreshedAt !== null &&
+      clock() - source.refreshedAt > openOptions.maxAge
+    const current = source
+    return stale ? yield* refresh(current).pipe(Effect.orElseSucceed(() => current)) : current
   })
 
   /** The feed path for any supported URL, such as `youtube/@3blue1brown`. */
@@ -248,7 +265,7 @@ export function createEngine(options: EngineOptions) {
     const ref = upstream.ref(url)
     if (ref !== undefined) return `${upstream.id}/${ref}`
     if (openOptions.beforeCreate) yield* openOptions.beforeCreate
-    const resolved = yield* upstream.resolve(url, context)
+    const resolved = yield* toEffect(upstream.resolve(url, context), `Finding ${url.href}`)
     return `${upstream.id}/${resolved.key}`
   })
 

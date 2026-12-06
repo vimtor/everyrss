@@ -1,13 +1,19 @@
 import { Effect } from "effect"
 import { UpstreamError } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
-import type { Http } from "./http.ts"
+import type { Http, HttpReply } from "./http.ts"
 import type { Feed, Item, Source, StoredSource } from "./schema.ts"
 
 export interface PluginContext {
+  /** The engine's HTTP client, as Effects. Tests inject their own. */
   readonly http: Http
+  /** The same client for Promise code: GET a URL and read the reply. */
+  readonly get: (url: string, headers?: Readonly<Record<string, string>>) => Promise<HttpReply>
   readonly now: Effect.Effect<number>
 }
+
+/** What a provider or step returns: an Effect, or a Promise for plain async code. */
+export type Result<A> = Effect.Effect<A, EveryRssError> | Promise<A>
 
 export interface Resolved {
   readonly key: string
@@ -43,9 +49,10 @@ export interface Provider {
   ref(url: URL): string | undefined
   /** The URL a path reference stands for. */
   url(ref: string): URL | undefined
-  resolve(url: URL, context: PluginContext): Effect.Effect<Resolved, EveryRssError>
+  /** Finds the source a URL points to. Async functions work too; throw an everyrss error to choose the status. */
+  resolve(url: URL, context: PluginContext): Result<Resolved>
   /** Gets the latest items. `source.items` and `source.validators` are what the last refresh kept. */
-  fetch(source: StoredSource, context: PluginContext): Effect.Effect<Fetched, EveryRssError>
+  fetch(source: StoredSource, context: PluginContext): Result<Fetched>
 }
 
 /** Runs on every item after a refresh. Return null to drop the item. */

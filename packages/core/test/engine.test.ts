@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { createEngine, defineFeed, Unavailable } from "../src/index.ts"
+import { createEngine, defineFeed, Unavailable } from "../src/effect.ts"
 import { definePlugin, filter, transform, transformFeed } from "../src/plugin.ts"
 import type { Fetched, Item, Provider } from "../src/plugin.ts"
 import { memoryStore } from "../src/store.ts"

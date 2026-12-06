@@ -1,7 +1,7 @@
 import { DateTime } from "effect"
 import { XMLBuilder } from "fast-xml-parser"
-import { definePlugin } from "./plugin.ts"
-import type { Format } from "./plugin.ts"
+import { definePlugin } from "./plugin-core.ts"
+import type { Format } from "./plugin-core.ts"
 import type { Feed, Item } from "./schema.ts"
 
 const builder = new XMLBuilder({

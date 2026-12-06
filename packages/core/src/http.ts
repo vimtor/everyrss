@@ -21,6 +21,8 @@ export interface Http {
 }
 
 export interface FetchHttpOptions {
+  /** The fetch to use. Default: the platform's. */
+  readonly fetch?: (input: string, init: RequestInit) => Promise<Response>
   readonly timeout?: number
   readonly maxBytes?: number
   readonly userAgent?: string
@@ -56,7 +58,7 @@ export function fetchHttp(options: FetchHttpOptions = {}): Http {
   const request = (url: string, init: RequestInit, headers: Readonly<Record<string, string>>) =>
     Effect.tryPromise({
       try: async (signal) => {
-        const response = await fetch(url, {
+        const response = await (options.fetch ?? fetch)(url, {
           ...init,
           headers: { "user-agent": userAgent, ...headers },
           redirect: "follow",

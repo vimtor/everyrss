@@ -1,5 +1,4 @@
 import { Effect, Schema } from "effect"
-import { toEffect } from "./async.ts"
 import { InvalidInput, NotFound } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
 import { fetchHttp } from "./http.ts"
@@ -12,10 +11,10 @@ import type {
   PluginContext,
   Provider,
   Step,
-} from "./plugin.ts"
+} from "./plugin-core.ts"
 import { Item } from "./schema.ts"
 import type { Feed, Source, StoredSource } from "./schema.ts"
-import type { Store } from "./store.ts"
+import type { Store } from "./store-core.ts"
 
 export interface EngineOptions {
   readonly plugins: readonly Plugin[]
@@ -113,11 +112,7 @@ export function createEngine(options: EngineOptions) {
   const { store, limit = 50 } = options
   const clock = options.now ?? Date.now
   const http = options.http ?? fetchHttp()
-  const context: PluginContext = {
-    http,
-    get: (url, headers) => Effect.runPromise(http.get(url, headers)),
-    now: Effect.sync(clock),
-  }
+  const context: PluginContext = { http, now: Effect.sync(clock) }
 
   const provider = (id: string) => {
     const found = plugins.providers.get(id)
@@ -184,7 +179,7 @@ export function createEngine(options: EngineOptions) {
 
   const refresh = Effect.fn("engine.refresh")(function* (source: StoredSource) {
     const upstream = yield* provider(source.provider)
-    const fetched = yield* toEffect(upstream.fetch(source, context), `Fetching ${source.id}`)
+    const fetched = yield* upstream.fetch(source, context)
     const byKey = new Map(source.items.map((item) => [item.key, item]))
     if (!fetched.notModified) for (const item of fetched.items) byKey.set(item.key, item)
     for (const key of fetched.removed ?? []) byKey.delete(key)
@@ -208,7 +203,7 @@ export function createEngine(options: EngineOptions) {
     url: URL,
     alias: string,
   ) {
-    const resolved = yield* toEffect(upstream.resolve(url, context), `Finding ${url.href}`)
+    const resolved = yield* upstream.resolve(url, context)
     const id = `${upstream.id}:${resolved.key}`
     const existing = yield* store.getSource(id)
     const source: StoredSource = existing ?? {
@@ -265,7 +260,7 @@ export function createEngine(options: EngineOptions) {
     const ref = upstream.ref(url)
     if (ref !== undefined) return `${upstream.id}/${ref}`
     if (openOptions.beforeCreate) yield* openOptions.beforeCreate
-    const resolved = yield* toEffect(upstream.resolve(url, context), `Finding ${url.href}`)
+    const resolved = yield* upstream.resolve(url, context)
     return `${upstream.id}/${resolved.key}`
   })
 

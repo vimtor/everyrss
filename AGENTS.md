@@ -1,7 +1,7 @@
 # everyrss
 
 - `packages/core` (`everyrss` on npm): the engine, built-in plugins, stores and the CLI. No Cloudflare imports: `d1Store` takes any database with D1's interface.
-- Public entry points: `everyrss` (Promise engine), `/effect` (the same engine as Effects), `/server` (`createHandler`), `/plugin`, `/utils` (`fallback`, `loadBalancer`), `/store`, `/youtube`, `/spotify`, `/formats`. Keep internals out of them. Users shouldn't need Effect.
+- Public entry points: `everyrss`, `/server`, `/plugin`, `/store`, `/utils`, `/youtube`, `/spotify`, `/formats` are Promise-only; nothing in them takes or returns an Effect. Effect versions live under `/effect/*` (`/effect`, `/effect/server`, `/effect/plugin`, `/effect/store`). Internals (`plugin-core.ts`, `store-core.ts`, `engine.ts`) are Effect-based and stay out of the root entry points.
 - `packages/web`: everyrss.com, one example built on the package, on Cloudflare Workers and D1. Routes, limits, scheduled refresh, edge cache.
 - `examples/`: small apps built on the package, such as `custom-feed` (Hono).
 - Plugins register providers (sources), steps (filters and transforms) and formats. Keep new behaviour a plugin.

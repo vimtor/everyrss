@@ -1,8 +1,8 @@
 import { DateTime, Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 import { UpstreamError } from "./errors.ts"
-import { definePlugin, filter } from "./plugin.ts"
-import type { PluginContext, Provider } from "./plugin.ts"
+import { definePlugin, keepIf } from "./plugin-core.ts"
+import type { PluginContext, Provider } from "./plugin-core.ts"
 import type { Item } from "./schema.ts"
 import {
   allLists,
@@ -209,12 +209,12 @@ export interface HideShortsOptions {
 
 /** Hides YouTube Shorts. Items from other providers pass through. */
 export const hideShorts = (options: HideShortsOptions = {}) =>
-  filter(
+  keepIf(
+    "hide-shorts",
     (item, source) =>
       source.provider !== "youtube" ||
       (item.kind !== "short" &&
         (options.unknown !== "drop" || item.kind === "video" || item.kind === "live")),
-    { id: "hide-shorts" },
   )
 
 export interface HideLiveStreamsOptions {
@@ -230,13 +230,10 @@ const liveStatus = (item: Item) => {
 
 /** Hides upcoming and live YouTube streams, and finished ones unless `replays: "keep"`. */
 export const hideLiveStreams = (options: HideLiveStreamsOptions = {}) =>
-  filter(
-    (item, source) => {
-      if (source.provider !== "youtube") return true
-      const status = liveStatus(item)
-      if (status === "upcoming" || status === "live") return false
-      const replay = status === "ended" || (item.kind === "live" && status === undefined)
-      return !replay || options.replays === "keep"
-    },
-    { id: "hide-live-streams" },
-  )
+  keepIf("hide-live-streams", (item, source) => {
+    if (source.provider !== "youtube") return true
+    const status = liveStatus(item)
+    if (status === "upcoming" || status === "live") return false
+    const replay = status === "ended" || (item.kind === "live" && status === undefined)
+    return !replay || options.replays === "keep"
+  })

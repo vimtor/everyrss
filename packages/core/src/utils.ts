@@ -1,8 +1,7 @@
 import { Effect } from "effect"
-import { toEffect } from "./async.ts"
 import { InvalidInput, UpstreamError } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
-import type { Plugin, PluginContext, Provider } from "./plugin.ts"
+import type { Plugin, PluginContext, Provider } from "./plugin-core.ts"
 
 export interface BackendOptions {
   /** Times to retry the whole chain after every backend failed, 0 to 3. Default: 0. */
@@ -118,12 +117,10 @@ function compose(
       attempt(
         context,
         providers.filter((entry) => entry.matches(url)),
-        (entry) => toEffect(entry.resolve(url, context), `Finding ${url.href}`),
+        (entry) => entry.resolve(url, context),
       ),
     fetch: (source, context) =>
-      attempt(context, providers, (entry) =>
-        toEffect(entry.fetch(source, context), `Fetching ${source.id}`),
-      ),
+      attempt(context, providers, (entry) => entry.fetch(source, context)),
   }
   const provider = first.name === undefined ? composed : { ...composed, name: first.name }
   return { id: `${name}:${plugins.map((plugin) => plugin.id).join("+")}`, providers: [provider] }

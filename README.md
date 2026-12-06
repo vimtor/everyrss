@@ -128,17 +128,18 @@ Options: `basePath`, `refreshAfter` and `maxAge` for caching.
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
 with Hono.
 
-| Import             | What's there                                                                                   |
-| ------------------ | ---------------------------------------------------------------------------------------------- |
-| `everyrss`         | `createEngine`, `defineFeed`, errors, the `Item` and `Source` schemas and types                |
-| `everyrss/server`  | `createHandler`                                                                                |
-| `everyrss/youtube` | `youtubeRSS`, `youtubeAPI`, `hideShorts`, `hideLiveStreams`                                    |
-| `everyrss/spotify` | `spotifyAPI`                                                                                   |
-| `everyrss/formats` | `rss`, `json`, `matter`                                                                        |
-| `everyrss/store`   | `memoryStore`, `d1Store` and its `schema`                                                      |
-| `everyrss/utils`   | `fallback`, `loadBalancer`                                                                     |
-| `everyrss/plugin`  | `definePlugin`, `filter`, `transform`, `transformFeed` and the types to write your own plugins |
-| `everyrss/effect`  | the same engine returning [Effect](https://effect.website) values, for Effect programs         |
+| Import              | What's there                                                                                   |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `everyrss`          | `createEngine`, `defineFeed`, errors, the `Item` and `Source` schemas and types                |
+| `everyrss/server`   | `createHandler`                                                                                |
+| `everyrss/youtube`  | `youtubeRSS`, `youtubeAPI`, `hideShorts`, `hideLiveStreams`                                    |
+| `everyrss/spotify`  | `spotifyAPI`                                                                                   |
+| `everyrss/formats`  | `rss`, `json`, `matter`                                                                        |
+| `everyrss/store`    | `memoryStore`, `d1Store` and its `schema`                                                      |
+| `everyrss/utils`    | `fallback`, `loadBalancer`                                                                     |
+| `everyrss/plugin`   | `definePlugin`, `filter`, `transform`, `transformFeed` and the types to write your own plugins |
+| `everyrss/store`    | also `defineStore`, for a store of your own from async functions                               |
+| `everyrss/effect/*` | the Effect versions, for Effect programs: see [Effect](#effect)                                |
 
 ### YouTube
 
@@ -248,7 +249,7 @@ definePlugin({
 })
 ```
 
-`resolve` and `fetch` can be async functions or return Effects. Throw an everyrss error, such as
+`resolve` and `fetch` are async functions. Throw an everyrss error, such as
 `new NotFound({ message })` or `new RateLimited({ message, retryAfter })`, to choose what readers and
 `fallback()` see; anything else becomes an `UpstreamError`. `get(url, headers)` uses the engine's HTTP
 client, which tests can replace.
@@ -259,9 +260,18 @@ confirmed are gone, and `validators` to keep for next time.
 
 ### Effect
 
-The engine is written with [Effect](https://effect.website). `everyrss/effect` exports the same
-`createEngine` with methods that return Effects and typed errors, and plugins can return Effects
-too. You don't need Effect to use everyrss.
+Everything above uses Promises, so you don't need Effect to use everyrss. The engine is written
+with [Effect](https://effect.website), and Effect programs get Effect versions of the parts that
+take or return functions, under `everyrss/effect/*`:
+
+| Import                   | What's there                                                                             |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `everyrss/effect`        | `createEngine` with methods returning Effects and typed errors, `fetchHttp`, the schemas |
+| `everyrss/effect/server` | `createHandler`: a `Request` in, an Effect of the `Response` out                         |
+| `everyrss/effect/plugin` | `definePlugin`, `filter`, `transform` and `transformFeed` with Effect callbacks          |
+| `everyrss/effect/store`  | `memoryStore`, `d1Store` and the `Store` interface as Effects                            |
+
+Built-in plugins, formats and `everyrss/utils` work the same with both engines.
 
 ## everyrss.com's code
 

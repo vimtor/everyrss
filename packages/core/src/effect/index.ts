@@ -8,7 +8,7 @@ export {
   type Engine,
   type EngineOptions,
   type OpenOptions,
-} from "./engine.ts"
+} from "../engine.ts"
 export {
   InvalidInput,
   NotFound,
@@ -17,8 +17,8 @@ export {
   Unavailable,
   UpstreamError,
   type EveryRssError,
-} from "./errors.ts"
-export { Item, Source, type Feed, type StoredSource } from "./schema.ts"
-export { fetchHttp, type FetchHttpOptions, type Http, type HttpReply } from "./http.ts"
-export { defineFeed, type FeedDefinition, type Plugin } from "./plugin.ts"
-export type { Store } from "./store.ts"
+} from "../errors.ts"
+export { Item, Source, type Feed, type StoredSource } from "../schema.ts"
+export { fetchHttp, type FetchHttpOptions, type Http, type HttpReply } from "../http.ts"
+export { defineFeed, type FeedDefinition, type Plugin } from "../plugin-core.ts"
+export type { Store } from "../store-core.ts"

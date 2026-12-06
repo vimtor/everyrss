@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect"
-import { StorageError } from "everyrss"
-import { d1Store } from "everyrss/store"
+import { StorageError } from "everyrss/effect"
+import { d1Store } from "everyrss/effect/store"
 
 const hour = 3_600_000
 

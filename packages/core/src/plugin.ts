@@ -1,41 +1,28 @@
 import { Effect } from "effect"
-import { UpstreamError } from "./errors.ts"
-import type { EveryRssError } from "./errors.ts"
-import type { Http, HttpReply } from "./http.ts"
-import type { Feed, Item, Source, StoredSource } from "./schema.ts"
+import { fromPromise } from "./async.ts"
+import type { HttpReply } from "./http.ts"
+import { feedStepPlugin, stepPlugin } from "./plugin-core.ts"
+import type {
+  FeedDefinition,
+  Fetched,
+  Format,
+  Plugin,
+  PluginContext as EffectContext,
+  Provider as EffectProvider,
+  Resolved,
+  Step as EffectStep,
+  StepOptions,
+} from "./plugin-core.ts"
+import type { Item, Source, StoredSource } from "./schema.ts"
 
+/** What providers and steps get: the engine's HTTP client and clock. */
 export interface PluginContext {
-  /** The engine's HTTP client, as Effects. Tests inject their own. */
-  readonly http: Http
-  /** The same client for Promise code: GET a URL and read the reply. */
+  /** GETs a URL through the engine's HTTP client, which tests can replace. */
   readonly get: (url: string, headers?: Readonly<Record<string, string>>) => Promise<HttpReply>
-  readonly now: Effect.Effect<number>
+  readonly now: () => number
 }
 
-/** What a provider or step returns: an Effect, or a Promise for plain async code. */
-export type Result<A> = Effect.Effect<A, EveryRssError> | Promise<A>
-
-export interface Resolved {
-  readonly key: string
-  readonly url: string
-  readonly name: string
-  readonly image: string | null
-  readonly links?: readonly string[]
-}
-
-export interface Fetched {
-  /** New and updated items. Items not listed are kept, up to the provider's `retain`. */
-  readonly items: readonly Item[]
-  /** Upstream confirmed nothing changed, through a conditional request. */
-  readonly notModified?: boolean
-  /** Keys of retained items upstream confirmed are gone, such as deleted videos. */
-  readonly removed?: readonly string[]
-  /** Cache validators for the next refresh, replacing the previous ones. */
-  readonly validators?: Readonly<Record<string, string>>
-  /** Updated source details, when upstream reports them. */
-  readonly name?: string
-  readonly image?: string | null
-}
+type MaybePromise<A> = A | Promise<A>
 
 /** Where content comes from. Its `id` is also the first path segment of its feeds. */
 export interface Provider {
@@ -49,62 +36,32 @@ export interface Provider {
   ref(url: URL): string | undefined
   /** The URL a path reference stands for. */
   url(ref: string): URL | undefined
-  /** Finds the source a URL points to. Async functions work too; throw an everyrss error to choose the status. */
-  resolve(url: URL, context: PluginContext): Result<Resolved>
+  /** Finds the source a URL points to. Throw an everyrss error, such as `NotFound`, to choose the status. */
+  resolve(url: URL, context: PluginContext): Promise<Resolved>
   /** Gets the latest items. `source.items` and `source.validators` are what the last refresh kept. */
-  fetch(source: StoredSource, context: PluginContext): Result<Fetched>
+  fetch(source: StoredSource, context: PluginContext): Promise<Fetched>
 }
 
 /** Runs on every item after a refresh. Return null to drop the item. */
 export interface Step {
   readonly id: string
-  /** Set it to save each item's result, for expensive steps. Change it to recompute. */
   readonly version?: string
-  /** Milliseconds a saved result stays fresh. Without it, saved results last until the version changes. */
   readonly freshFor?: number
   appliesTo?(source: Source): boolean
-  apply(
-    item: Item,
-    source: Source,
-    context: PluginContext,
-  ): Effect.Effect<Item | null, EveryRssError>
+  apply(item: Item, source: Source, context: PluginContext): MaybePromise<Item | null>
 }
 
-/** Runs on a whole feed's items at once, after the item steps, such as to dedupe or cap them. */
+/** Runs on a whole feed's items at once, after the item steps. */
 export interface FeedStep {
   readonly id: string
   apply(
     items: readonly Item[],
     sources: readonly Source[],
     context: PluginContext,
-  ): Effect.Effect<readonly Item[], EveryRssError>
+  ): MaybePromise<readonly Item[]>
 }
 
-export interface Format {
-  /** The file name feeds are served under, such as `rss.xml`. */
-  readonly file: string
-  readonly contentType: string
-  /** Renders differently on every request, so it must not be cached. */
-  readonly live?: boolean
-  render(feed: Feed): string
-}
-
-/** A feed made of several sources, with its own steps. */
-export interface FeedDefinition {
-  readonly id: string
-  readonly title: string
-  readonly description?: string
-  readonly link?: string
-  readonly image?: string | null
-  /** Feed paths such as `youtube/@3blue1brown`, or any link a provider supports. */
-  readonly sources: readonly string[]
-  /** Steps for this feed only, run after each source's own. */
-  readonly steps?: readonly Plugin[]
-  /** Items in the feed, newest first. Defaults to the engine's limit. */
-  readonly limit?: number
-}
-
-export interface Plugin {
+export interface PluginDefinition {
   readonly id: string
   readonly providers?: readonly Provider[]
   readonly steps?: readonly Step[]
@@ -113,76 +70,81 @@ export interface Plugin {
   readonly feeds?: readonly FeedDefinition[]
 }
 
-export const definePlugin = <const P extends Plugin>(plugin: P): P => plugin
-
-/** A custom feed of several sources, served by `engine.feed(id)`. */
-export const defineFeed = (feed: FeedDefinition): Plugin => ({
-  id: `feed:${feed.id}`,
-  feeds: [feed],
+const promiseContext = (context: EffectContext): PluginContext => ({
+  get: (url, headers) => Effect.runPromise(context.http.get(url, headers)),
+  now: () => Effect.runSync(context.now),
 })
 
-export interface StepOptions {
-  readonly id?: string
-  /** Save each item's result under this version, for expensive callbacks such as AI calls. */
-  readonly version?: string
-  /** Milliseconds a saved result stays fresh before the callback runs again. Needs `version`. */
-  readonly freshFor?: number
-  /** Only run for some sources. */
-  readonly appliesTo?: (source: Source) => boolean
+const call = fromPromise
+
+const provider = (definition: Provider): EffectProvider => ({
+  ...definition,
+  resolve: (url, context) =>
+    call(`Finding ${url.href}`, () => definition.resolve(url, promiseContext(context))),
+  fetch: (source, context) =>
+    call(`Fetching ${source.id}`, () => definition.fetch(source, promiseContext(context))),
+})
+
+const step = (definition: Step): EffectStep => ({
+  ...definition,
+  apply: (item, source, context) =>
+    call(`Step ${definition.id}`, () => definition.apply(item, source, promiseContext(context))),
+})
+
+/** A plugin from plain async functions: providers, steps, formats and custom feeds. */
+export function definePlugin(definition: PluginDefinition): Plugin {
+  return {
+    id: definition.id,
+    providers: (definition.providers ?? []).map(provider),
+    steps: (definition.steps ?? []).map(step),
+    feedSteps: (definition.feedSteps ?? []).map((feedStep) => ({
+      id: feedStep.id,
+      apply: (items, sources, context) =>
+        call(`Step ${feedStep.id}`, () => feedStep.apply(items, sources, promiseContext(context))),
+    })),
+    formats: definition.formats ?? [],
+    feeds: definition.feeds ?? [],
+  }
 }
-
-type Callback<A> = (item: Item, source: Source) => A | Promise<A>
-
-function step(
-  name: string,
-  options: StepOptions,
-  apply: (item: Item, source: Source) => Effect.Effect<Item | null, UpstreamError>,
-): Plugin {
-  let definition: Step = { id: name, apply }
-  if (options.version !== undefined) definition = { ...definition, version: options.version }
-  if (options.freshFor !== undefined) definition = { ...definition, freshFor: options.freshFor }
-  if (options.appliesTo !== undefined) definition = { ...definition, appliesTo: options.appliesTo }
-  return { id: options.id ?? name, steps: [definition] }
-}
-
-const attempt = <A>(id: string, run: () => A | Promise<A>) =>
-  Effect.tryPromise({
-    try: () => Promise.resolve(run()),
-    catch: () => new UpstreamError({ message: `Step ${id} failed` }),
-  })
 
 /** Keep the items a callback returns true for. */
-export const filter = (predicate: Callback<boolean>, options: StepOptions = {}) =>
-  step("filter", options, (item, source) =>
-    attempt(options.id ?? "filter", () => predicate(item, source)).pipe(
+export const filter = (
+  predicate: (item: Item, source: Source) => MaybePromise<boolean>,
+  options: StepOptions = {},
+) =>
+  stepPlugin("filter", options, (item, source) =>
+    call(`Step ${options.id ?? "filter"}`, () => predicate(item, source)).pipe(
       Effect.map((keep) => (keep ? item : null)),
     ),
   )
 
 /** Replace each item with what a callback returns, or drop it by returning null. */
-export const transform = (callback: Callback<Item | null>, options: StepOptions = {}) =>
-  step("transform", options, (item, source) =>
-    attempt(options.id ?? "transform", () => callback(item, source)),
+export const transform = (
+  callback: (item: Item, source: Source) => MaybePromise<Item | null>,
+  options: StepOptions = {},
+) =>
+  stepPlugin("transform", options, (item, source) =>
+    call(`Step ${options.id ?? "transform"}`, () => callback(item, source)),
   )
 
 /** Replace a whole feed's items at once, such as to dedupe, reorder or cap them. */
 export const transformFeed = (
-  callback: (
-    items: readonly Item[],
-    sources: readonly Source[],
-  ) => readonly Item[] | Promise<readonly Item[]>,
+  callback: (items: readonly Item[], sources: readonly Source[]) => MaybePromise<readonly Item[]>,
   options: { readonly id?: string } = {},
-): Plugin => ({
-  id: options.id ?? "transform-feed",
-  feedSteps: [
-    {
-      id: "transform-feed",
-      apply: (items, sources) =>
-        attempt(options.id ?? "transform-feed", () => callback(items, sources)),
-    },
-  ],
-})
+) =>
+  feedStepPlugin(options, (items, sources) =>
+    call(`Step ${options.id ?? "transform-feed"}`, () => callback(items, sources)),
+  )
 
+export { defineFeed } from "./plugin-core.ts"
+export type {
+  FeedDefinition,
+  Fetched,
+  Format,
+  Plugin,
+  Resolved,
+  StepOptions,
+} from "./plugin-core.ts"
 export {
   InvalidInput,
   NotFound,
@@ -190,8 +152,7 @@ export {
   Unavailable,
   UpstreamError,
   retryAfter,
+  type EveryRssError,
 } from "./errors.ts"
-export type { EveryRssError } from "./errors.ts"
-export type { Http, HttpReply } from "./http.ts"
-export { Item, Source } from "./schema.ts"
-export type { Feed, StoredSource } from "./schema.ts"
+export type { HttpReply } from "./http.ts"
+export type { Feed, Item, Source, StoredSource } from "./schema.ts"

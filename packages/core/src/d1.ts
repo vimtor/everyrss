@@ -2,7 +2,7 @@ import { Clock, Effect, Schema } from "effect"
 import { InvalidInput, NotFound, StorageError } from "./errors.ts"
 import { Item } from "./schema.ts"
 import type { StoredSource } from "./schema.ts"
-import type { Store } from "./store.ts"
+import type { Store } from "./store-core.ts"
 
 export type SqlValue = string | number | null
 

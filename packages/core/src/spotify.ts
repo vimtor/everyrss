@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect"
 import { InvalidInput, NotFound, RateLimited, retryAfter, UpstreamError } from "./errors.ts"
 import type { HttpReply } from "./http.ts"
-import { definePlugin } from "./plugin.ts"
-import type { PluginContext, Provider } from "./plugin.ts"
+import { definePlugin } from "./plugin-core.ts"
+import type { PluginContext, Provider } from "./plugin-core.ts"
 import type { Item } from "./schema.ts"
 
 const idPattern = /^[a-zA-Z0-9]{22}$/

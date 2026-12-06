@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import type { Http, HttpReply, Item } from "../src/effect.ts"
+import type { Http, HttpReply, Item } from "../src/effect/index.ts"
 
 export type Route = (
   url: URL,

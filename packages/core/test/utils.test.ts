@@ -2,9 +2,8 @@ import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { NotFound, RateLimited, UpstreamError } from "../src/errors.ts"
 import type { EveryRssError } from "../src/errors.ts"
-import { definePlugin } from "../src/plugin.ts"
-import type { PluginContext, Provider } from "../src/plugin.ts"
-import { toEffect } from "../src/async.ts"
+import { definePlugin } from "../src/effect/plugin.ts"
+import type { PluginContext, Provider } from "../src/effect/plugin.ts"
 import { fallback, loadBalancer } from "../src/utils.ts"
 import { fakeHttp } from "./fixtures.ts"
 
@@ -32,14 +31,13 @@ let clock = 0
 const http = fakeHttp(() => undefined).http
 const context: PluginContext = {
   http,
-  get: (url) => Effect.runPromise(http.get(url)),
   now: Effect.sync(() => clock),
 }
 const resolveWith = (plugin: ReturnType<typeof fallback>) => {
   const provider = plugin.providers?.[0]
   if (!provider) throw new Error("no provider")
   return Effect.runPromise(
-    Effect.result(toEffect(provider.resolve(new URL("https://test.example"), context), "resolve")),
+    Effect.result(provider.resolve(new URL("https://test.example"), context)),
   )
 }
 

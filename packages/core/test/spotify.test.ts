@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { createEngine } from "../src/effect.ts"
+import { createEngine } from "../src/effect/index.ts"
 import { rss } from "../src/formats.ts"
 import { spotifyAPI } from "../src/spotify.ts"
-import { memoryStore } from "../src/store.ts"
+import { memoryStore } from "../src/effect/store.ts"
 import { fakeHttp, reply } from "./fixtures.ts"
 
 const showId = "2IqXAVFR4e0Bmyjsdc8QzF"

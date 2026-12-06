@@ -4,8 +4,13 @@ import { rss, json } from "../src/formats.ts"
 import { definePlugin } from "../src/plugin.ts"
 import type { Item } from "../src/plugin.ts"
 import { createHandler } from "../src/server.ts"
-import { memoryStore } from "../src/store.ts"
-import { fakeHttp, item } from "./fixtures.ts"
+import { createEngine as createEffectEngine } from "../src/effect/index.ts"
+import { createHandler as createEffectHandler } from "../src/effect/server.ts"
+import { memoryStore as effectMemoryStore } from "../src/effect/store.ts"
+import { defineStore, memoryStore } from "../src/store.ts"
+import type { StoredSource } from "../src/plugin.ts"
+import { Effect } from "effect"
+import { item } from "./fixtures.ts"
 
 /** A provider written as plain async functions, the way someone without Effect would. */
 function asyncProvider() {
@@ -44,7 +49,6 @@ function setup() {
   let now = 0
   const engine = createEngine({
     store: memoryStore(),
-    http: fakeHttp(() => undefined).http,
     now: () => now,
     plugins: [
       plugin,
@@ -95,4 +99,59 @@ test("The handler redirects links to their feeds and maps errors to statuses", a
   const before = state.fetches
   const stale = await get("/rss/test/three")
   expect([stale.status, state.fetches - before]).toEqual([200, 1])
+})
+
+test("Promise plugins read URLs through the engine's fetch, and stores can be async functions", async () => {
+  const seen: string[] = []
+  const sources = new Map<string, StoredSource>()
+  const aliases = new Map<string, string>()
+  const store = defineStore({
+    getAlias: async (alias) => aliases.get(alias),
+    putAlias: async (alias, id) => void aliases.set(alias, id),
+    getSource: async (id) => sources.get(id),
+    putSource: async (source) => void sources.set(source.id, source),
+    getResults: async () => new Map(),
+    putResults: async () => {},
+  })
+  const plugin = definePlugin({
+    id: "pages",
+    providers: [
+      {
+        id: "pages",
+        matches: () => true,
+        ref: () => "home",
+        url: () => new URL("https://pages.example/home"),
+        resolve: async (url, { get }) => ({
+          key: "home",
+          url: url.href,
+          name: (await get(url.href)).text,
+          image: null,
+        }),
+        fetch: async () => ({ items: [item("p", 1)] }),
+      },
+    ],
+  })
+  const engine = createEngine({
+    store,
+    plugins: [plugin, rss()],
+    fetch: async (url) => {
+      seen.push(url)
+      return new Response("Home page")
+    },
+  })
+  const source = await engine.open("pages", "home")
+  expect([source.name, seen, sources.has("pages:home")]).toEqual([
+    "Home page",
+    ["https://pages.example/home"],
+    true,
+  ])
+})
+
+test("The Effect handler returns Effects of responses", async () => {
+  const { plugin } = asyncProvider()
+  const engine = createEffectEngine({ store: effectMemoryStore(), plugins: [plugin, rss()] })
+  const response = await Effect.runPromise(
+    createEffectHandler(engine)(new Request("https://example.com/test/one")),
+  )
+  expect(response.status).toBe(200)
 })

@@ -1,46 +1,38 @@
-import { Effect } from "effect"
-import type { NotFound, StorageError } from "./errors.ts"
+import { fromStore, fromStoreLookup } from "./async.ts"
 import type { StoredSource } from "./schema.ts"
+import type { Store } from "./store-core.ts"
 
-/** What the engine persists. Hosting concerns such as scheduling live outside it. */
-export interface Store {
-  getAlias(alias: string): Effect.Effect<string | undefined, StorageError>
-  putAlias(alias: string, sourceId: string): Effect.Effect<void, StorageError>
-  /** Fails with NotFound for sources taken down, so they aren't added again. */
-  getSource(id: string): Effect.Effect<StoredSource | undefined, StorageError | NotFound>
-  putSource(source: StoredSource): Effect.Effect<void, StorageError>
-  /** Saved step results by key; missing keys are absent. */
-  getResults(keys: readonly string[]): Effect.Effect<ReadonlyMap<string, string>, StorageError>
-  putResults(entries: ReadonlyMap<string, string>): Effect.Effect<void, StorageError>
+/** A store from async functions, such as over a database the built-in stores don't cover. */
+export interface StoreDefinition {
+  getAlias(alias: string): Promise<string | undefined>
+  putAlias(alias: string, sourceId: string): Promise<void>
+  /** Throw `NotFound` for sources taken down, so they aren't added again. */
+  getSource(id: string): Promise<StoredSource | undefined>
+  putSource(source: StoredSource): Promise<void>
+  /** Saved step results by key; leave missing keys out. */
+  getResults(keys: readonly string[]): Promise<ReadonlyMap<string, string>>
+  putResults(entries: ReadonlyMap<string, string>): Promise<void>
 }
 
-/** Keeps everything in memory, for scripts, tests and the CLI. */
-export function memoryStore(): Store {
-  const aliases = new Map<string, string>()
-  const sources = new Map<string, StoredSource>()
-  const results = new Map<string, string>()
+/** Turns async functions into a store for `createEngine()`. Rejections become `StorageError`s. */
+export function defineStore(definition: StoreDefinition): Store {
   return {
-    getAlias: (alias) => Effect.sync(() => aliases.get(alias)),
-    putAlias: (alias, id) => Effect.sync(() => void aliases.set(alias, id)),
-    getSource: (id) => Effect.sync(() => sources.get(id)),
-    putSource: (source) => Effect.sync(() => void sources.set(source.id, source)),
-    getResults: (keys) =>
-      Effect.sync(
-        () =>
-          new Map(keys.flatMap((key) => (results.has(key) ? [[key, results.get(key) ?? ""]] : []))),
-      ),
-    putResults: (entries) =>
-      Effect.sync(() => {
-        for (const [key, value] of entries) results.set(key, value)
-      }),
+    getAlias: (alias) => fromStore("Reading an alias", () => definition.getAlias(alias)),
+    putAlias: (alias, id) => fromStore("Saving an alias", () => definition.putAlias(alias, id)),
+    getSource: (id) => fromStoreLookup("Reading a source", () => definition.getSource(id)),
+    putSource: (source) => fromStore("Saving a source", () => definition.putSource(source)),
+    getResults: (keys) => fromStore("Reading step results", () => definition.getResults(keys)),
+    putResults: (entries) => fromStore("Saving step results", () => definition.putResults(entries)),
   }
 }
 
 export {
   d1Store,
+  memoryStore,
   schema,
   type D1Options,
   type SqlDatabase,
   type SqlStatement,
   type SqlValue,
-} from "./d1.ts"
+  type Store,
+} from "./store-core.ts"

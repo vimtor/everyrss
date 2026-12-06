@@ -1,8 +1,21 @@
 import { Effect } from "effect"
 import { createEngine as createEffectEngine } from "./engine.ts"
-import type { CustomFeed, EngineOptions, OpenOptions as EffectOpenOptions } from "./engine.ts"
+import type { CustomFeed, OpenOptions as EffectOpenOptions } from "./engine.ts"
+import { fetchHttp } from "./http.ts"
+import type { Plugin } from "./plugin-core.ts"
+import type { Store } from "./store-core.ts"
 import type { EveryRssError } from "./errors.ts"
 import type { StoredSource } from "./schema.ts"
+
+export interface EngineOptions {
+  readonly plugins: readonly Plugin[]
+  readonly store: Store
+  /** The fetch to use for upstream requests, such as a mock in tests. Default: the platform's. */
+  readonly fetch?: (input: string, init: RequestInit) => Promise<Response>
+  readonly now?: () => number
+  /** Items per feed, newest first. Default: 50. */
+  readonly limit?: number
+}
 
 export interface OpenOptions {
   /** Runs before a source is added, for limits. Throw to refuse it. */
@@ -30,7 +43,10 @@ const effectOptions = (options: OpenOptions = {}): EffectOpenOptions => {
  * Promises that reject with everyrss errors, such as `NotFound`. For Effect, use `everyrss/effect`.
  */
 export function createEngine(options: EngineOptions) {
-  const engine = createEffectEngine(options)
+  const { fetch, ...rest } = options
+  const engine = createEffectEngine(
+    fetch === undefined ? rest : { ...rest, http: fetchHttp({ fetch }) },
+  )
   return {
     providers: engine.providers,
     formats: engine.formats,
@@ -60,7 +76,7 @@ export function createEngine(options: EngineOptions) {
 }
 
 export type Engine = ReturnType<typeof createEngine>
-export type { CustomFeed, EngineOptions } from "./engine.ts"
+export type { CustomFeed } from "./engine.ts"
 export {
   InvalidInput,
   NotFound,
@@ -72,5 +88,5 @@ export {
 } from "./errors.ts"
 export { Item, Source, type Feed, type StoredSource } from "./schema.ts"
 export { fetchHttp, type FetchHttpOptions, type Http, type HttpReply } from "./http.ts"
-export { defineFeed, type FeedDefinition, type Plugin } from "./plugin.ts"
-export type { Store } from "./store.ts"
+export { defineFeed, type FeedDefinition, type Plugin } from "./plugin-core.ts"
+export type { Store } from "./store-core.ts"

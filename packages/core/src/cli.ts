@@ -1,9 +1,9 @@
 import { parseArgs } from "node:util"
 import { Effect } from "effect"
-import { createEngine, defineFeed } from "./effect.ts"
+import { createEngine, defineFeed } from "./effect/index.ts"
 import { json, matter, rss } from "./formats.ts"
 import { spotifyAPI } from "./spotify.ts"
-import { memoryStore } from "./store.ts"
+import { memoryStore } from "./store-core.ts"
 import { fallback } from "./utils.ts"
 import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "./youtube.ts"
 

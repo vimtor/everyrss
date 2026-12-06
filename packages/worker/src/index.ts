@@ -6,6 +6,7 @@ import { spotify } from "everyrss/spotify"
 import { hideLiveStreams, hideShorts, youtube } from "everyrss/youtube"
 import appleTouchIcon from "../assets/apple-touch-icon.png"
 import favicon from "../assets/favicon.svg"
+import og from "../assets/og.png"
 import openMonoBold from "../assets/OpenMono-Bold.woff2"
 import openMonoRegular from "../assets/OpenMono-Regular.woff2"
 import { d1 } from "./d1.ts"
@@ -212,6 +213,7 @@ const files: Record<string, [body: ArrayBuffer | string, type: string, cache: st
   "/fonts/OpenMono-Bold.woff2": [openMonoBold, "font/woff2", "public, max-age=31536000, immutable"],
   "/favicon.svg": [favicon, "image/svg+xml", "public, max-age=86400"],
   "/apple-touch-icon.png": [appleTouchIcon, "image/png", "public, max-age=86400"],
+  "/og.png": [og, "image/png", "public, max-age=86400"],
 }
 
 function home(request: Request) {

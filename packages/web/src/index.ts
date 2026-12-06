@@ -1,10 +1,14 @@
 import { Clock, Effect, Option, Schema } from "effect"
-import { createEngine, RateLimited, Unavailable } from "everyrss/effect"
+import {
+  Backend,
+  Engine,
+  Format,
+  RateLimited,
+  Spotify,
+  Unavailable,
+  YouTube,
+} from "everyrss/effect"
 import type { EveryRssError, StoredSource } from "everyrss/effect"
-import { json, matter, rss } from "everyrss/formats"
-import { spotifyAPI } from "everyrss/spotify"
-import { fallback } from "everyrss/utils"
-import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "everyrss/youtube"
 import appleTouchIcon from "../assets/apple-touch-icon.png"
 import favicon from "../assets/favicon.svg"
 import og from "../assets/og.png"
@@ -36,30 +40,30 @@ Source and self-hosting: https://github.com/vimtor/everyrss
 
 function setup(env: Bindings) {
   const database = hosting(env.DB)
-  const engine = createEngine({
+  const engine = Engine.create({
     store: database.store,
     plugins: [
       // Public feeds first; the API only when YouTube refuses them, such as with its captcha.
       env.YOUTUBE_API_KEY
-        ? fallback([
-            youtubeRSS({ lists: ["videos"] }),
-            youtubeAPI({ apiKey: env.YOUTUBE_API_KEY, lists: ["videos"] }),
+        ? Backend.fallback([
+            YouTube.rss({ lists: ["videos"] }),
+            YouTube.dataAPI({ apiKey: env.YOUTUBE_API_KEY, lists: ["videos"] }),
           ])
-        : youtubeRSS({ lists: ["videos"] }),
+        : YouTube.rss({ lists: ["videos"] }),
       ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
         ? [
-            spotifyAPI({
+            Spotify.api({
               clientId: env.SPOTIFY_CLIENT_ID,
               clientSecret: env.SPOTIFY_CLIENT_SECRET,
               market: env.SPOTIFY_MARKET,
             }),
           ]
         : []),
-      hideShorts(),
-      hideLiveStreams(),
-      rss(),
-      json(),
-      matter(),
+      YouTube.hideShorts(),
+      YouTube.hideLiveStreams(),
+      Format.rss(),
+      Format.json(),
+      Format.matter(),
     ],
   })
   return { database, engine }

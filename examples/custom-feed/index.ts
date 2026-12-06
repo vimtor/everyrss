@@ -1,17 +1,12 @@
 import { Hono } from "hono"
-import { createEngine, defineFeed } from "everyrss"
-import { json, rss } from "everyrss/formats"
-import { filter } from "everyrss/plugin"
-import { createHandler } from "everyrss/server"
-import { memoryStore } from "everyrss/store"
-import { hideShorts, youtubeRSS } from "everyrss/youtube"
+import { Engine, Feed, Format, Server, Step, Store, YouTube } from "everyrss"
 
-const engine = createEngine({
-  store: memoryStore(),
+const engine = Engine.create({
+  store: Store.memory(),
   plugins: [
-    youtubeRSS({ lists: ["videos"] }),
-    hideShorts(),
-    defineFeed({
+    YouTube.rss({ lists: ["videos"] }),
+    YouTube.hideShorts(),
+    Feed.define({
       id: "science",
       title: "Science",
       description: "Veritasium, 3Blue1Brown and Kurzgesagt in one feed",
@@ -21,16 +16,16 @@ const engine = createEngine({
         "https://www.youtube.com/@kurzgesagt",
       ],
       // Steps for this feed only, after each channel's own.
-      steps: [filter((item) => !/\b(live|premiere)\b/i.test(item.title))],
+      steps: [Step.filter((item) => !/\b(live|premiere)\b/i.test(item.title))],
       limit: 30,
     }),
-    rss(),
-    json(),
+    Format.rss(),
+    Format.json(),
   ],
 })
 
 // Serves /feeds/science, /feeds/science/feed.json and any channel, such as /youtube/@veritasium.
-const feeds = createHandler(engine)
+const feeds = Server.handler(engine)
 
 const app = new Hono()
 app.get("/", (c) =>

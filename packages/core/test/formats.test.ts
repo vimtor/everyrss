@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 import { json, matter, rss } from "../src/formats.ts"
-import type { Feed } from "../src/effect/index.ts"
+import type { Feed } from "../src/schema.ts"
 import { item } from "./fixtures.ts"
 
 const feed: Feed = {

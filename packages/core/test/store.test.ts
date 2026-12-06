@@ -1,12 +1,12 @@
 import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { createEngine } from "../src/effect/index.ts"
+import { createEngine } from "../src/engine.ts"
 import { rss } from "../src/formats.ts"
-import { d1Store, schema } from "../src/effect/store.ts"
-import type { SqlDatabase, SqlStatement, SqlValue } from "../src/effect/store.ts"
+import { d1Store, schema } from "../src/store-core.ts"
+import type { SqlDatabase, SqlStatement, SqlValue } from "../src/store-core.ts"
 import { item } from "./fixtures.ts"
-import { definePlugin } from "../src/effect/plugin.ts"
+import { definePlugin } from "../src/plugin-core.ts"
 
 /** bun:sqlite behind D1's interface, the way someone would self-host without Cloudflare. */
 function sqlite(): SqlDatabase & { raw: Database } {

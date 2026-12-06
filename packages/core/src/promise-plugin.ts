@@ -135,24 +135,3 @@ export const transformFeed = (
   feedStepPlugin(options, (items, sources) =>
     call(`Step ${options.id ?? "transform-feed"}`, () => callback(items, sources)),
   )
-
-export { defineFeed } from "./plugin-core.ts"
-export type {
-  FeedDefinition,
-  Fetched,
-  Format,
-  Plugin,
-  Resolved,
-  StepOptions,
-} from "./plugin-core.ts"
-export {
-  InvalidInput,
-  NotFound,
-  RateLimited,
-  Unavailable,
-  UpstreamError,
-  retryAfter,
-  type EveryRssError,
-} from "./errors.ts"
-export type { HttpReply } from "./http.ts"
-export type { Feed, Item, Source, StoredSource } from "./schema.ts"

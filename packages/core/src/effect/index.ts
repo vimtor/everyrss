@@ -1,14 +1,19 @@
 /**
- * The engine with Effect values instead of Promises, for Effect programs. Same plugins, stores and
- * formats as the main entry point.
+ * The Effect versions: same namespaces as `everyrss`, with Effect values and typed errors where
+ * `everyrss` uses Promises. Plugins, formats and stores work with both engines.
  */
-export {
-  createEngine,
-  type CustomFeed,
-  type Engine,
-  type EngineOptions,
-  type OpenOptions,
-} from "../engine.ts"
+export * as Backend from "../api/backend.ts"
+export * as Engine from "./engine.ts"
+export * as Feed from "../api/feed.ts"
+export * as Format from "../api/format.ts"
+export * as Http from "./http.ts"
+export * as Plugin from "./plugin.ts"
+export * as Provider from "./provider.ts"
+export * as Server from "./server.ts"
+export * as Spotify from "../api/spotify.ts"
+export * as Step from "./step.ts"
+export * as Store from "./store.ts"
+export * as YouTube from "../api/youtube.ts"
 export {
   InvalidInput,
   NotFound,
@@ -16,9 +21,7 @@ export {
   StorageError,
   Unavailable,
   UpstreamError,
+  retryAfter,
   type EveryRssError,
 } from "../errors.ts"
-export { Item, Source, type Feed, type StoredSource } from "../schema.ts"
-export { fetchHttp, type FetchHttpOptions, type Http, type HttpReply } from "../http.ts"
-export { defineFeed, type FeedDefinition, type Plugin } from "../plugin-core.ts"
-export type { Store } from "../store-core.ts"
+export { Item, Source, type StoredSource } from "../schema.ts"

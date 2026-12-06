@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
-import { createEngine, defineFeed, Unavailable } from "../src/effect/index.ts"
-import { definePlugin } from "../src/effect/plugin.ts"
-import type { Fetched, Item, Provider } from "../src/effect/plugin.ts"
+import { createEngine } from "../src/engine.ts"
+import { Unavailable } from "../src/errors.ts"
+import { defineFeed, definePlugin } from "../src/plugin-core.ts"
+import type { Fetched, Provider } from "../src/plugin-core.ts"
+import type { Item } from "../src/schema.ts"
 // Promise steps work in the Effect engine too: plugins are the same objects.
-import { filter, transform, transformFeed } from "../src/plugin.ts"
-import { memoryStore } from "../src/effect/store.ts"
+import { filter, transform, transformFeed } from "../src/promise-plugin.ts"
+import { memoryStore } from "../src/store-core.ts"
 import { rss } from "../src/formats.ts"
 import { fakeHttp, item } from "./fixtures.ts"
 

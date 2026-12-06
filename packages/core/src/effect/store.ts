@@ -1,6 +1,6 @@
 export {
-  d1Store,
-  memoryStore,
+  d1Store as d1,
+  memoryStore as memory,
   schema,
   type D1Options,
   type SqlDatabase,

@@ -1,6 +1,5 @@
 import { Effect, Schema } from "effect"
-import { StorageError } from "everyrss/effect"
-import { d1Store } from "everyrss/effect/store"
+import { StorageError, Store } from "everyrss/effect"
 
 const hour = 3_600_000
 
@@ -16,7 +15,7 @@ const Count = Schema.Array(Schema.Struct({ count: Schema.Finite }))
 
 /** The engine's D1 store, plus what hosting everyrss.com needs: schedules, takedowns and eviction. */
 export function hosting(db: D1Database) {
-  const store = d1Store(db, {
+  const store = Store.d1(db, {
     // Takedowns: blocked feeds read as gone, so they aren't added again.
     available: "blocked = 0",
     columns: (source) => {

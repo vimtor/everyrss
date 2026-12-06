@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util"
 import { Effect } from "effect"
-import { createEngine, defineFeed } from "./effect/index.ts"
+import { createEngine } from "./engine.ts"
+import { defineFeed } from "./plugin-core.ts"
 import { json, matter, rss } from "./formats.ts"
 import { spotifyAPI } from "./spotify.ts"
 import { memoryStore } from "./store-core.ts"

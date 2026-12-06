@@ -1,6 +1,6 @@
 {
   "name": "everyrss",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Turn YouTube channels and Spotify shows into RSS and JSON feeds, from the command line or as a library",
   "keywords": [
     "feed",
@@ -24,15 +24,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./server": "./src/server.ts",
-    "./plugin": "./src/plugin.ts",
-    "./store": "./src/store.ts",
-    "./utils": "./src/utils.ts",
-    "./youtube": "./src/youtube.ts",
-    "./spotify": "./src/spotify.ts",
-    "./formats": "./src/formats.ts",
-    "./effect": "./src/effect/index.ts",
-    "./effect/*": "./src/effect/*.ts"
+    "./effect": "./src/effect/index.ts"
   },
   "dependencies": {
     "effect": "^4.2.0",

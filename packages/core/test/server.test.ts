@@ -1,22 +1,25 @@
 import { expect, test } from "bun:test"
-import { createEngine, defineFeed, NotFound, RateLimited } from "../src/index.ts"
-import { rss, json } from "../src/formats.ts"
-import { definePlugin } from "../src/plugin.ts"
-import type { Item } from "../src/plugin.ts"
-import { createHandler } from "../src/server.ts"
-import { createEngine as createEffectEngine } from "../src/effect/index.ts"
-import { createHandler as createEffectHandler } from "../src/effect/server.ts"
-import { memoryStore as effectMemoryStore } from "../src/effect/store.ts"
-import { defineStore, memoryStore } from "../src/store.ts"
-import type { StoredSource } from "../src/plugin.ts"
 import { Effect } from "effect"
+import {
+  Engine,
+  Feed,
+  Format,
+  NotFound,
+  Plugin,
+  Provider,
+  RateLimited,
+  Server,
+  Store,
+} from "../src/index.ts"
+import type { Item, StoredSource } from "../src/index.ts"
+import * as Effectful from "../src/effect/index.ts"
 import { item } from "./fixtures.ts"
 
 /** A provider written as plain async functions, the way someone without Effect would. */
 function asyncProvider() {
   const upstream: Item[] = [item("a", 1)]
   const state = { upstream, fetches: 0, limited: false }
-  const plugin = definePlugin({
+  const plugin = Plugin.define({
     id: "test",
     providers: [
       {
@@ -47,17 +50,17 @@ function asyncProvider() {
 function setup() {
   const { state, plugin } = asyncProvider()
   let now = 0
-  const engine = createEngine({
-    store: memoryStore(),
+  const engine = Engine.create({
+    store: Store.memory(),
     now: () => now,
     plugins: [
       plugin,
-      defineFeed({ id: "mix", title: "Mix", sources: ["test/one", "test/two"] }),
-      rss(),
-      json(),
+      Feed.define({ id: "mix", title: "Mix", sources: ["test/one", "test/two"] }),
+      Format.rss(),
+      Format.json(),
     ],
   })
-  const handler = createHandler(engine, { basePath: "/rss", refreshAfter: 1000 })
+  const handler = Server.handler(engine, { basePath: "/rss", refreshAfter: 1000 })
   const get = (path: string, headers: Record<string, string> = {}) =>
     handler(new Request(`https://example.com${path}`, { headers }))
   return { state, engine, handler, get, tick: (ms: number) => (now += ms) }
@@ -105,7 +108,7 @@ test("Promise plugins read URLs through the engine's fetch, and stores can be as
   const seen: string[] = []
   const sources = new Map<string, StoredSource>()
   const aliases = new Map<string, string>()
-  const store = defineStore({
+  const store = Store.define({
     getAlias: async (alias) => aliases.get(alias),
     putAlias: async (alias, id) => void aliases.set(alias, id),
     getSource: async (id) => sources.get(id),
@@ -113,27 +116,22 @@ test("Promise plugins read URLs through the engine's fetch, and stores can be as
     getResults: async () => new Map(),
     putResults: async () => {},
   })
-  const plugin = definePlugin({
+  const plugin = Provider.define({
     id: "pages",
-    providers: [
-      {
-        id: "pages",
-        matches: () => true,
-        ref: () => "home",
-        url: () => new URL("https://pages.example/home"),
-        resolve: async (url, { get }) => ({
-          key: "home",
-          url: url.href,
-          name: (await get(url.href)).text,
-          image: null,
-        }),
-        fetch: async () => ({ items: [item("p", 1)] }),
-      },
-    ],
+    matches: () => true,
+    ref: () => "home",
+    url: () => new URL("https://pages.example/home"),
+    resolve: async (url, { get }) => ({
+      key: "home",
+      url: url.href,
+      name: (await get(url.href)).text,
+      image: null,
+    }),
+    fetch: async () => ({ items: [item("p", 1)] }),
   })
-  const engine = createEngine({
+  const engine = Engine.create({
     store,
-    plugins: [plugin, rss()],
+    plugins: [plugin, Format.rss()],
     fetch: async (url) => {
       seen.push(url)
       return new Response("Home page")
@@ -149,9 +147,12 @@ test("Promise plugins read URLs through the engine's fetch, and stores can be as
 
 test("The Effect handler returns Effects of responses", async () => {
   const { plugin } = asyncProvider()
-  const engine = createEffectEngine({ store: effectMemoryStore(), plugins: [plugin, rss()] })
+  const engine = Effectful.Engine.create({
+    store: Effectful.Store.memory(),
+    plugins: [plugin, Format.rss()],
+  })
   const response = await Effect.runPromise(
-    createEffectHandler(engine)(new Request("https://example.com/test/one")),
+    Effectful.Server.handler(engine)(new Request("https://example.com/test/one")),
   )
   expect(response.status).toBe(200)
 })

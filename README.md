@@ -68,27 +68,22 @@ npm install everyrss
 ```
 
 ```ts
-import { createEngine, defineFeed } from "everyrss"
-import { json, rss } from "everyrss/formats"
-import { filter } from "everyrss/plugin"
-import { spotifyAPI } from "everyrss/spotify"
-import { memoryStore } from "everyrss/store"
-import { hideShorts, youtubeRSS } from "everyrss/youtube"
+import { Engine, Feed, Format, Spotify, Step, Store, YouTube } from "everyrss"
 
-const engine = createEngine({
-  store: memoryStore(),
+const engine = Engine.create({
+  store: Store.memory(),
   plugins: [
-    youtubeRSS(),
-    spotifyAPI({ clientId, clientSecret }),
-    hideShorts(),
-    filter((item) => !item.title.includes("#ad")),
-    defineFeed({
+    YouTube.rss(),
+    Spotify.api({ clientId, clientSecret }),
+    YouTube.hideShorts(),
+    Step.filter((item) => !item.title.includes("#ad")),
+    Feed.define({
       id: "science",
       title: "Science",
       sources: ["youtube/@veritasium", "https://www.youtube.com/@3blue1brown"],
     }),
-    rss(),
-    json(),
+    Format.rss(),
+    Format.json(),
   ],
 })
 
@@ -101,19 +96,34 @@ const science = await engine.feed("science")
 await engine.render(science, "feed.json", selfUrl)
 ```
 
-Methods return Promises. Failures reject with everyrss errors you can check with `instanceof`, such
-as `NotFound` or `RateLimited`. `engine.refresh(source)` fetches a source again; or pass
-`{ maxAge }` to `open()` and `feed()` to refresh stale sources when they're read.
+Everything comes from `everyrss` as a namespace per concept. Methods return Promises, and failures
+reject with everyrss errors you can check with `instanceof`, such as `NotFound` or `RateLimited`.
+`engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
+refresh stale sources when they're read.
+
+| Namespace  | What's there                                                           |
+| ---------- | ---------------------------------------------------------------------- |
+| `Engine`   | `create`                                                               |
+| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
+| `Feed`     | `define`, for your own feeds of several sources                        |
+| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
+| `Spotify`  | `api`                                                                  |
+| `Format`   | `rss`, `json`, `matter`, `define`                                      |
+| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
+| `Backend`  | `fallback`, `loadBalancer`                                             |
+| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
+| `Provider` | `define`, for a source of your own                                     |
+| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
 
 ### Serve them
 
-`createHandler()` from `everyrss/server` turns an engine into a Fetch handler, so it runs on Bun,
-Deno, Node, Cloudflare Workers or inside Hono:
+`Server.handler()` turns an engine into a Fetch handler, so it runs on Bun, Deno, Node, Cloudflare
+Workers or inside Hono:
 
 ```ts
-import { createHandler } from "everyrss/server"
+import { Server } from "everyrss"
 
-const feeds = createHandler(engine)
+const feeds = Server.handler(engine)
 
 Bun.serve({ fetch: feeds }) // Bun
 export default { fetch: feeds } // Cloudflare Workers
@@ -121,80 +131,69 @@ app.all("*", (c) => feeds(c.req.raw)) // Hono
 ```
 
 It serves `/{provider}/{ref}` (`/youtube/@3blue1brown`, `/youtube/@3blue1brown/feed.json`),
-`/feeds/{id}` for feeds from `defineFeed()`, and `/?url={link}`, which redirects any supported link to
-its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when read.
-Options: `basePath`, `refreshAfter` and `maxAge` for caching.
+`/feeds/{id}` for feeds from `Feed.define()`, and `/?url={link}`, which redirects any supported link
+to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when
+read. Options: `basePath`, `refreshAfter` and `maxAge` for caching.
 
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
 with Hono.
-
-| Import              | What's there                                                                                   |
-| ------------------- | ---------------------------------------------------------------------------------------------- |
-| `everyrss`          | `createEngine`, `defineFeed`, errors, the `Item` and `Source` schemas and types                |
-| `everyrss/server`   | `createHandler`                                                                                |
-| `everyrss/youtube`  | `youtubeRSS`, `youtubeAPI`, `hideShorts`, `hideLiveStreams`                                    |
-| `everyrss/spotify`  | `spotifyAPI`                                                                                   |
-| `everyrss/formats`  | `rss`, `json`, `matter`                                                                        |
-| `everyrss/store`    | `memoryStore`, `d1Store` and its `schema`                                                      |
-| `everyrss/utils`    | `fallback`, `loadBalancer`                                                                     |
-| `everyrss/plugin`   | `definePlugin`, `filter`, `transform`, `transformFeed` and the types to write your own plugins |
-| `everyrss/store`    | also `defineStore`, for a store of your own from async functions                               |
-| `everyrss/effect/*` | the Effect versions, for Effect programs: see [Effect](#effect)                                |
 
 ### YouTube
 
 Two providers, so you choose how to reach YouTube. Both serve the same `/youtube/…` feeds.
 
-|                           | `youtubeRSS()`                                                | `youtubeAPI({ apiKey })`                                                                       |
+|                           | `YouTube.rss()`                                               | `YouTube.dataAPI({ apiKey })`                                                                  |
 | ------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Needs                     | Nothing                                                       | A [YouTube Data API](https://console.cloud.google.com/apis/library/youtube.googleapis.com) key |
 | Finding a channel         | Reads its page, which YouTube sometimes puts behind a captcha | Asks the API                                                                                   |
 | Videos per list           | 15                                                            | 50                                                                                             |
 | Durations and live status | No                                                            | Yes                                                                                            |
 | Deleted videos            | Stay in the feed                                              | Leave the feed                                                                                 |
-| Cost                      | Free                                                          | 1 quota unit to find a channel, about 3 per refresh                                            |
+| Cost                      | Free                                                          | 1 quota unit to find a channel; per refresh, 1 per list plus 1 or 2                            |
 
 Both fetch a channel's long-form videos, Shorts and livestreams. Pass `lists: ["videos"]` for only
 long-form videos, in fewer requests.
 
 #### Hiding Shorts and livestreams
 
-`hideShorts()` drops Shorts. `hideShorts({ unknown: "drop" })` also drops YouTube items it can't
-classify. `hideLiveStreams()` drops upcoming and live streams and their recordings;
-`hideLiveStreams({ replays: "keep" })` keeps the recordings. everyrss.com uses both, so its feeds are
-long-form videos only.
+`YouTube.hideShorts()` drops Shorts; `{ unknown: "drop" }` also drops YouTube items it can't
+classify. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
+`{ replays: "keep" }` keeps the recordings. everyrss.com uses both, so its feeds are long-form
+videos only.
 
 ### Spotify
 
-`spotifyAPI({ clientId, clientSecret, market })` reads shows through the Spotify Web API, with an app's
-client credentials. `market` is a two-letter country code for catalog availability, `US` by default.
-Show and episode links both work. Unchanged shows cost nothing to refresh: Spotify answers with
-`304 Not Modified` by ETag.
+`Spotify.api({ clientId, clientSecret, market })` reads shows through the Spotify Web API, with an
+app's client credentials. `market` is a two-letter country code for catalog availability, `US` by
+default. Show and episode links both work. Unchanged shows cost nothing to refresh: Spotify answers
+with `304 Not Modified` by ETag.
 
 ### Formats
 
-`rss()`, `json()` and `matter()` each take `{ limit }` to cap their items. The first format installed
-is the default. A format's `file` is the last part of its address, such as `feed.json`.
+`Format.rss()`, `Format.json()` and `Format.matter()` each take `{ limit }` to cap their items. The
+first format installed is the default. Add your own with `Format.define({ file, contentType, render })`;
+`file` is the last part of its address, such as `atom.xml`, and `render` gets the feed and returns
+the body.
 
 ### Custom feeds
 
-`defineFeed({ id, title, sources, steps, limit, description, link, image })` merges sources into one
-feed, newest first. `sources` takes feed paths such as `youtube/@3blue1brown` or any link a
-provider supports. `steps` run on this feed only, after each source's own steps. Read it with
+`Feed.define({ id, title, sources, steps, limit, description, link, image })` merges sources into one
+feed, newest first. `sources` takes feed paths such as `youtube/@3blue1brown` or any link a provider
+supports. `steps` run on this feed only, after each source's own steps. Read it with
 `engine.feed(id)` and render it like any other.
 
 ### Steps
 
-Steps run after every refresh, in order. Return `null` from `transform()` to drop an item.
+Steps run after every refresh, in order. Return `null` from `Step.transform()` to drop an item.
 
 ```ts
-filter((item) => item.duration === null || item.duration > 10 * 60_000)
-transform((item) => ({ ...item, title: item.title.trim() }))
-transformFeed((items) => items.slice(0, 20)) // the whole feed at once
+Step.filter((item) => item.duration === null || item.duration > 10 * 60_000)
+Step.transform((item) => ({ ...item, title: item.title.trim() }))
+Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
 
 // A version saves each item's result, so expensive checks run once per item.
 // freshFor recomputes it after that many milliseconds; appliesTo limits it to some sources.
-filter(async (item) => isAboutProgramming(item.title), {
+Step.filter(async (item) => isAboutProgramming(item.title), {
   id: "programming",
   version: "1",
   freshFor: 7 * 86_400_000,
@@ -204,74 +203,75 @@ filter(async (item) => isAboutProgramming(item.title), {
 
 ### Fallbacks and load balancing
 
-`fallback()` and `loadBalancer()` combine backends for the same provider into one, and nest
-inside each other:
+`Backend.fallback()` and `Backend.loadBalancer()` combine backends for the same provider into one,
+and nest inside each other:
 
 ```ts
-import { fallback, loadBalancer } from "everyrss/utils"
-
-fallback([youtubeRSS(), loadBalancer([youtubeAPI({ apiKey: keyA }), youtubeAPI({ apiKey: keyB })])])
+Backend.fallback([
+  YouTube.rss(),
+  Backend.loadBalancer([YouTube.dataAPI({ apiKey: keyA }), YouTube.dataAPI({ apiKey: keyB })]),
+])
 ```
 
-`fallback()` tries backends in order. `loadBalancer()` starts each request with the next backend. Both
+`fallback` tries backends in order. `loadBalancer` starts each request with the next backend. Both
 move on when a backend is down, rate limited or failing upstream, and stop when a channel doesn't
 exist or the input is wrong. A rate-limited backend is skipped until it asked to come back. Options:
-`retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s) and
-`budget` for the whole chain (20s). everyrss.com uses `fallback([youtubeRSS(), youtubeAPI(...)])`.
+`retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)
+and `budget` for the whole chain (20s). everyrss.com uses `Backend.fallback([YouTube.rss(),
+YouTube.dataAPI(...)])`.
 
 ### Stores
 
-`memoryStore()` keeps everything in memory. `d1Store(db)` keeps sources and saved step results in
+`Store.memory()` keeps everything in memory. `Store.d1(db)` keeps sources and saved step results in
 SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite` or libSQL in
-`prepare`, `bind`, `all`, `run` and `batch`. Create its tables with the exported `schema`.
-`d1Store(db, { columns, available })` saves extra columns of your own and hides rows, which is how
-everyrss.com keeps refresh schedules and takedowns in the same table.
+`prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`.
+`Store.d1(db, { columns, available })` saves extra columns of your own and hides rows, which is how
+everyrss.com keeps refresh schedules and takedowns in the same table. For anything else,
+`Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`, `putSource`,
+`getResults` and `putResults`.
 
-### Writing plugins
+### Your own sources
 
-A plugin is an object with any of `providers`, `steps`, `feedSteps`, `formats` and `feeds`:
+`Provider.define()` adds a source, written as async functions:
 
 ```ts
-import { definePlugin } from "everyrss/plugin"
+import { Provider } from "everyrss"
 
-definePlugin({
-  id: "articles",
-  providers: [
-    {
-      id: "articles", // the first part of its feed addresses: /articles/{ref}
-      matches: (url) => url.hostname === "example.com",
-      ref: (url) => url.pathname.slice(1) || undefined,
-      url: (ref) => new URL(`https://example.com/${ref}`),
-      resolve: async (url, { get }) => ({ key, url: url.href, name, image: null }),
-      fetch: async (source, { get }) => ({ items }),
-    },
-  ],
+Provider.define({
+  id: "articles", // the first part of its feed addresses: /articles/{ref}
+  matches: (url) => url.hostname === "example.com",
+  ref: (url) => url.pathname.slice(1) || undefined,
+  url: (ref) => new URL(`https://example.com/${ref}`),
+  resolve: async (url, { get }) => ({ key, url: url.href, name, image: null }),
+  fetch: async (source, { get }) => ({ items }),
 })
 ```
 
-`resolve` and `fetch` are async functions. Throw an everyrss error, such as
-`new NotFound({ message })` or `new RateLimited({ message, retryAfter })`, to choose what readers and
-`fallback()` see; anything else becomes an `UpstreamError`. `get(url, headers)` uses the engine's HTTP
-client, which tests can replace.
+Throw an everyrss error, such as `new NotFound({ message })` or `new RateLimited({ message,
+retryAfter })`, to choose what readers and `Backend.fallback()` see; anything else becomes an
+`UpstreamError`. `get(url, headers)` uses the engine's HTTP client, which `Engine.create({ fetch })`
+can replace in tests.
 
 `fetch` gets the items the last refresh kept and its validators, such as ETags, for conditional
 requests. Return `notModified: true` when upstream says nothing changed, `removed` for items upstream
-confirmed are gone, and `validators` to keep for next time.
+confirmed are gone, and `validators` to keep for next time. `Plugin.define({ id, providers, steps,
+feedSteps, formats, feeds })` bundles several of these into one plugin.
 
 ### Effect
 
-Everything above uses Promises, so you don't need Effect to use everyrss. The engine is written
-with [Effect](https://effect.website), and Effect programs get Effect versions of the parts that
-take or return functions, under `everyrss/effect/*`:
+Everything above uses Promises, so you don't need Effect to use everyrss. The engine is written with
+[Effect](https://effect.website), and `everyrss/effect` has the same namespaces for Effect programs:
 
-| Import                   | What's there                                                                             |
-| ------------------------ | ---------------------------------------------------------------------------------------- |
-| `everyrss/effect`        | `createEngine` with methods returning Effects and typed errors, `fetchHttp`, the schemas |
-| `everyrss/effect/server` | `createHandler`: a `Request` in, an Effect of the `Response` out                         |
-| `everyrss/effect/plugin` | `definePlugin`, `filter`, `transform` and `transformFeed` with Effect callbacks          |
-| `everyrss/effect/store`  | `memoryStore`, `d1Store` and the `Store` interface as Effects                            |
+```ts
+import { Engine, Server, Step, Store, YouTube } from "everyrss/effect"
+```
 
-Built-in plugins, formats and `everyrss/utils` work the same with both engines.
+- `Engine.create()` returns an engine whose methods return Effects with typed errors.
+- `Server.handler()` takes a `Request` and returns an Effect of the `Response`.
+- `Step`, `Provider` and `Plugin` take Effect callbacks; `Store` is the Effect store interface.
+- `Http.fetch()` builds the HTTP client an Effect engine can take.
+
+`YouTube`, `Spotify`, `Format`, `Feed` and `Backend` are the same in both.
 
 ## everyrss.com's code
 

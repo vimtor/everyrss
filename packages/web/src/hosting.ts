@@ -16,6 +16,9 @@ const Count = Schema.Array(Schema.Struct({ count: Schema.Finite }))
 /** Feeds are refreshed about once an hour, so two missed cycles make one stale. */
 const staleAfter = 2 * hour
 
+/** Rows of each troubled list the status page shows; the counts cover the rest. */
+const perPage = 20
+
 const Totals = Schema.Array(
   Schema.Struct({
     total: Schema.Finite,
@@ -63,7 +66,7 @@ export interface Status {
     readonly lastHour: number
     readonly lastDay: number
   }
-  /** Oldest first, at most a pageful; `sources.stale` has the whole count. */
+  /** Never refreshed first, then the longest stale; at most a pageful, `sources.stale` has the count. */
   readonly stale: readonly StatusSource[]
   /** Most failures first, at most a pageful; `sources.failing` has the whole count. */
   readonly failing: readonly StatusSource[]
@@ -137,14 +140,14 @@ export function hosting(db: D1Database) {
           .bind(now, id, now - hour)
           .run(),
       ).pipe(Effect.asVoid),
-    /** Everything the status page shows, in three queries over the feeds' own tables. */
+    /** Everything the status page shows, in a few queries over the feeds' own tables. */
     status: Effect.fn("hosting.status")(function* (now: number) {
       const [totals] = yield* run("count sources and refreshes", () =>
         db
           .prepare(
             `SELECT count(*) AS total,
               sum(CASE WHEN blocked = 1 THEN 1 ELSE 0 END) AS blocked,
-              max(refreshed_at) AS last,
+              max(CASE WHEN blocked = 0 THEN refreshed_at END) AS last,
               sum(CASE WHEN blocked = 0 AND refreshed_at >= ? THEN 1 ELSE 0 END) AS hour,
               sum(CASE WHEN blocked = 0 AND refreshed_at >= ? THEN 1 ELSE 0 END) AS day,
               sum(CASE WHEN blocked = 0 AND failures > 0 THEN 1 ELSE 0 END) AS failing,
@@ -161,20 +164,33 @@ export function hosting(db: D1Database) {
           )
           .all(),
       ).pipe(Effect.flatMap(rows(Providers, "provider counts")))
-      // Failing sources first, then the never refreshed and the longest stale.
-      const troubled = yield* run("list stale sources", () =>
+      // One pageful each, most failures first and never refreshed first: a single capped
+      // query would fill up with failing sources and leave the stale list empty.
+      const failing = yield* run("list failing sources", () =>
         db
           .prepare(
             `SELECT provider, key, name, refreshed_at, failures, last_error
             FROM sources
-            WHERE blocked = 0 AND (failures > 0 OR refreshed_at IS NULL OR refreshed_at < ?)
+            WHERE blocked = 0 AND failures > 0
             ORDER BY failures DESC, refreshed_at
             LIMIT ?`,
           )
-          .bind(now - staleAfter, 40)
+          .bind(perPage)
           .all(),
-      ).pipe(Effect.flatMap(rows(Troubled, "sources")))
-      const convert = (row: (typeof troubled)[number]): StatusSource => ({
+      ).pipe(Effect.flatMap(rows(Troubled, "failing sources")))
+      const stale = yield* run("list stale sources", () =>
+        db
+          .prepare(
+            `SELECT provider, key, name, refreshed_at, failures, last_error
+            FROM sources
+            WHERE blocked = 0 AND failures = 0 AND (refreshed_at IS NULL OR refreshed_at < ?)
+            ORDER BY refreshed_at
+            LIMIT ?`,
+          )
+          .bind(now - staleAfter, perPage)
+          .all(),
+      ).pipe(Effect.flatMap(rows(Troubled, "stale sources")))
+      const convert = (row: (typeof failing)[number]): StatusSource => ({
         provider: row.provider,
         key: row.key,
         name: row.name,
@@ -196,14 +212,8 @@ export function hosting(db: D1Database) {
           lastHour: totals?.hour ?? 0,
           lastDay: totals?.day ?? 0,
         },
-        stale: troubled
-          .filter((row) => row.failures === 0)
-          .slice(0, 20)
-          .map(convert),
-        failing: troubled
-          .filter((row) => row.failures > 0)
-          .slice(0, 20)
-          .map(convert),
+        stale: stale.map(convert),
+        failing: failing.map(convert),
       }
     }),
     /** Remove feeds nobody read since `before`, and step results older than that. */

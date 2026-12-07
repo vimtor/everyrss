@@ -46,7 +46,7 @@ export function statusPage(status: Status) {
   const { now } = status
   const providers = status.sources.byProvider.length
     ? status.sources.byProvider
-        .map(({ provider, count }) => `${esc(provider).padEnd(8)} ${group(count)}`)
+        .map(({ provider, count }) => `${esc(provider.padEnd(8))} ${group(count)}`)
         .join("\n")
     : "none"
   const last = status.refresh.last

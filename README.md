@@ -231,9 +231,12 @@ SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite`
 
 ```ts
 import { Database } from "bun:sqlite"
-import { Engine, Store } from "everyrss"
+import { Engine, Format, Store, YouTube } from "everyrss"
 
-const engine = Engine.create({ store: Store.sqlite(new Database("everyrss.db")), plugins })
+const engine = Engine.create({
+  store: Store.sqlite(new Database("everyrss.db")),
+  plugins: [YouTube.rss(), Format.rss()],
+})
 ```
 
 `Store.d1(db, { columns, available })` and `Store.sqlite(db, { columns, available })` save extra

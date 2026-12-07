@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite"
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
+import { InvalidInput } from "../src/errors.ts"
 import { rss } from "../src/formats.ts"
 import { definePlugin } from "../src/plugin-core.ts"
 import { d1Store, schema, sqliteStore } from "../src/store-core.ts"
@@ -85,10 +86,25 @@ for (const { name, store } of stores) {
 
 test("sqliteStore creates the schema and takes prepare-only databases", async () => {
   const raw = new Database(":memory:")
-  // better-sqlite3 has prepare, without bun:sqlite's query or exec.
+  // A database with prepare only, without bun:sqlite's query or the exec to run the schema in one.
   const db = { prepare: (sql: string) => raw.prepare(sql) }
   const engine = createEngine({ store: sqliteStore(db), plugins: [plugin, rss()] })
   await Effect.runPromise(engine.open("test", "one"))
   expect(raw.query("SELECT count(*) AS count FROM sources").get()).toEqual({ count: 1 })
   expect(raw.query("SELECT alias FROM aliases").all()).toEqual([{ alias: "test:one" }])
+  expect(raw.query("SELECT count(*) AS count FROM results").get()).toEqual({ count: 0 })
+})
+
+test("sqliteStore reads databases that return integers as bigint", async () => {
+  // bun:sqlite and better-sqlite3 do this with safe integers on, and D1 never does.
+  const raw = new Database(":memory:", { safeIntegers: true })
+  const engine = createEngine({ store: sqliteStore(raw), plugins: [plugin, rss()] })
+  await Effect.runPromise(engine.open("test", "one"))
+  const source = await Effect.runPromise(sqliteStore(raw).getSource("test:one"))
+  expect(source).toMatchObject({ id: "test:one", name: "One" })
+  expect(source?.feed?.map((entry) => entry.key)).toEqual(["a"])
+})
+
+test("sqliteStore needs a database with prepare or query", () => {
+  expect(() => sqliteStore({})).toThrow(InvalidInput)
 })

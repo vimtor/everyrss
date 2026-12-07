@@ -37,15 +37,23 @@ function createSchema(db: SqliteDatabase, query: Query) {
   }
 }
 
+/** Rows as D1 sends them: plain objects, and SQLite's bigint integers as numbers. */
+function rows(values: readonly unknown[]): readonly object[] {
+  return values.map((value) =>
+    Object.fromEntries(
+      Object.entries(value as Record<string, unknown>).map(([key, field]) => [
+        key,
+        typeof field === "bigint" ? Number(field) : field,
+      ]),
+    ),
+  )
+}
+
 /** bun:sqlite and better-sqlite3 run synchronously; D1's interface promises. */
 function adapter(query: Query): SqlDatabase {
   const statement = (sql: string, values: readonly SqlValue[] = []): SqlStatement => ({
     bind: (...next) => statement(sql, next),
-    all: () =>
-      Promise.resolve({
-        // SAFETY: SQLite returns one plain object per row, which d1Store parses with a schema.
-        results: query(sql).all(...values) as readonly object[],
-      }),
+    all: () => Promise.resolve({ results: rows(query(sql).all(...values)) }),
     run: () => Promise.resolve(query(sql).run(...values)),
   })
   return {

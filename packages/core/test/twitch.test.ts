@@ -14,18 +14,31 @@ const user = {
   display_name: "shroud",
   profile_image_url: "https://static-cdn.jtvnw.net/jtv_user_pictures/shroud-profile_image.png",
 }
-const archive = {
+interface Video {
+  readonly id: string
+  readonly user_name: string
+  readonly title: string
+  readonly description: string
+  readonly created_at: string
+  readonly published_at: string | null
+  readonly url: string
+  readonly thumbnail_url: string
+  readonly type: string
+  readonly duration: string
+}
+const archive: Video = {
   id: "987654321",
   user_name: "shroud",
   title: "Launch stream",
   description: "Day one",
+  created_at: "2026-11-01T09:50:00Z",
   published_at: "2026-11-01T10:00:00Z",
   url: "https://www.twitch.tv/videos/987654321",
   thumbnail_url: "https://static-cdn.jtvnw.net/cf_vods/thumb-%{width}x%{height}.jpg",
   type: "archive",
   duration: "6h26m14s",
 }
-const highlight = {
+const highlight: Video = {
   ...archive,
   id: "11223344",
   title: "Best of the week",
@@ -34,6 +47,15 @@ const highlight = {
   url: "https://www.twitch.tv/videos/11223344",
   type: "highlight",
   duration: "26m14s",
+}
+// Twitch leaves published_at empty for some videos, such as ones it hasn't published yet.
+const unpublished: Video = {
+  ...archive,
+  id: "55667788",
+  title: "Still processing",
+  created_at: "2026-10-30T10:00:00Z",
+  published_at: null,
+  url: "https://www.twitch.tv/videos/55667788",
 }
 const clip = {
   id: "NicePlay",
@@ -48,6 +70,7 @@ const clip = {
 
 function fixture(
   options: Parameters<typeof twitchAPI>[0] = { clientId: "id", clientSecret: "secret" },
+  videos: readonly Video[] = [archive],
 ) {
   const state = { tokens: 0, expire: false }
   const { http, requests } = fakeHttp((url, request) => {
@@ -70,7 +93,7 @@ function fixture(
     if (url.pathname === "/helix/videos") {
       const type = url.searchParams.get("type")
       expect(url.searchParams.get("user_id")).toBe(userId)
-      return reply(JSON.stringify({ data: type === "highlight" ? [highlight] : [archive] }))
+      return reply(JSON.stringify({ data: type === "highlight" ? [highlight] : videos }))
     }
     if (url.pathname === "/helix/clips") {
       expect(url.searchParams.get("broadcaster_id")).toBe(userId)
@@ -124,7 +147,7 @@ test("Feeds list a channel's past broadcasts with their duration and thumbnail",
 })
 
 test("Highlights and clips are included when asked, newest first", async () => {
-  const { engine, requests } = fixture({
+  const { engine, requests, state } = fixture({
     clientId: "id",
     clientSecret: "secret",
     include: ["highlights", "clips"],
@@ -142,6 +165,20 @@ test("Highlights and clips are included when asked, newest first", async () => {
   })
   expect(requests.filter((request) => request.includes("/helix/videos"))).toHaveLength(2)
   expect(requests.filter((request) => request.includes("/helix/clips"))).toHaveLength(1)
+  // The requests above share one token.
+  expect(state.tokens).toBe(1)
+})
+
+test("Videos without a published date fall back to when they were created", async () => {
+  const { engine } = fixture(undefined, [unpublished])
+  const source = await Effect.runPromise(engine.open("twitch", login))
+  expect(source.feed).toEqual([
+    expect.objectContaining({
+      key: `twitch:${unpublished.id}`,
+      title: "Still processing",
+      publishedAt: Date.UTC(2026, 9, 30, 10),
+    }),
+  ])
 })
 
 test("A rejected token is replaced once", async () => {
@@ -160,4 +197,17 @@ test("Unknown channels are not found", async () => {
 
 test("Twitch needs a client ID and secret", () => {
   expect(() => twitchAPI({ clientId: "", clientSecret: "" })).toThrow()
+})
+
+test("A broken token endpoint is an upstream error, not bad credentials", async () => {
+  const { http } = fakeHttp((url) =>
+    url.host === "id.twitch.tv" ? reply(JSON.stringify({ message: "boom" }), 500) : undefined,
+  )
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [twitchAPI({ clientId: "id", clientSecret: "secret" }), rss()],
+  })
+  const error = await Effect.runPromise(Effect.flip(engine.open("twitch", login)))
+  expect(error._tag).toBe("UpstreamError")
 })

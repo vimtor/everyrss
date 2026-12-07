@@ -65,7 +65,9 @@ const Videos = Schema.Struct({
       user_name: Schema.String,
       title: Schema.String,
       description: Schema.String,
-      published_at: Schema.DateTimeUtcFromString,
+      created_at: Schema.DateTimeUtcFromString,
+      // Twitch leaves it empty for videos it hasn't published, such as some past broadcasts.
+      published_at: Schema.NullOr(Schema.DateTimeUtcFromString),
       url: Schema.String,
       thumbnail_url: Schema.String,
       type: Schema.String,
@@ -130,7 +132,9 @@ function tokenFailure(response: HttpReply, now: number) {
       message: "Twitch is limiting token requests",
       retryAfter: retryAfter(response.headers["retry-after"], now),
     })
-  return new Unavailable({ message: `Twitch rejected the credentials (${response.status})` })
+  if (response.status >= 500)
+    return new UpstreamError({ message: `Twitch returned ${response.status}` })
+  return new Unavailable({ message: "Twitch rejected the API credentials" })
 }
 
 /** Twitch video durations such as "6h26m14s", in milliseconds. */
@@ -150,7 +154,7 @@ const fromVideo = (video: TwitchVideo): Item => ({
   title: video.title,
   description: video.description,
   author: video.user_name,
-  publishedAt: DateTime.toEpochMillis(video.published_at),
+  publishedAt: DateTime.toEpochMillis(video.published_at ?? video.created_at),
   duration: duration(video.duration),
   image: thumbnail(video.thumbnail_url),
   kind: video.type === "highlight" ? "highlight" : "broadcast",
@@ -248,6 +252,8 @@ export function twitchAPI(options: TwitchOptions) {
       }
     }),
     fetch: Effect.fn("twitch.fetch")(function* (source, context) {
+      // One token for the requests below, which run at the same time.
+      yield* accessToken(context)
       const include = new Set(options.include ?? [])
       const types = include.has("highlights") ? ["archive", "highlight"] : ["archive"]
       const pages = yield* Effect.forEach(

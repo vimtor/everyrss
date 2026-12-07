@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { InvalidInput } from "./errors.ts"
 import type { Plugin } from "./plugin-core.ts"
 import type { Item } from "./schema.ts"
 
@@ -25,17 +26,22 @@ const suffixes = new Set([
   "official video",
   "official audio",
   "official music video",
+  "official lyric video",
   "music video",
+  "lyric video",
   "video",
   "audio",
   "lyrics",
+  "visualizer",
   "hd",
+  "hd video",
   "4k",
+  "4k video",
 ])
 
 const separators = /\s*[|•·–—]\s*|\s+-\s+/
 const brackets =
-  /\s*[([{]\s*(?:official\s+)?(?:music\s+)?(?:video|audio|lyrics?|visualizer|hd|4k)\s*[)\]}]/gi
+  /\s*[([{]\s*(?:official\s+)?(?:music\s+)?(?:(?:lyric|visualizer|hd|4k)\s+)*(?:video|audio|lyrics?|visualizer|hd|4k)\s*[)\]}]/gi
 const trackers = new Set(["si", "feature", "t", "fbclid", "gclid", "mc_cid", "mc_eid"])
 
 const plain = (value: string) =>
@@ -66,22 +72,42 @@ const linkKey = (url: string) => {
     }
     const query = search.toString()
     const path = parsed.pathname.replace(/\/+$/, "")
-    return `${parsed.hostname.replace(/^www\./, "").toLowerCase()}${path}${query === "" ? "" : `?${query}`}`
+    return `${parsed.host.replace(/^www\./, "").toLowerCase()}${path}${query === "" ? "" : `?${query}`}`
   } catch {
     return url.trim().toLowerCase()
   }
 }
 
-/** An enclosure in `metadata`, as a URL or an object with one. */
-const enclosureKey = (item: Item) => {
-  const value = item.metadata.enclosure
-  if (typeof value === "string") return linkKey(value)
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    const url = (value as { readonly url?: unknown }).url
-    if (typeof url === "string") return linkKey(url)
+/** Enclosures in `metadata`, as URLs or objects with one, such as an RSS item's enclosures. */
+const enclosureKeys = (item: Item): readonly string[] => {
+  const urls = (value: unknown): readonly string[] => {
+    if (typeof value === "string") return [value]
+    if (Array.isArray(value)) return value.flatMap(urls)
+    if (typeof value === "object" && value !== null) {
+      const url = (value as { readonly url?: unknown }).url
+      if (typeof url === "string") return [url]
+    }
+    return []
   }
-  return ""
+  return urls(item.metadata.enclosure)
+    .map(linkKey)
+    .filter((key) => key !== "")
 }
+
+/** What counts when comparing two items, computed once per item. */
+interface Fingerprint {
+  readonly link: string
+  readonly enclosures: readonly string[]
+  readonly title: string
+  readonly publishedAt: number
+}
+
+const fingerprint = (item: Item): Fingerprint => ({
+  link: linkKey(item.url),
+  enclosures: enclosureKeys(item),
+  title: titleKey(item.title),
+  publishedAt: item.publishedAt,
+})
 
 const providerOf = (item: Item) => {
   const colon = item.key.indexOf(":")
@@ -96,23 +122,17 @@ const providerOf = (item: Item) => {
  */
 export const dedupe = (options: DedupeOptions = {}): Plugin => {
   const window = options.window ?? 3 * day
+  if (!Number.isFinite(window) || window < 0)
+    throw new InvalidInput({ message: "dedupe() needs a window of 0 or more milliseconds" })
   const prefer = options.prefer ?? []
   const rank = (item: Item) => {
     const index = prefer.indexOf(providerOf(item))
     return index < 0 ? prefer.length : index
   }
-  const same = (a: Item, b: Item) => {
-    for (const key of [linkKey(a.url), enclosureKey(a)]) {
-      if (key === "") continue
-      if (key === linkKey(b.url) || key === enclosureKey(b)) return true
-    }
-    const title = titleKey(a.title)
-    return (
-      title !== "" &&
-      title === titleKey(b.title) &&
-      Math.abs(a.publishedAt - b.publishedAt) <= window
-    )
-  }
+  const same = (a: Fingerprint, b: Fingerprint) =>
+    (a.link !== "" && a.link === b.link) ||
+    a.enclosures.some((key) => b.enclosures.includes(key)) ||
+    (a.title !== "" && a.title === b.title && Math.abs(a.publishedAt - b.publishedAt) <= window)
   return {
     id: "dedupe",
     feedSteps: [
@@ -120,14 +140,25 @@ export const dedupe = (options: DedupeOptions = {}): Plugin => {
         id: "dedupe",
         apply: (items) =>
           Effect.sync(() => {
-            const kept: Item[] = []
-            for (const item of items) {
-              const index = kept.findIndex((entry) => same(entry, item))
-              const current = kept[index]
-              if (current === undefined) kept.push(item)
-              else if (rank(item) < rank(current)) kept[index] = item
+            const entries = items.map((item) => ({
+              fingerprint: fingerprint(item),
+              rank: rank(item),
+            }))
+            // Each group keeps the first item that looked like a duplicate, and the copy to keep.
+            const groups: { representative: Fingerprint; winner: number; rank: number }[] = []
+            for (const [index, entry] of entries.entries()) {
+              const group = groups.find((candidate) =>
+                same(candidate.representative, entry.fingerprint),
+              )
+              if (group === undefined)
+                groups.push({ representative: entry.fingerprint, winner: index, rank: entry.rank })
+              else if (entry.rank < group.rank) {
+                group.winner = index
+                group.rank = entry.rank
+              }
             }
-            return kept
+            const kept = new Set(groups.map((group) => group.winner))
+            return items.filter((_, index) => kept.has(index))
           }),
       },
     ],

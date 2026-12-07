@@ -214,9 +214,10 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
 ```
 
 `Step.dedupe({ window, prefer })` drops items that look like the same one from another source: the
-same link or enclosure, or the same title (ignoring case, accents, punctuation and suffixes such as
-`| Podcast`) published within `window` (3 days by default). It keeps the first item in the feed,
-unless `prefer` lists provider ids, most preferred first. Use it in a custom feed's `steps`.
+same link or enclosure (`metadata.enclosure`), or the same title (ignoring case, accents,
+punctuation and suffixes such as `| Podcast`) published within `window` (3 days by default). It
+keeps the first item in the feed, unless `prefer` lists provider ids, most preferred first. Use it
+in a custom feed's `steps`.
 
 ### Fallbacks and load balancing
 

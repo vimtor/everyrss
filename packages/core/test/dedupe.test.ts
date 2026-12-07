@@ -2,8 +2,11 @@ import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { dedupe } from "../src/dedupe.ts"
 import type { DedupeOptions } from "../src/dedupe.ts"
+import * as effectEntry from "../src/effect/index.ts"
 import { createEngine } from "../src/engine.ts"
+import { InvalidInput } from "../src/errors.ts"
 import { rss } from "../src/formats.ts"
+import * as promiseEntry from "../src/index.ts"
 import { defineFeed, definePlugin } from "../src/plugin-core.ts"
 import type { PluginContext, Provider } from "../src/plugin-core.ts"
 import type { Item } from "../src/schema.ts"
@@ -54,6 +57,16 @@ test("dedupe() matches titles without case, accents, punctuation or show suffixe
   expect(await deduped(items)).toEqual(["a", "c"])
 })
 
+test("dedupe() ignores bracketed format suffixes such as lyric videos", async () => {
+  for (const format of ["Official Lyric Video", "Lyric Video", "Official 4K Video", "4K"]) {
+    const items = [
+      item("a", 0, { title: `A Song (${format})` }),
+      item("b", day, { title: "A Song" }),
+    ]
+    expect(await deduped(items)).toEqual(["a"])
+  }
+})
+
 test("dedupe() only matches titles published within its window", async () => {
   const items = [item("a", 0, { title: "Episode 1" }), item("b", 10 * day, { title: "Episode 1" })]
   expect(await deduped(items)).toEqual(["a", "b"])
@@ -84,8 +97,32 @@ test("dedupe() keeps the first item, or the provider you prefer", async () => {
     item("later", 0, { title: "Later" }),
   ]
   expect(await deduped(items)).toEqual(["youtube:abc", "later"])
-  // The preferred copy keeps the duplicate's place in the feed.
+  // The preferred copy stays where it is, so the feed stays newest first.
   expect(await deduped(items, { prefer: ["spotify"] })).toEqual(["spotify:ep", "later"])
+})
+
+test("dedupe() keeps the feed's order when the preferred copy is older", async () => {
+  const items = [
+    item("youtube:abc", 3 * day, { title: "Episode 1" }),
+    item("newer", 2 * day, { title: "Something else" }),
+    item("spotify:ep", day, { title: "Episode 1" }),
+  ]
+  expect(await deduped(items, { prefer: ["spotify"] })).toEqual(["newer", "spotify:ep"])
+})
+
+test("dedupe() rejects a window that isn't a number of milliseconds", () => {
+  for (const window of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => dedupe({ window })).toThrow(InvalidInput)
+  }
+})
+
+test("dedupe() leaves an empty feed empty", async () => {
+  expect(await deduped([])).toEqual([])
+})
+
+test("Step.dedupe() is the same from both entry points", () => {
+  expect(promiseEntry.Step.dedupe).toBe(effectEntry.Step.dedupe)
+  expect(promiseEntry.Step.dedupe().feedSteps?.[0]?.id).toBe("dedupe")
 })
 
 test("A custom feed's dedupe step runs on the merged items, not each source's own feed", async () => {

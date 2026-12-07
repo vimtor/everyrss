@@ -111,7 +111,7 @@ refresh stale sources when they're read.
 | `Format`   | `rss`, `json`, `matter`, `define`                                      |
 | `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
 | `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
+| `Store`    | `memory`, `d1` and its `schema`, `kv`, `define`                        |
 | `Provider` | `define`, for a source of your own                                     |
 | `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
 
@@ -226,9 +226,12 @@ YouTube.dataAPI(...)])`.
 SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite` or libSQL in
 `prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`.
 `Store.d1(db, { columns, available })` saves extra columns of your own and hides rows, which is how
-everyrss.com keeps refresh schedules and takedowns in the same table. For anything else,
-`Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`, `putSource`,
-`getResults` and `putResults`.
+everyrss.com keeps refresh schedules and takedowns in the same table. `Store.kv(namespace)` keeps
+the same data in a key-value namespace shaped like Cloudflare KV's: pass a Workers KV binding, or
+anything with `get`, `put`, `delete` and `list`. Its keys start with `source/`, `alias/` or
+`result/`, so a namespace can hold other keys too. For anything else, `Store.define()` takes six
+async functions: `getAlias`, `putAlias`, `getSource`, `putSource`, `getResults` and
+`putResults`.
 
 ### Your own sources
 

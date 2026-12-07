@@ -44,3 +44,4 @@ export {
   type SqlStatement,
   type SqlValue,
 } from "./d1.ts"
+export { kvStore, type KvList, type KvNamespace } from "./kv.ts"

@@ -3,8 +3,10 @@ import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
 import { rss } from "../src/formats.ts"
-import { d1Store, schema } from "../src/store-core.ts"
-import type { SqlDatabase, SqlStatement, SqlValue } from "../src/store-core.ts"
+import { d1Store, kvStore, memoryStore, schema } from "../src/store-core.ts"
+import type { KvList, KvNamespace, SqlDatabase, SqlStatement, SqlValue } from "../src/store-core.ts"
+import type { StoredSource } from "../src/schema.ts"
+import type { Store } from "../src/store-core.ts"
 import { item } from "./fixtures.ts"
 import { definePlugin } from "../src/plugin-core.ts"
 
@@ -25,6 +27,41 @@ function sqlite(): SqlDatabase & { raw: Database } {
   }
 }
 
+/** Cloudflare KV in a Map: text and JSON reads, deletes, and prefix listings of a few keys a page. */
+class FakeKv implements KvNamespace {
+  readonly values = new Map<string, string>()
+
+  get(key: string, type: "text"): Promise<string | null>
+  get<Value = unknown>(key: string, type: "json"): Promise<Value | null>
+  async get(key: string, type: "json" | "text"): Promise<unknown> {
+    const value = this.values.get(key)
+    if (value === undefined) return null
+    return type === "json" ? (JSON.parse(value) as unknown) : value
+  }
+
+  async put(key: string, value: string): Promise<void> {
+    this.values.set(key, value)
+  }
+
+  async delete(key: string): Promise<void> {
+    this.values.delete(key)
+  }
+
+  async list(
+    options: { readonly prefix?: string; readonly cursor?: string } = {},
+  ): Promise<KvList> {
+    const names = [...this.values.keys()]
+      .filter((name) => name.startsWith(options.prefix ?? ""))
+      .sort()
+    const start = options.cursor === undefined ? 0 : names.indexOf(options.cursor) + 1
+    const keys = names.slice(start, start + 2).map((name) => ({ name }))
+    const last = keys.at(-1)?.name
+    return start + keys.length < names.length && last !== undefined
+      ? { keys, list_complete: false, cursor: last }
+      : { keys, list_complete: true }
+  }
+}
+
 const plugin = definePlugin({
   id: "test",
   providers: [
@@ -40,16 +77,63 @@ const plugin = definePlugin({
   ],
 })
 
-test("d1Store keeps sources, aliases and validators in SQLite", async () => {
-  const db = sqlite()
-  const engine = createEngine({ store: d1Store(db), plugins: [plugin, rss()] })
-  await Effect.runPromise(engine.open("test", "one"))
-  // A second engine on the same database reads it back without fetching again.
-  const again = createEngine({ store: d1Store(db), plugins: [plugin, rss()] })
-  const source = await Effect.runPromise(again.open("test", "one"))
-  expect(source).toMatchObject({ id: "test:one", name: "One", validators: { page: "v1" } })
-  expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
+const stored = (): StoredSource => ({
+  id: "test:one",
+  provider: "test",
+  key: "one",
+  url: "https://test.example/c/one",
+  name: "One",
+  image: null,
+  links: [],
+  items: [item("a", 1)],
+  feed: null,
+  validators: { page: "v1" },
+  refreshedAt: 1,
+  createdAt: 1,
 })
+
+const stores: readonly [string, () => Store][] = [
+  ["memoryStore", () => memoryStore()],
+  ["d1Store", () => d1Store(sqlite())],
+  ["kvStore", () => kvStore(new FakeKv())],
+]
+
+for (const [name, create] of stores) {
+  test(`${name} keeps aliases, sources and step results`, async () => {
+    const store = create()
+    await Effect.runPromise(store.putAlias("test:one", "test:one"))
+    expect(await Effect.runPromise(store.getAlias("test:one"))).toBe("test:one")
+    expect(await Effect.runPromise(store.getAlias("test:missing"))).toBeUndefined()
+
+    const source = stored()
+    await Effect.runPromise(store.putSource(source))
+    expect(await Effect.runPromise(store.getSource("test:one"))).toEqual(source)
+    expect(await Effect.runPromise(store.getSource("test:missing"))).toBeUndefined()
+
+    await Effect.runPromise(
+      store.putResults(
+        new Map([
+          ["a", "1"],
+          ["b", "2"],
+        ]),
+      ),
+    )
+    expect(await Effect.runPromise(store.getResults(["a", "missing"]))).toEqual(
+      new Map([["a", "1"]]),
+    )
+  })
+
+  test(`${name} keeps sources, aliases and validators between engines`, async () => {
+    const store = create()
+    const engine = createEngine({ store, plugins: [plugin, rss()] })
+    await Effect.runPromise(engine.open("test", "one"))
+    // A second engine on the same store reads it back without fetching again.
+    const again = createEngine({ store, plugins: [plugin, rss()] })
+    const source = await Effect.runPromise(again.open("test", "one"))
+    expect(source).toMatchObject({ id: "test:one", name: "One", validators: { page: "v1" } })
+    expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
+  })
+}
 
 test("d1Store saves extra columns and hides rows that aren't available", async () => {
   const db = sqlite()

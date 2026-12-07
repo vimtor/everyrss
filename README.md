@@ -101,19 +101,19 @@ reject with everyrss errors you can check with `instanceof`, such as `NotFound` 
 `engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
 refresh stale sources when they're read.
 
-| Namespace  | What's there                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `Engine`   | `create`                                                               |
-| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
-| `Feed`     | `define`, for your own feeds of several sources                        |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
-| `Spotify`  | `api`                                                                  |
-| `Format`   | `rss`, `json`, `matter`, `define`                                      |
-| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
-| `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
-| `Provider` | `define`, for a source of your own                                     |
-| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
+| Namespace  | What's there                                                             |
+| ---------- | ------------------------------------------------------------------------ |
+| `Engine`   | `create`                                                                 |
+| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono                |
+| `Feed`     | `define`, for your own feeds of several sources                          |
+| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                        |
+| `Spotify`  | `api`                                                                    |
+| `Format`   | `rss`, `json`, `matter`, `define`                                        |
+| `Step`     | `filter`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed` |
+| `Backend`  | `fallback`, `loadBalancer`                                               |
+| `Store`    | `memory`, `d1` and its `schema`, `define`                                |
+| `Provider` | `define`, for a source of your own                                       |
+| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds   |
 
 ### Serve them
 
@@ -182,6 +182,17 @@ feed, newest first. `sources` takes feed paths such as `youtube/@3blue1brown` or
 supports. `steps` run on this feed only, after each source's own steps. Read it with
 `engine.feed(id)` and render it like any other.
 
+When the same episode is in several sources, add `Step.dedupe()` to `steps`:
+
+```ts
+Feed.define({
+  id: "podcast",
+  title: "Podcast",
+  sources: ["youtube/@theshow", "spotify/4JH4tybY1zX6e5hjCwU6gF"],
+  steps: [Step.dedupe({ prefer: ["spotify"] })],
+})
+```
+
 ### Steps
 
 Steps run after every refresh, in order. Return `null` from `Step.transform()` to drop an item.
@@ -190,6 +201,7 @@ Steps run after every refresh, in order. Return `null` from `Step.transform()` t
 Step.filter((item) => item.duration === null || item.duration > 10 * 60_000)
 Step.transform((item) => ({ ...item, title: item.title.trim() }))
 Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
+Step.dedupe({ prefer: ["youtube"] }) // the same item from several sources, kept once
 
 // A version saves each item's result, so expensive checks run once per item.
 // freshFor recomputes it after that many milliseconds; appliesTo limits it to some sources.
@@ -200,6 +212,11 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
   appliesTo: (source) => source.provider === "youtube",
 })
 ```
+
+`Step.dedupe({ window, prefer })` drops items that look like the same one from another source: the
+same link or enclosure, or the same title (ignoring case, accents, punctuation and suffixes such as
+`| Podcast`) published within `window` (3 days by default). It keeps the first item in the feed,
+unless `prefer` lists provider ids, most preferred first. Use it in a custom feed's `steps`.
 
 ### Fallbacks and load balancing
 

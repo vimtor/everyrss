@@ -136,7 +136,8 @@ to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minu
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching.
 
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
-with Hono.
+with Hono. [`examples/node`](examples/node) serves the same feeds from plain Node.js, with no
+framework.
 
 ### YouTube
 
@@ -293,6 +294,7 @@ bun run format
 bun run test
 bun run cli https://www.youtube.com/@3blue1brown
 bun --cwd examples/custom-feed start
+bun --cwd examples/node start
 ```
 
 Releases: bump the version in `packages/core/package.json` and push to `main`. GitHub Actions publishes it

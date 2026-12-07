@@ -1,0 +1,14 @@
+{
+  "name": "everyrss-example-node",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --experimental-strip-types index.js"
+  },
+  "dependencies": {
+    "everyrss": "workspace:*"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

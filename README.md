@@ -229,9 +229,10 @@ SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite`
 everyrss.com keeps refresh schedules and takedowns in the same table. `Store.kv(namespace)` keeps
 the same data in a key-value namespace shaped like Cloudflare KV's: pass a Workers KV binding, or
 anything with `get`, `put`, `delete` and `list`. Its keys start with `source/`, `alias/` or
-`result/`, so a namespace can hold other keys too. For anything else, `Store.define()` takes six
-async functions: `getAlias`, `putAlias`, `getSource`, `putSource`, `getResults` and
-`putResults`.
+`result/`, so a namespace can hold other keys too. KV is eventually consistent, so a source can be
+added again after its alias appears, and a versioned step can run once more. For anything else,
+`Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`, `putSource`,
+`getResults` and `putResults`.
 
 ### Your own sources
 

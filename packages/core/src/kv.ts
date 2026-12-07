@@ -3,12 +3,18 @@ import { StorageError } from "./errors.ts"
 import { Item } from "./schema.ts"
 import type { Store } from "./store-core.ts"
 
-/** A key a KV service lists: Cloudflare KV also returns expiration and metadata, which everyrss ignores. */
-export interface KvList {
-  readonly keys: readonly { readonly name: string }[]
-  readonly list_complete: boolean
-  readonly cursor?: string
-}
+/** A page of a KV listing: Cloudflare KV also returns expiration, metadata and cache status, which everyrss ignores. */
+export type KvList =
+  | {
+      readonly keys: readonly { readonly name: string }[]
+      readonly list_complete: false
+      /** Pass it back to read the page after this one. */
+      readonly cursor: string
+    }
+  | {
+      readonly keys: readonly { readonly name: string }[]
+      readonly list_complete: true
+    }
 
 /** A key-value namespace shaped like Cloudflare KV's: Workers KV, or any service that matches it. */
 export interface KvNamespace {

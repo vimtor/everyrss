@@ -11,6 +11,7 @@ export default defineConfig({
         "packages/web/src/index.ts",
         "packages/core/src/cli.ts",
         "packages/core/src/bin.ts",
+        "packages/core/src/mcp.ts",
         // The Promise API and the Fetch handler are boundaries for code that doesn't use Effect.
         "packages/core/src/index.ts",
         "packages/core/src/server.ts",

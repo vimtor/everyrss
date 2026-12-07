@@ -23,13 +23,16 @@
     },
     "packages/core": {
       "name": "everyrss",
-      "version": "0.3.0",
+      "version": "0.5.1",
       "bin": {
         "everyrss": "./src/bin.ts",
       },
       "dependencies": {
         "effect": "^4.2.0",
         "fast-xml-parser": "5.11.1",
+      },
+      "devDependencies": {
+        "@electric-sql/pglite": "0.6.2",
       },
     },
     "packages/web": {
@@ -75,6 +78,8 @@
     "@effect/tsgo-win32-arm64": ["@effect/tsgo-win32-arm64@0.41.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-H6/xkn+B4B63OPKc0UAzQQFvLs0MXKigiD9dtvQeCU7czWGztOQILuLkyHnM1Dlc+uy4cJ5eXHiMXd+lwl+E8g=="],
 
     "@effect/tsgo-win32-x64": ["@effect/tsgo-win32-x64@0.41.0", "", { "os": "win32", "cpu": "x64" }, "sha512-vRN/Mhi381xEGrvV68IN/VO4Lc0pnlVQzHSVmNCJXLwGLmJUvuvPoyZ7Lv4wwHRX9iZe8Rch21xUGu5jSQtUSw=="],
+
+    "@electric-sql/pglite": ["@electric-sql/pglite@0.6.2", "", {}, "sha512-YsK+TkngVxQ203VMfHSJYiIYMkHsLVVSRvzxead0DC9EiMePMNUZ701kloy1iPdsUtLXo+UPorguqfC5UKTn2Q=="],
 
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 

@@ -1,8 +1,13 @@
 export {
   d1Store as d1,
   memoryStore as memory,
+  postgresStore as postgres,
+  postgresSchema,
   schema,
   type D1Options,
+  type PostgresClient,
+  type PostgresOptions,
+  type PostgresValue,
   type SqlDatabase,
   type SqlStatement,
   type SqlValue,

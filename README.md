@@ -101,19 +101,19 @@ reject with everyrss errors you can check with `instanceof`, such as `NotFound` 
 `engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
 refresh stale sources when they're read.
 
-| Namespace  | What's there                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `Engine`   | `create`                                                               |
-| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
-| `Feed`     | `define`, for your own feeds of several sources                        |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
-| `Spotify`  | `api`                                                                  |
-| `Format`   | `rss`, `json`, `matter`, `define`                                      |
-| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
-| `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
-| `Provider` | `define`, for a source of your own                                     |
-| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
+| Namespace  | What's there                                                                   |
+| ---------- | ------------------------------------------------------------------------------ |
+| `Engine`   | `create`                                                                       |
+| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono                      |
+| `Feed`     | `define`, for your own feeds of several sources                                |
+| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                              |
+| `Spotify`  | `api`                                                                          |
+| `Format`   | `rss`, `json`, `matter`, `define`                                              |
+| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`                 |
+| `Backend`  | `fallback`, `loadBalancer`                                                     |
+| `Store`    | `memory`, `d1` and its `schema`, `postgres` and its `postgresSchema`, `define` |
+| `Provider` | `define`, for a source of your own                                             |
+| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds         |
 
 ### Serve them
 
@@ -226,9 +226,27 @@ YouTube.dataAPI(...)])`.
 SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite` or libSQL in
 `prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`.
 `Store.d1(db, { columns, available })` saves extra columns of your own and hides rows, which is how
-everyrss.com keeps refresh schedules and takedowns in the same table. For anything else,
-`Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`, `putSource`,
-`getResults` and `putResults`.
+everyrss.com keeps refresh schedules and takedowns in the same table.
+
+`Store.postgres(query)` keeps the same tables in Postgres, through a function that runs one
+parameterized query and returns its rows, so the package doesn't depend on a driver. Create the
+tables with `Store.postgresSchema`, and pass `{ columns, available }` like the D1 store's options.
+
+```ts
+import postgres from "postgres"
+
+const sql = postgres(process.env.DATABASE_URL!)
+const store = Store.postgres((text, values) => sql.unsafe(text, values))
+```
+
+| Driver                                                                 | The function to pass                                             |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [postgres.js](https://github.com/porsager/postgres)                    | `(text, values) => sql.unsafe(text, values)`                     |
+| [pg](https://node-postgres.com)                                        | `(text, values) => pool.query(text, values).then((r) => r.rows)` |
+| [Neon serverless](https://neon.tech/docs/serverless/serverless-driver) | `(text, values) => sql.query(text, values)`                      |
+
+For anything else, `Store.define()` takes six async functions: `getAlias`, `putAlias`,
+`getSource`, `putSource`, `getResults` and `putResults`.
 
 ### Your own sources
 

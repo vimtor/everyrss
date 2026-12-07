@@ -44,3 +44,10 @@ export {
   type SqlStatement,
   type SqlValue,
 } from "./d1.ts"
+export {
+  postgresStore,
+  postgresSchema,
+  type PostgresClient,
+  type PostgresOptions,
+  type PostgresValue,
+} from "./postgres.ts"

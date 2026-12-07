@@ -5,12 +5,14 @@ import { defineFeed } from "./plugin-core.ts"
 import { json, matter, rss } from "./formats.ts"
 import { spotifyAPI } from "./spotify.ts"
 import { memoryStore } from "./store-core.ts"
+import { twitchAPI } from "./twitch.ts"
 import { fallback } from "./utils.ts"
 import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "./youtube.ts"
 
 const help = `Usage: everyrss <url> [more urls] [options]
 
-Print the feed for a YouTube channel or Spotify show. Give several links to merge them into one feed.
+Print the feed for a YouTube channel, Spotify show or Twitch channel. Give several links to merge
+them into one feed.
 
 Options:
   --format <file>  rss.xml (default), feed.json or matter.xml
@@ -19,7 +21,8 @@ Options:
   --live           Include YouTube livestreams
   -h, --help       Show this help
 
-Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment.
+Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment, and Twitch needs
+TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET.
 With YOUTUBE_API_KEY set, YouTube falls back to its API when its public feeds fail.
 `
 
@@ -48,6 +51,10 @@ export async function main(
     env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
       ? { clientId: env.SPOTIFY_CLIENT_ID, clientSecret: env.SPOTIFY_CLIENT_SECRET }
       : undefined
+  const twitchCredentials =
+    env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET
+      ? { clientId: env.TWITCH_CLIENT_ID, clientSecret: env.TWITCH_CLIENT_SECRET }
+      : undefined
   if (
     !spotifyCredentials &&
     links.some((link) => URL.canParse(link) && new URL(link).hostname === "open.spotify.com")
@@ -57,6 +64,17 @@ export async function main(
         "everyrss: Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment\n",
       code: 1,
     }
+  if (
+    !twitchCredentials &&
+    links.some(
+      (link) => URL.canParse(link) && /^(?:www\.|m\.)?twitch\.tv$/.test(new URL(link).hostname),
+    )
+  )
+    return {
+      output:
+        "everyrss: Twitch needs TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET in the environment\n",
+      code: 1,
+    }
   const engine = createEngine({
     store: memoryStore(),
     plugins: [
@@ -64,6 +82,7 @@ export async function main(
         ? fallback([youtubeRSS(), youtubeAPI({ apiKey: env.YOUTUBE_API_KEY })])
         : youtubeRSS(),
       ...(spotifyCredentials ? [spotifyAPI(spotifyCredentials)] : []),
+      ...(twitchCredentials ? [twitchAPI(twitchCredentials)] : []),
       ...(values.shorts ? [] : [hideShorts()]),
       ...(values.live ? [] : [hideLiveStreams()]),
       ...(links.length > 1

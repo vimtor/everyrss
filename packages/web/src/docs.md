@@ -310,9 +310,9 @@ import { Plugin } from "everyrss"
 
 Plugin.define({
   id: "mine",
-  providers: [articles], // provider objects, as in Provider.define()
-  steps: [noAds], // step objects, as in Step.define()
-  formats: [titlesText], // format objects, as in Format.define()
+  providers: [articles], // the objects you pass to Provider.define()
+  steps: [noAds], // the objects you pass to Step.define()
+  formats: [titlesText], // the objects you pass to Format.define()
 })
 ```
 
@@ -353,9 +353,9 @@ everything above uses promises, so you don't need effect to use everyrss. the en
 
 ```ts
 import { Effect } from "effect"
-import { Engine, Server, Store, YouTube } from "everyrss/effect"
+import { Engine, Format, Server, Store, YouTube } from "everyrss/effect"
 
-const engine = Engine.create({ store: Store.memory(), plugins: [YouTube.rss()] })
+const engine = Engine.create({ store: Store.memory(), plugins: [YouTube.rss(), Format.rss()] })
 const serve = Server.handler(engine)
 
 export default { fetch: (request: Request) => Effect.runPromise(serve(request)) }

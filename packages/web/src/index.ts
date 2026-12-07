@@ -240,18 +240,23 @@ const docsHeaders = {
 /** Whether an Accept header ranks `text/markdown` above `text/html`. */
 function prefersMarkdown(accept: string | null) {
   if (accept === null) return false
+  /** The quality a client gives a type, from its most specific matching range. */
   const quality = (type: string) => {
-    let value = 0
+    const [group = ""] = type.split("/")
+    let found = { specificity: -1, value: 0 }
     for (const entry of accept.split(",")) {
       const [range = "", ...params] = entry.trim().toLowerCase().split(";")
-      if (range !== type) continue
+      const specificity = range === type ? 2 : range === `${group}/*` ? 1 : range === "*/*" ? 0 : -1
+      if (specificity < 0 || specificity < found.specificity) continue
       const q = params
         .map((param) => param.trim())
         .find((param) => param.startsWith("q="))
         ?.slice(2)
-      value = Math.max(value, q === undefined ? 1 : Number(q))
+      const value = q === undefined ? 1 : Number(q)
+      if (specificity > found.specificity || value > found.value)
+        found = { specificity, value: Number.isNaN(value) ? 0 : value }
     }
-    return value
+    return found.value
   }
   return quality("text/markdown") > quality("text/html")
 }

@@ -36,6 +36,8 @@ function sqlite(): SqlDatabase & { raw: Database } {
 function durableSqlite(): SqlStorage & { raw: Database } {
   const raw = new Database(":memory:")
   const exec = (query: string, ...bindings: SqlValue[]): SqlCursor => {
+    // Durable Objects allow at most 100 bound parameters per query.
+    if (bindings.length > 100) throw new Error(`Bound ${bindings.length} parameters`)
     const statements = query
       .split(";")
       .map((statement) => statement.trim())
@@ -104,13 +106,35 @@ function storeCases(label: string, storage: Storage) {
 
   test(`${label} saves and replaces step results`, async () => {
     const store = storage().store()
-    await Effect.runPromise(store.putResults(new Map([["test@1/a", "one"]])))
-    expect(await Effect.runPromise(store.getResults(["test@1/a", "missing"]))).toEqual(
-      new Map([["test@1/a", "one"]]),
-    )
+    expect(await Effect.runPromise(store.getResults([]))).toEqual(new Map())
+    await Effect.runPromise(store.putResults(new Map()))
+    const entries = new Map([
+      ["test@1/a", "one"],
+      ["test@1/empty", ""],
+      ["test@1/unicode", "café ☕"],
+    ])
+    await Effect.runPromise(store.putResults(entries))
+    expect(
+      await Effect.runPromise(
+        store.getResults(["test@1/a", "test@1/empty", "test@1/unicode", "test@1/missing"]),
+      ),
+    ).toEqual(entries)
     await Effect.runPromise(store.putResults(new Map([["test@1/a", "two"]])))
     expect(await Effect.runPromise(store.getResults(["test@1/a"]))).toEqual(
       new Map([["test@1/a", "two"]]),
+    )
+  })
+
+  test(`${label} chunks step results past the bound parameter limit`, async () => {
+    const store = storage().store()
+    const entries = new Map(
+      Array.from({ length: 65 }, (_, index) => [`test@1/${index}`, `value ${index}`]),
+    )
+    await Effect.runPromise(store.putResults(entries))
+    // More keys than fit in one query, so both the write batches and the reads split.
+    const missing = Array.from({ length: 95 }, (_, index) => `missing/${index}`)
+    expect(await Effect.runPromise(store.getResults([...entries.keys(), ...missing]))).toEqual(
+      entries,
     )
   })
 }

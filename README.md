@@ -240,7 +240,7 @@ export class Feed extends DurableObject<Env> {
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env)
-    ctx.storage.sql.exec(Store.schema) // creates the tables once
+    ctx.storage.sql.exec(Store.schema) // creates its tables if they're missing
   }
 }
 ```

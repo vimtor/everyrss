@@ -1,5 +1,5 @@
 import { Clock, Effect } from "effect"
-import { NotFound, StorageError } from "./errors.ts"
+import { StorageError } from "./errors.ts"
 import type { StoredSource } from "./schema.ts"
 import type { Store } from "./store-core.ts"
 import {
@@ -50,8 +50,6 @@ export function durableObjectStore(sql: SqlStorage): Store {
       const rows = yield* run("read a source", () => sql.exec(selectSource("1"), id).toArray())
       if (rows.length === 0) return undefined
       const row = yield* decodeRow(rows[0]).pipe(Effect.mapError(corrupt("source")))
-      if (!row.available)
-        return yield* new NotFound({ message: "This feed is no longer available" })
       const source: StoredSource = {
         id: row.id,
         provider: row.provider,

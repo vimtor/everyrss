@@ -33,7 +33,7 @@ function sqlite(): SqlDatabase & { raw: Database } {
 }
 
 /** bun:sqlite behind Durable Object SQLite: several statements per exec, and cursors. */
-function durableSqlite(): SqlStorage & { raw: Database } {
+function durableSqlite(): SqlStorage {
   const raw = new Database(":memory:")
   const exec = (query: string, ...bindings: SqlValue[]): SqlCursor => {
     // Durable Objects allow at most 100 bound parameters per query.
@@ -63,7 +63,7 @@ function durableSqlite(): SqlStorage & { raw: Database } {
       },
     }
   }
-  return { raw, exec }
+  return { exec }
 }
 
 const plugin = (onFetch: () => void = () => {}) =>
@@ -85,7 +85,7 @@ const plugin = (onFetch: () => void = () => {}) =>
     ],
   })
 
-type Storage = () => { readonly raw: Database; readonly store: () => Store }
+type Storage = () => { readonly store: () => Store }
 
 /** The cases every SQL store must pass, on whichever database backs it. */
 function storeCases(label: string, storage: Storage) {
@@ -141,13 +141,13 @@ function storeCases(label: string, storage: Storage) {
 
 storeCases("d1Store", () => {
   const db = sqlite()
-  return { raw: db.raw, store: () => d1Store(db) }
+  return { store: () => d1Store(db) }
 })
 
 storeCases("durableObjectStore", () => {
   const db = durableSqlite()
   db.exec(schema)
-  return { raw: db.raw, store: () => durableObjectStore(db) }
+  return { store: () => durableObjectStore(db) }
 })
 
 test("d1Store saves extra columns and hides rows that aren't available", async () => {

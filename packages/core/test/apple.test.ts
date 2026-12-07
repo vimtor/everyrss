@@ -29,7 +29,7 @@ const podcast = `<?xml version="1.0" encoding="UTF-8"?>
     <itunes:author>All-In Podcast, LLC</itunes:author>
     <itunes:image href="https://art.example/channel.png" />
     <item>
-      <title>Episode One &amp; More</title>
+      <title>Episode One &amp; More &#8212; Live</title>
       <pubDate>Sat, 05 Dec 2026 00:24:00 +0000</pubDate>
       <guid isPermaLink="false">ep-1</guid>
       <link>https://example.com/episodes/1</link>
@@ -50,7 +50,11 @@ const podcast = `<?xml version="1.0" encoding="UTF-8"?>
 
 function fixture() {
   const conditional: (string | undefined)[] = []
-  const state: { shows: Record<string, unknown>[]; etag: string } = { shows: [show], etag: "" }
+  const state: { shows: Record<string, unknown>[]; etag: string; feed: string } = {
+    shows: [show],
+    etag: "",
+    feed: podcast,
+  }
   const { http, requests } = fakeHttp((url, request) => {
     if (url.hostname === "itunes.apple.com") {
       expect(url.searchParams.get("entity")).toBe("podcast")
@@ -60,7 +64,7 @@ function fixture() {
     expect(url.href).toBe(feedUrl)
     conditional.push(request.headers["if-none-match"])
     if (state.etag && request.headers["if-none-match"] === state.etag) return reply("", 304)
-    return reply(podcast, 200, state.etag ? { etag: state.etag } : {})
+    return reply(state.feed, 200, state.etag ? { etag: state.etag } : {})
   })
   const engine = createEngine({
     store: memoryStore(),
@@ -90,8 +94,9 @@ test("Show and episode links resolve to the show's public feed, with its audio",
     expect.objectContaining({
       key: "apple:ep-1",
       url: "https://example.com/episodes/1",
-      title: "Episode One & More",
-      description: "<p>Show notes</p>",
+      title: "Episode One & More — Live",
+      // Show notes arrive as HTML; everyrss descriptions are text.
+      description: "Show notes",
       author: "All-In Podcast, LLC",
       publishedAt: Date.UTC(2026, 11, 5, 0, 24),
       duration: 3_723_000,
@@ -137,6 +142,13 @@ test("An unknown show is not found", async () => {
   const error = await Effect.runPromise(Effect.flip(engine.open("apple", showId)))
   expect(error).toBeInstanceOf(NotFound)
   expect(error.message).toBe("Show not found on Apple Podcasts")
+})
+
+test("A feed with no episodes is an empty feed, not an error", async () => {
+  const { state, engine } = fixture()
+  state.feed = `<rss><channel><title>All-In &amp; Friends</title></channel></rss>`
+  const source = await Effect.runPromise(engine.open("apple", showId))
+  expect(source.feed).toEqual([])
 })
 
 test("Unchanged feeds come back as 304 through their ETag, and the feed stays as it was", async () => {

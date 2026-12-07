@@ -36,13 +36,47 @@ const text = (value: typeof Text.Type | undefined) => {
   return first === undefined ? undefined : typeof first === "string" ? first : first["#text"]
 }
 
+const entities: Record<string, string> = {
+  amp: "&",
+  apos: "'",
+  gt: ">",
+  lt: "<",
+  nbsp: " ",
+  quot: '"',
+}
+const entity = (name: string) => {
+  if (!name.startsWith("#")) return entities[name.toLowerCase()]
+  const hex = name[1] === "x" || name[1] === "X"
+  const code = hex ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1))
+  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+    ? String.fromCodePoint(code)
+    : undefined
+}
+const decodeEntities = (value: string) =>
+  value.replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (match, name: string) => entity(name) ?? match)
+
+/** Podcast show notes are HTML, and everyrss descriptions are text. */
+function plain(value: string | undefined) {
+  if (value === undefined) return undefined
+  const markup = value
+    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr)>/gi, "\n")
+    .replace(/<\/?[a-z][^>]*>/gi, "")
+  return decodeEntities(markup)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
 const Artwork = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
   href: Schema.optionalKey(Schema.String),
 })
 const artwork = (images: readonly (typeof Artwork.Type)[] | undefined) => {
-  const found = images?.find((image) => image.href !== undefined) ?? images?.[0]
-  return found?.href ?? found?.url
+  const found = images?.find((image) => image.href) ?? images?.[0]
+  return found?.href || found?.url || undefined
 }
 
 const Enclosure = Schema.Struct({
@@ -78,6 +112,8 @@ const parser = new XMLParser({
   removeNSPrefix: true,
   parseTagValue: false,
   parseAttributeValue: false,
+  // Some feeds write punctuation as entities, like `&#8217;` or `&#38;` in a title or a URL.
+  htmlEntities: true,
   isArray: (_name, path) =>
     path === "rss.channel.item" ||
     path === "rss.channel.image" ||
@@ -130,8 +166,8 @@ export function applePodcasts() {
       })
     return {
       key: String(show.collectionId ?? id),
-      name: show.collectionName ?? show.trackName ?? id,
-      image: show.artworkUrl600 ?? null,
+      name: show.collectionName || show.trackName || id,
+      image: show.artworkUrl600 || null,
       feedUrl: show.feedUrl,
     }
   })
@@ -175,18 +211,20 @@ export function applePodcasts() {
         ),
       )
       const channel = feed.rss.channel
-      const author = text(channel.author) ?? show.name
+      const author = text(channel.author) || show.name
       const image = artwork(channel.image) ?? show.image
       const items = (channel.item ?? []).map((episode): Item => {
-        const enclosure = episode.enclosure?.[0]
-        const id = text(episode.guid) ?? enclosure?.url ?? episode.link ?? show.feedUrl
+        const audio = episode.enclosure?.[0]
+        // An enclosure without a URL is not audio to keep.
+        const enclosure = audio?.url ? audio : undefined
+        const id = text(episode.guid) || enclosure?.url || episode.link || show.feedUrl
         return {
           key: `apple:${id}`,
-          url: episode.link ?? enclosure?.url ?? showUrl(show.key),
-          title: text(episode.title) ?? "Untitled",
-          description: text(episode.encoded) ?? text(episode.description) ?? "",
+          url: episode.link || enclosure?.url || showUrl(show.key),
+          title: text(episode.title) || "Untitled",
+          description: plain(text(episode.encoded) || text(episode.description)) ?? "",
           author,
-          publishedAt: Date.parse(episode.pubDate ?? episode.published ?? episode.date ?? "") || 0,
+          publishedAt: Date.parse(episode.pubDate || episode.published || episode.date || "") || 0,
           duration: duration(episode.duration),
           image: artwork(episode.image) ?? image,
           kind: "episode",

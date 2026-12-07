@@ -58,6 +58,7 @@ function setup() {
       Feed.define({ id: "mix", title: "Mix", sources: ["test/one", "test/two"] }),
       Format.rss(),
       Format.json(),
+      Format.atom(),
     ],
   })
   const handler = Server.handler(engine, { basePath: "/rss", refreshAfter: 1000 })
@@ -84,13 +85,19 @@ test("The handler serves source and custom feeds, with ETags", async () => {
   expect(again.status).toBe(304)
   const mix = await get("/rss/feeds/mix/feed.json")
   expect(await mix.json()).toMatchObject({ title: "Mix" })
+  const atom = await get("/rss/test/one/atom.xml")
+  expect([atom.status, atom.headers.get("content-type")]).toEqual([
+    200,
+    "application/atom+xml; charset=utf-8",
+  ])
+  expect(await atom.text()).toContain('rel="self"')
 })
 
 test("The handler redirects links to their feeds and maps errors to statuses", async () => {
   const { get, state, tick } = setup()
   const redirect = await get(`/rss/?url=${encodeURIComponent("https://test.example/one")}`)
   expect([redirect.status, redirect.headers.get("location")]).toEqual([302, "/rss/test/one"])
-  expect((await get("/rss/test/one/feed.atom")).status).toBe(404)
+  expect((await get("/rss/test/one/feed.unknown")).status).toBe(404)
   expect((await get("/rss/test/missing")).status).toBe(404)
   expect((await get("/rss/nope/one")).status).toBe(404)
   expect((await get("/elsewhere")).status).toBe(404)

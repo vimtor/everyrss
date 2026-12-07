@@ -30,10 +30,12 @@ Add a file name for another format:
 | `rss.xml` (default) | RSS 2.0                                                                                            |
 | `feed.json`         | [JSON Feed 1.1](https://jsonfeed.org), with each item's kind and duration under `_everyrss`        |
 | `matter.xml`        | RSS for [Matter](https://getmatter.com), which only picks up new items when the build date changes |
+| `atom.xml`          | [Atom 1.0](https://www.rfc-editor.org/rfc/rfc4287), with enclosure links for audio                 |
 
 ```
 https://everyrss.com/youtube/@3blue1brown/feed.json
 https://everyrss.com/youtube/@3blue1brown/matter.xml
+https://everyrss.com/youtube/@3blue1brown/atom.xml
 ```
 
 Feeds list the latest 50 items, newest first, and link to the original video or episode. everyrss
@@ -84,6 +86,7 @@ const engine = Engine.create({
     }),
     Format.rss(),
     Format.json(),
+    Format.atom(),
   ],
 })
 
@@ -108,7 +111,7 @@ refresh stale sources when they're read.
 | `Feed`     | `define`, for your own feeds of several sources                        |
 | `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
 | `Spotify`  | `api`                                                                  |
-| `Format`   | `rss`, `json`, `matter`, `define`                                      |
+| `Format`   | `rss`, `json`, `matter`, `atom`, `define`                              |
 | `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
 | `Backend`  | `fallback`, `loadBalancer`                                             |
 | `Store`    | `memory`, `d1` and its `schema`, `define`                              |
@@ -170,10 +173,11 @@ with `304 Not Modified` by ETag.
 
 ### Formats
 
-`Format.rss()`, `Format.json()` and `Format.matter()` each take `{ limit }` to cap their items. The
-first format installed is the default. Add your own with `Format.define({ file, contentType, render })`;
-`file` is the last part of its address, such as `atom.xml`, and `render` gets the feed and returns
-the body.
+`Format.rss()`, `Format.json()`, `Format.matter()` and `Format.atom()` each take `{ limit }` to cap
+their items. `Format.atom()` serves Atom 1.0 at `atom.xml`; items with an audio enclosure under
+`item.metadata.enclosure` (`{ url, type, length }`) become `rel="enclosure"` links. The first format
+installed is the default. Add your own with `Format.define({ file, contentType, render })`; `file` is
+the last part of its address, such as `atom.xml`, and `render` gets the feed and returns the body.
 
 ### Custom feeds
 

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
-import { json, matter, rss } from "../src/formats.ts"
+import { atom, json, matter, rss } from "../src/formats.ts"
 import type { Feed } from "../src/schema.ts"
 import { item } from "./fixtures.ts"
 
@@ -24,6 +24,10 @@ const feed: Feed = {
     item("youtube:new", Date.UTC(2026, 10, 2), {
       title: "Ends with ]]> & <b>",
       description: "One\n\nTwo",
+      image: "https://example.com/thumb.jpg",
+      metadata: {
+        enclosure: { url: "https://example.com/episode.mp3", type: "audio/mpeg", length: 1234 },
+      },
     }),
     item("youtube:old", Date.UTC(2026, 10, 1)),
   ],
@@ -56,6 +60,62 @@ test("matter.xml dates every build now, so Matter notices new items", () => {
   expect(channel.lastBuildDate).toBe("Mon, 30 Nov 2026 00:00:00 GMT")
   expect(channel.item[0].description).toBe("One")
   expect(rss().formats[0].file).toBe("rss.xml")
+})
+
+const renderAtom = (input: Feed) => atom().formats[0].render(input)
+const parseAtom = (xml: string) =>
+  new XMLParser({
+    ignoreAttributes: false,
+    isArray: (_name, path) => path === "feed.entry",
+  }).parse(xml).feed
+
+test("Atom is valid, with feed ids and self links, and enclosures for audio", () => {
+  const xml = renderAtom(feed)
+  expect(XMLValidator.validate(xml)).toBe(true)
+  const document = parseAtom(xml)
+  expect(atom().formats[0]).toMatchObject({
+    file: "atom.xml",
+    contentType: "application/atom+xml; charset=utf-8",
+  })
+  expect(document).toMatchObject({
+    id: feed.selfUrl,
+    title: "A & B",
+    subtitle: feed.description,
+    updated: "2026-11-02T00:00:00.000Z",
+    author: { name: "A & B" },
+  })
+  expect(document.link).toEqual([
+    { "@_rel": "self", "@_type": "application/atom+xml", "@_href": feed.selfUrl },
+    { "@_rel": "alternate", "@_type": "text/html", "@_href": feed.link },
+  ])
+  const [newest, oldest] = document.entry
+  expect(newest).toMatchObject({
+    id: "https://example.com/youtube:new",
+    title: "Ends with ]]> & <b>",
+    published: "2026-11-02T00:00:00.000Z",
+    updated: "2026-11-02T00:00:00.000Z",
+    summary: { "@_type": "html", "#text": "One" },
+    content: { "@_type": "html", "#text": "One<br><br>Two" },
+    author: { name: "Author" },
+    "media:thumbnail": { "@_url": "https://example.com/thumb.jpg" },
+  })
+  expect(newest.link).toEqual([
+    { "@_rel": "alternate", "@_type": "text/html", "@_href": "https://example.com/youtube:new" },
+    {
+      "@_rel": "enclosure",
+      "@_type": "audio/mpeg",
+      "@_href": "https://example.com/episode.mp3",
+      "@_length": "1234",
+    },
+  ])
+  expect(oldest.link["@_rel"]).toBe("alternate")
+})
+
+test("Atom caps its items and dates an empty feed by now", () => {
+  const capped = parseAtom(renderAtom({ ...feed, items: feed.items.slice(0, 0) }))
+  expect(capped.updated).toBe("2026-11-30T00:00:00.000Z")
+  expect(capped.entry).toBeUndefined()
+  expect(parseAtom(atom({ limit: 1 }).formats[0].render(feed)).entry).toHaveLength(1)
 })
 
 test("JSON Feed carries items with their kind and duration", () => {

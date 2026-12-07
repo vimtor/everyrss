@@ -16,6 +16,8 @@ const episode = {
   release_date: "2026-09",
   duration_ms: 1000,
   explicit: false,
+  language: "es",
+  languages: ["es"],
   images: [],
 }
 
@@ -70,6 +72,7 @@ test("Episode links resolve to their show, and show feeds list episodes linking 
       url: `https://open.spotify.com/episode/${episodeId}`,
       publishedAt: Date.UTC(2026, 8, 1),
       duration: 1000,
+      language: "es",
       kind: "episode",
     }),
   ])

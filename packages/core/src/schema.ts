@@ -13,6 +13,8 @@ export const Item = Schema.Struct({
   publishedAt: Schema.Finite,
   /** Milliseconds, or null when the provider doesn't say. */
   duration: Schema.NullOr(Schema.Finite),
+  /** An ISO 639-1 code the provider reports, such as `en` or `es`. */
+  language: Schema.optionalKey(Schema.String),
   image: Schema.NullOr(Schema.String),
   /** Provider-defined, such as `video`, `short`, `live` or `episode`. */
   kind: Schema.String,

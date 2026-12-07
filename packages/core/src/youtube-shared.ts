@@ -40,7 +40,7 @@ export const videoId = (url: URL) => {
 export const playlistRef = (url: URL) => {
   const list = url.searchParams.get("list")
   if (list === null || !playlistPattern.test(list)) return undefined
-  if (url.pathname === "/playlist") return list
+  if (url.pathname === "/playlist" || url.pathname === "/playlist/") return list
   const watch = url.pathname === "/watch" || url.pathname.startsWith("/embed/")
   return (url.hostname === "youtu.be" || watch) && feedPlaylistPattern.test(list) ? list : undefined
 }

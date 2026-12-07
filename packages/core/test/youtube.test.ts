@@ -32,6 +32,7 @@ test("YouTube links map to feed paths without network access when they name the 
 test("YouTube playlist links map to playlist feed paths", () => {
   const ref = (link: string) => provider.ref(new URL(link))
   expect(ref(`https://www.youtube.com/playlist?list=${playlistId}`)).toBe(playlistId)
+  expect(ref(`https://www.youtube.com/playlist/?list=${playlistId}`)).toBe(playlistId)
   expect(ref(`https://www.youtube.com/watch?v=aircAruvnKk&list=${playlistId}&index=3`)).toBe(
     playlistId,
   )

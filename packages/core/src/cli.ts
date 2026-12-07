@@ -10,7 +10,7 @@ import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "./youtube.t
 
 const help = `Usage: everyrss <url> [more urls] [options]
 
-Print the feed for a YouTube channel or Spotify show. Give several links to merge them into one feed.
+Print the feed for a YouTube channel or playlist, or a Spotify show. Give several links to merge them.
 
 Options:
   --format <file>  rss.xml (default), feed.json or matter.xml

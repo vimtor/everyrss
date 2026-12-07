@@ -27,11 +27,12 @@ const day = 86_400_000
 const cacheControl = "public, max-age=900, stale-while-revalidate=3600"
 const notFoundCache = "public, max-age=300"
 
-const usage = `everyrss turns YouTube channels and Spotify shows into feeds.
+const usage = `everyrss turns YouTube channels and playlists, and Spotify shows, into feeds.
 
   https://everyrss.com/youtube/@3blue1brown            RSS, long-form videos only
   https://everyrss.com/youtube/@3blue1brown/feed.json  JSON Feed
   https://everyrss.com/youtube/@3blue1brown/matter.xml RSS for Matter
+  https://everyrss.com/youtube/{playlist ID}           a playlist's videos
   https://everyrss.com/spotify/{show ID}               a show's latest episodes
   https://everyrss.com/{any YouTube or Spotify link}   redirects to its feed
 

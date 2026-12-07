@@ -158,6 +158,9 @@ const escapeText = (value: string) =>
     .replace(/,/g, "\\,")
     .replace(/\r\n|\r|\n/g, "\\n")
 
+// URL is a URI value, so it takes no TEXT escaping: clients would keep the backslashes.
+const uri = (value: string) => text(value).replace(/[\t\r\n]/g, "")
+
 /** Folds a content line at 75 octets, continuing on later lines after one space, never mid-character. */
 const fold = (line: string) => {
   const parts: string[] = []
@@ -192,10 +195,14 @@ const startAt = (item: Item) => {
 }
 
 const hour = 3_600_000
+const second = 1_000
 
 function icalEvent(item: Item, stamp: number) {
   const start = startAt(item)
-  const end = start + (item.duration === null || item.duration <= 0 ? hour : item.duration)
+  // Date-times have one-second resolution, so a shorter item would end when it starts.
+  const length =
+    item.duration === null || item.duration <= 0 ? hour : Math.max(item.duration, second)
+  const end = start + length
   return [
     "BEGIN:VEVENT",
     `UID:${escapeText(`${item.key}@everyrss`)}`,
@@ -203,7 +210,7 @@ function icalEvent(item: Item, stamp: number) {
     `DTSTART:${icsDate(start)}`,
     `DTEND:${icsDate(end)}`,
     `SUMMARY:${escapeText(item.title)}`,
-    `URL:${escapeText(item.url)}`,
+    `URL:${uri(item.url)}`,
     `DESCRIPTION:${escapeText(item.description)}`,
     "END:VEVENT",
   ]

@@ -110,6 +110,30 @@ test("calendar.ics uses known durations and YouTube's scheduled time, escaping a
   expect(body).toContain("\r\n ")
 })
 
+test("calendar.ics gives a sub-second item a second, since DTEND must follow DTSTART", () => {
+  const body = calendar({
+    ...feed,
+    items: [item("youtube:tiny", Date.UTC(2026, 10, 2), { duration: 500 })],
+  })
+  expect(withPrefix(body, "DTSTART:")).toEqual(["20261102T000000Z"])
+  expect(withPrefix(body, "DTEND:")).toEqual(["20261102T000001Z"])
+})
+
+test("calendar.ics keeps URLs as URIs, without TEXT escaping or injected lines", () => {
+  const url = "https://example.com/watch?v=1,2;3&list=abc"
+  const body = calendar({
+    ...feed,
+    items: [
+      item("youtube:url", Date.UTC(2026, 10, 2), { url }),
+      item("youtube:break", Date.UTC(2026, 10, 1), {
+        url: "https://example.com/a\r\nInjected: yes",
+      }),
+    ],
+  })
+  expect(withPrefix(body, "URL:")).toEqual([url, "https://example.com/aInjected: yes"])
+  expect(lines(body).some((line) => line.startsWith("Injected:"))).toBe(false)
+})
+
 test("JSON Feed carries items with their kind and duration", () => {
   const document = JSON.parse(json().formats[0].render(feed))
   expect(document).toMatchObject({

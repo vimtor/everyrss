@@ -1,4 +1,4 @@
-import { DateTime } from "effect"
+import { DateTime, Schema } from "effect"
 import { XMLBuilder } from "fast-xml-parser"
 import { definePlugin } from "./plugin-core.ts"
 import type { Format } from "./plugin-core.ts"
@@ -36,7 +36,20 @@ interface RssOptions {
   readonly summary?: boolean
 }
 
+const Enclosure = Schema.Struct({
+  enclosure: Schema.Struct({
+    url: Schema.String,
+    type: Schema.optionalKey(Schema.String),
+    length: Schema.optionalKey(Schema.String),
+  }),
+})
+const enclosure = (item: Item) => {
+  const parsed = Schema.decodeUnknownOption(Enclosure)(item.metadata)
+  return parsed._tag === "Some" ? parsed.value.enclosure : undefined
+}
+
 function rssItem(item: Item, options: RssOptions) {
+  const audio = enclosure(item)
   return {
     title: cdata(item.title),
     link: text(item.url),
@@ -44,6 +57,14 @@ function rssItem(item: Item, options: RssOptions) {
     pubDate: date(item.publishedAt),
     description: cdata(html(options.summary ? summary(item.description) : item.description)),
     "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
+    enclosure:
+      audio === undefined
+        ? undefined
+        : {
+            "@_url": text(audio.url),
+            ...(audio.type === undefined ? {} : { "@_type": text(audio.type) }),
+            ...(audio.length === undefined ? {} : { "@_length": text(audio.length) }),
+          },
   }
 }
 

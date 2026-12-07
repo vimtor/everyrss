@@ -2,6 +2,7 @@
  * The Effect versions: same namespaces as `everyrss`, with Effect values and typed errors where
  * `everyrss` uses Promises. Plugins, formats and stores work with both engines.
  */
+export * as ApplePodcasts from "../api/apple.ts"
 export * as Backend from "../api/backend.ts"
 export * as Engine from "./engine.ts"
 export * as Feed from "../api/feed.ts"

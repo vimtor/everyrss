@@ -1,25 +1,27 @@
 # everyrss
 
-Build RSS and JSON feeds from YouTube channels, Spotify shows and anything else you write a plugin
-for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a free public
-instance built with it, and [its code](packages/web) is one example of what you can make.
+Build RSS and JSON feeds from YouTube channels, Spotify shows, Apple Podcasts and anything else you
+write a plugin for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a
+free public instance built with it, and [its code](packages/web) is one example of what you can make.
 
 ## everyrss.com
 
 ```
 https://everyrss.com/youtube/@3blue1brown
 https://everyrss.com/spotify/2IqXAVFR4e0Bmyjsdc8QzF
+https://everyrss.com/apple/1502871393
 ```
 
 Free, with no accounts. Paste the address into any feed reader, podcast app or read-later app.
 
 ### Feeds
 
-| Address                            | What it is                                                                                               |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                              |
-| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                             |
-| `/{link}` or `/?url={link}`        | Redirects any YouTube or Spotify link to its feed: videos, `youtu.be`, episodes, `/c/` and `/user/` URLs |
+| Address                            | What it is                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                               |
+| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                              |
+| `/apple/{show ID}`                 | A podcast's latest episodes, with their audio enclosures                                                  |
+| `/{link}` or `/?url={link}`        | Redirects any YouTube, Spotify or Apple Podcasts link to its feed: videos, `youtu.be`, episodes and shows |
 
 Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
 
@@ -68,13 +70,14 @@ npm install everyrss
 ```
 
 ```ts
-import { Engine, Feed, Format, Spotify, Step, Store, YouTube } from "everyrss"
+import { ApplePodcasts, Engine, Feed, Format, Spotify, Step, Store, YouTube } from "everyrss"
 
 const engine = Engine.create({
   store: Store.memory(),
   plugins: [
     YouTube.rss(),
     Spotify.api({ clientId, clientSecret }),
+    ApplePodcasts.api(),
     YouTube.hideShorts(),
     Step.filter((item) => !item.title.includes("#ad")),
     Feed.define({
@@ -101,19 +104,20 @@ reject with everyrss errors you can check with `instanceof`, such as `NotFound` 
 `engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
 refresh stale sources when they're read.
 
-| Namespace  | What's there                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `Engine`   | `create`                                                               |
-| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
-| `Feed`     | `define`, for your own feeds of several sources                        |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
-| `Spotify`  | `api`                                                                  |
-| `Format`   | `rss`, `json`, `matter`, `define`                                      |
-| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
-| `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
-| `Provider` | `define`, for a source of your own                                     |
-| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
+| Namespace       | What's there                                                           |
+| --------------- | ---------------------------------------------------------------------- |
+| `Engine`        | `create`                                                               |
+| `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
+| `Feed`          | `define`, for your own feeds of several sources                        |
+| `YouTube`       | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
+| `Spotify`       | `api`                                                                  |
+| `ApplePodcasts` | `api`                                                                  |
+| `Format`        | `rss`, `json`, `matter`, `define`                                      |
+| `Step`          | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
+| `Backend`       | `fallback`, `loadBalancer`                                             |
+| `Store`         | `memory`, `d1` and its `schema`, `define`                              |
+| `Provider`      | `define`, for a source of your own                                     |
+| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds |
 
 ### Serve them
 
@@ -168,12 +172,19 @@ app's client credentials. `market` is a two-letter country code for catalog avai
 default. Show and episode links both work. Unchanged shows cost nothing to refresh: Spotify answers
 with `304 Not Modified` by ETag.
 
+### Apple Podcasts
+
+`ApplePodcasts.api()` reads a show through Apple's public lookup API, then its own public RSS feed:
+no key, and both show and episode links work. Episodes keep their audio enclosure, so feeds from
+everyrss play in podcast apps. Shows Apple streams itself, without a public feed, are not found.
+
 ### Formats
 
 `Format.rss()`, `Format.json()` and `Format.matter()` each take `{ limit }` to cap their items. The
 first format installed is the default. Add your own with `Format.define({ file, contentType, render })`;
 `file` is the last part of its address, such as `atom.xml`, and `render` gets the feed and returns
-the body.
+the body. An item whose metadata has an `enclosure` of `{ url, type, length }` gets an RSS
+`<enclosure>`, so podcast feeds play.
 
 ### Custom feeds
 
@@ -271,7 +282,7 @@ import { Engine, Server, Step, Store, YouTube } from "everyrss/effect"
 - `Step`, `Provider` and `Plugin` take Effect callbacks; `Store` is the Effect store interface.
 - `Http.fetch()` builds the HTTP client an Effect engine can take.
 
-`YouTube`, `Spotify`, `Format`, `Feed` and `Backend` are the same in both.
+`YouTube`, `Spotify`, `ApplePodcasts`, `Format`, `Feed` and `Backend` are the same in both.
 
 ## everyrss.com's code
 

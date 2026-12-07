@@ -3,7 +3,13 @@ import { defineConfig } from "oxlint"
 
 export default defineConfig({
   extends: [recommended],
-  ignorePatterns: ["**/node_modules/**", "**/.wrangler/**", "**/worker-configuration.d.ts"],
+  ignorePatterns: [
+    "**/node_modules/**",
+    "**/.next/**",
+    "**/.wrangler/**",
+    "**/next-env.d.ts",
+    "**/worker-configuration.d.ts",
+  ],
   overrides: [
     // Workers and the CLI are Promise-based application boundaries.
     {
@@ -19,6 +25,11 @@ export default defineConfig({
       rules: { "effecttsgo/async-function": "off" },
     },
     { files: ["packages/core/src/cli.ts"], rules: { "effecttsgo/node-builtin-import": "off" } },
+    // Examples are Promise-based apps: they read the environment and use async components.
+    {
+      files: ["examples/**"],
+      rules: { "effecttsgo/async-function": "off", "effecttsgo/process-env": "off" },
+    },
     // Workers Logs reads console output.
     { files: ["packages/web/src/index.ts"], rules: { "effecttsgo/global-console": "off" } },
     // The platform's fetch, so Workers don't build an HttpClient layer per request.

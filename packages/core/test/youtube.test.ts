@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
-import { json, rss } from "../src/formats.ts"
+import { ical, json, rss } from "../src/formats.ts"
 import { spotifyAPI } from "../src/spotify.ts"
 import { memoryStore } from "../src/store-core.ts"
 import { fallback } from "../src/utils.ts"
@@ -139,6 +139,7 @@ test("Channel links are read whether the page embeds them as JSON or as an escap
 interface VideoOptions {
   readonly live?: "upcoming" | "live"
   readonly endedAt?: string
+  readonly scheduledStart?: string
   readonly duration?: string
 }
 
@@ -154,7 +155,10 @@ const apiVideo = (id: string, options: VideoOptions = {}) => ({
     liveBroadcastContent: options.live ?? "none",
   },
   contentDetails: { duration: options.duration ?? "PT1H2M3S" },
-  liveStreamingDetails: options.endedAt === undefined ? {} : { actualEndTime: options.endedAt },
+  liveStreamingDetails: {
+    actualEndTime: options.endedAt,
+    scheduledStartTime: options.scheduledStart,
+  },
 })
 type ApiVideo = ReturnType<typeof apiVideo>
 
@@ -224,8 +228,21 @@ test("In a fallback, YouTube's captcha switches to the Data API until YouTube's 
 test("The Data API gives 50-item pages with durations and live status, and drops deleted videos", async () => {
   const videos = new Map([
     ["long", apiVideo("long")],
-    ["stream", apiVideo("stream", { live: "upcoming", duration: "P0D" })],
-    ["replay", apiVideo("replay", { endedAt: "2026-11-01T00:00:00Z" })],
+    [
+      "stream",
+      apiVideo("stream", {
+        live: "upcoming",
+        duration: "P0D",
+        scheduledStart: "2026-11-05T18:00:00Z",
+      }),
+    ],
+    [
+      "replay",
+      apiVideo("replay", {
+        endedAt: "2026-11-01T00:00:00Z",
+        scheduledStart: "2026-10-31T18:00:00Z",
+      }),
+    ],
     ["short", apiVideo("short", { duration: "PT45S" })],
   ])
   const playlists = new Map([
@@ -253,7 +270,13 @@ test("The Data API gives 50-item pages with durations and live status, and drops
   expect(byKey.get("youtube:stream")).toMatchObject({
     kind: "live",
     duration: null,
-    metadata: { youtube: { videoId: "stream", liveStatus: "upcoming" } },
+    metadata: {
+      youtube: {
+        videoId: "stream",
+        liveStatus: "upcoming",
+        scheduledStartTime: Date.UTC(2026, 10, 5, 18),
+      },
+    },
   })
   expect(byKey.get("youtube:replay")?.metadata).toEqual({
     youtube: { videoId: "replay", liveStatus: "ended" },
@@ -264,6 +287,24 @@ test("The Data API gives 50-item pages with durations and live status, and drops
   videos.delete("long")
   source = await Effect.runPromise(engine.refresh(source))
   expect(source.items.map((entry) => entry.key)).not.toContain("youtube:long")
+})
+
+test("calendar.ics starts an upcoming stream at its scheduled time, not its page's date", async () => {
+  const videos = new Map([
+    ["soon", apiVideo("soon", { live: "upcoming", scheduledStart: "2026-11-05T18:00:00Z" })],
+  ])
+  const playlists = new Map([["UULF", ["soon"]]])
+  const { http } = fakeHttp((url) => api(url, playlists, videos))
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeAPI({ apiKey: "key", lists: ["videos"] }), ical()],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", channelId))
+  const rendered = await Effect.runPromise(
+    engine.render(source, "calendar.ics", "https://everyrss.com/youtube/calendar.ics"),
+  )
+  expect(rendered.body).toContain("DTSTART:20261105T180000Z")
 })
 
 test("hideShorts can drop unclassified YouTube items, and hideLiveStreams can keep replays", async () => {

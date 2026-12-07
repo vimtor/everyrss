@@ -59,7 +59,10 @@ const Videos = Schema.Struct({
           Schema.Struct({ duration: Schema.optionalKey(Schema.String) }),
         ),
         liveStreamingDetails: Schema.optionalKey(
-          Schema.Struct({ actualEndTime: Schema.optionalKey(Schema.String) }),
+          Schema.Struct({
+            actualEndTime: Schema.optionalKey(Schema.String),
+            scheduledStartTime: Schema.optionalKey(Schema.DateTimeUtcFromString),
+          }),
         ),
       }),
     ),
@@ -246,6 +249,11 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
             ? video.snippet.liveBroadcastContent
             : "none"
         const kind = list ? kinds[list] : (previous.get(`youtube:${id}`)?.kind ?? "video")
+        // Upcoming premieres and streams start when they were scheduled, not when their page was made.
+        const scheduled =
+          status === "live" || status === "upcoming"
+            ? video.liveStreamingDetails?.scheduledStartTime
+            : undefined
         return [
           {
             key: `youtube:${id}`,
@@ -260,7 +268,15 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
                 : duration(video.contentDetails?.duration),
             image: image(video.snippet.thumbnails) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
             kind,
-            metadata: { youtube: { videoId: id, liveStatus: status } },
+            metadata: {
+              youtube: {
+                videoId: id,
+                liveStatus: status,
+                ...(scheduled === undefined
+                  ? {}
+                  : { scheduledStartTime: DateTime.toEpochMillis(scheduled) }),
+              },
+            },
           },
         ]
       })

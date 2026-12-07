@@ -29,11 +29,12 @@ const notFoundCache = "public, max-age=300"
 
 const usage = `everyrss turns YouTube channels and Spotify shows into feeds.
 
-  https://everyrss.com/youtube/@3blue1brown            RSS, long-form videos only
-  https://everyrss.com/youtube/@3blue1brown/feed.json  JSON Feed
-  https://everyrss.com/youtube/@3blue1brown/matter.xml RSS for Matter
-  https://everyrss.com/spotify/{show ID}               a show's latest episodes
-  https://everyrss.com/{any YouTube or Spotify link}   redirects to its feed
+  https://everyrss.com/youtube/@3blue1brown              RSS, long-form videos only
+  https://everyrss.com/youtube/@3blue1brown/feed.json    JSON Feed
+  https://everyrss.com/youtube/@3blue1brown/calendar.ics iCalendar
+  https://everyrss.com/youtube/@3blue1brown/matter.xml   RSS for Matter
+  https://everyrss.com/spotify/{show ID}                 a show's latest episodes
+  https://everyrss.com/{any YouTube or Spotify link}     redirects to its feed
 
 Source and self-hosting: https://github.com/vimtor/everyrss
 `
@@ -64,6 +65,7 @@ function setup(env: Bindings) {
       Format.rss(),
       Format.json(),
       Format.matter(),
+      Format.ical(),
     ],
   })
   return { database, engine }

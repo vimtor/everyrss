@@ -1,4 +1,4 @@
-import { DateTime } from "effect"
+import { DateTime, Schema } from "effect"
 import { XMLBuilder } from "fast-xml-parser"
 import { definePlugin } from "./plugin-core.ts"
 import type { Format } from "./plugin-core.ts"
@@ -145,5 +145,96 @@ export const json = (options: FormatOptions = {}) =>
         contentType: "application/feed+json; charset=utf-8",
         render: (feed) => JSON.stringify(jsonFeed(capped(feed, options))),
       },
+    ],
+  })
+
+const utf8 = new TextEncoder()
+
+// RFC 5545 TEXT: backslash, semicolon, comma and line breaks escaped.
+const escapeText = (value: string) =>
+  text(value)
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r\n|\r|\n/g, "\\n")
+
+/** Folds a content line at 75 octets, continuing on later lines after one space, never mid-character. */
+const fold = (line: string) => {
+  const parts: string[] = []
+  let current = ""
+  let octets = 0
+  for (const char of line) {
+    const size = utf8.encode(char).length
+    // Continuation lines spend one of their 75 octets on the leading space.
+    if (octets + size > (parts.length === 0 ? 75 : 74)) {
+      parts.push(current)
+      current = ""
+      octets = 0
+    }
+    current += char
+    octets += size
+  }
+  return [...parts, current].join("\r\n ")
+}
+
+const icsDate = (value: number) =>
+  DateTime.toDateUtc(DateTime.makeUnsafe(value))
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d{3}/, "")
+
+const Scheduled = Schema.Struct({ youtube: Schema.Struct({ scheduledStartTime: Schema.Finite }) })
+
+/** YouTube knows when an upcoming stream or premiere starts; elsewhere the item starts when it was published. */
+const startAt = (item: Item) => {
+  const scheduled = Schema.decodeUnknownOption(Scheduled)(item.metadata)
+  return scheduled._tag === "Some" ? scheduled.value.youtube.scheduledStartTime : item.publishedAt
+}
+
+const hour = 3_600_000
+
+function icalEvent(item: Item, stamp: number) {
+  const start = startAt(item)
+  const end = start + (item.duration === null || item.duration <= 0 ? hour : item.duration)
+  return [
+    "BEGIN:VEVENT",
+    `UID:${escapeText(`${item.key}@everyrss`)}`,
+    `DTSTAMP:${icsDate(stamp)}`,
+    `DTSTART:${icsDate(start)}`,
+    `DTEND:${icsDate(end)}`,
+    `SUMMARY:${escapeText(item.title)}`,
+    `URL:${escapeText(item.url)}`,
+    `DESCRIPTION:${escapeText(item.description)}`,
+    "END:VEVENT",
+  ]
+}
+
+function renderIcal(feed: Feed) {
+  // A proxy for when the calendar was made, so it only changes with new items and its ETag lasts.
+  const stamp = feed.items[0]?.publishedAt ?? feed.now
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//everyrss//everyrss//EN",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${escapeText(feed.title)}`,
+    `X-WR-CALDESC:${escapeText(feed.description)}`,
+    ...feed.items.flatMap((item) => icalEvent(item, stamp)),
+    "END:VCALENDAR",
+  ]
+  return `${lines.flatMap(fold).join("\r\n")}\r\n`
+}
+
+/** iCalendar at `calendar.ics`, one event per item, for calendars people subscribe to. */
+export const ical = (options: FormatOptions = {}) =>
+  definePlugin({
+    id: "ical",
+    formats: [
+      {
+        file: "calendar.ics",
+        contentType: "text/calendar; charset=utf-8",
+        render: (feed) => renderIcal(capped(feed, options)),
+      } satisfies Format,
     ],
   })

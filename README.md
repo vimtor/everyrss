@@ -111,7 +111,7 @@ refresh stale sources when they're read.
 | `Format`   | `rss`, `json`, `matter`, `define`                                      |
 | `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
 | `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
+| `Store`    | `memory`, `d1`, `sqlite`, `schema`, `define`                           |
 | `Provider` | `define`, for a source of your own                                     |
 | `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
 
@@ -225,10 +225,21 @@ YouTube.dataAPI(...)])`.
 `Store.memory()` keeps everything in memory. `Store.d1(db)` keeps sources and saved step results in
 SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite` or libSQL in
 `prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`.
-`Store.d1(db, { columns, available })` saves extra columns of your own and hides rows, which is how
-everyrss.com keeps refresh schedules and takedowns in the same table. For anything else,
-`Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`, `putSource`,
-`getResults` and `putResults`.
+
+`Store.sqlite(db)` is the same store for self-hosting, with no Cloudflare: pass a `bun:sqlite` or
+`better-sqlite3` database, and it creates its tables if they're missing.
+
+```ts
+import { Database } from "bun:sqlite"
+import { Engine, Store } from "everyrss"
+
+const engine = Engine.create({ store: Store.sqlite(new Database("everyrss.db")), plugins })
+```
+
+`Store.d1(db, { columns, available })` and `Store.sqlite(db, { columns, available })` save extra
+columns of your own and hide rows, which is how everyrss.com keeps refresh schedules and takedowns
+in the same table. For anything else, `Store.define()` takes six async functions: `getAlias`,
+`putAlias`, `getSource`, `putSource`, `getResults` and `putResults`.
 
 ### Your own sources
 

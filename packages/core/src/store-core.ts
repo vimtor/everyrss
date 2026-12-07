@@ -44,3 +44,9 @@ export {
   type SqlStatement,
   type SqlValue,
 } from "./d1.ts"
+export {
+  sqliteStore,
+  type SqliteDatabase,
+  type SqliteOptions,
+  type SqliteStatement,
+} from "./sqlite.ts"

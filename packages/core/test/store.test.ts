@@ -3,15 +3,13 @@ import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
 import { rss } from "../src/formats.ts"
-import { d1Store, schema } from "../src/store-core.ts"
-import type { SqlDatabase, SqlStatement, SqlValue } from "../src/store-core.ts"
-import { item } from "./fixtures.ts"
 import { definePlugin } from "../src/plugin-core.ts"
+import { d1Store, schema, sqliteStore } from "../src/store-core.ts"
+import type { D1Options, Store, SqlDatabase, SqlStatement, SqlValue } from "../src/store-core.ts"
+import { item } from "./fixtures.ts"
 
-/** bun:sqlite behind D1's interface, the way someone would self-host without Cloudflare. */
-function sqlite(): SqlDatabase & { raw: Database } {
-  const raw = new Database(":memory:")
-  raw.exec(schema)
+/** bun:sqlite behind D1's interface, the way someone would self-host with `d1Store`. */
+function d1(raw: Database): SqlDatabase {
   const statement = (sql: string, values: SqlValue[] = []): SqlStatement => ({
     bind: (...next) => statement(sql, next),
     // SAFETY: bun:sqlite returns one plain object per row, which d1Store parses with a schema.
@@ -19,11 +17,25 @@ function sqlite(): SqlDatabase & { raw: Database } {
     run: async () => raw.query(sql).run(...values),
   })
   return {
-    raw,
     prepare: (sql) => statement(sql),
     batch: async (statements) => Promise.all(statements.map((entry) => entry.run())),
   }
 }
+
+/** Each store, on one database. `d1Store` needs `schema`; `sqliteStore` creates its own tables. */
+const stores = [
+  {
+    name: "d1Store",
+    store: (raw: Database, options?: D1Options): Store => {
+      raw.exec(schema)
+      return d1Store(d1(raw), options)
+    },
+  },
+  {
+    name: "sqliteStore",
+    store: (raw: Database, options?: D1Options): Store => sqliteStore(raw, options),
+  },
+]
 
 const plugin = definePlugin({
   id: "test",
@@ -40,30 +52,43 @@ const plugin = definePlugin({
   ],
 })
 
-test("d1Store keeps sources, aliases and validators in SQLite", async () => {
-  const db = sqlite()
-  const engine = createEngine({ store: d1Store(db), plugins: [plugin, rss()] })
-  await Effect.runPromise(engine.open("test", "one"))
-  // A second engine on the same database reads it back without fetching again.
-  const again = createEngine({ store: d1Store(db), plugins: [plugin, rss()] })
-  const source = await Effect.runPromise(again.open("test", "one"))
-  expect(source).toMatchObject({ id: "test:one", name: "One", validators: { page: "v1" } })
-  expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
-})
+for (const { name, store } of stores) {
+  test(`${name} keeps sources, aliases and validators in SQLite`, async () => {
+    const raw = new Database(":memory:")
+    const engine = createEngine({ store: store(raw), plugins: [plugin, rss()] })
+    await Effect.runPromise(engine.open("test", "one"))
+    // A second engine on the same database reads it back without fetching again.
+    const again = createEngine({ store: store(raw), plugins: [plugin, rss()] })
+    const source = await Effect.runPromise(again.open("test", "one"))
+    expect(source).toMatchObject({ id: "test:one", name: "One", validators: { page: "v1" } })
+    expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
+  })
 
-test("d1Store saves extra columns and hides rows that aren't available", async () => {
-  const db = sqlite()
-  db.raw.exec("ALTER TABLE sources ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0")
-  db.raw.exec("ALTER TABLE sources ADD COLUMN read_at REAL NOT NULL DEFAULT 0")
-  const store = d1Store(db, {
-    available: "blocked = 0",
-    columns: (source) => ({ insert: { read_at: source.createdAt + 5 } }),
+  test(`${name} saves extra columns and hides rows that aren't available`, async () => {
+    const raw = new Database(":memory:")
+    store(raw)
+    raw.exec("ALTER TABLE sources ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0")
+    raw.exec("ALTER TABLE sources ADD COLUMN read_at REAL NOT NULL DEFAULT 0")
+    const configured = store(raw, {
+      available: "blocked = 0",
+      columns: (source) => ({ insert: { read_at: source.createdAt + 5 } }),
+    })
+    const engine = createEngine({ store: configured, plugins: [plugin, rss()], now: () => 10 })
+    await Effect.runPromise(engine.open("test", "one"))
+    expect(raw.query("SELECT read_at FROM sources").get()).toEqual({ read_at: 15 })
+    raw.exec("UPDATE sources SET blocked = 1")
+    expect(await Effect.runPromise(Effect.flip(configured.getSource("test:one")))).toMatchObject({
+      _tag: "NotFound",
+    })
   })
-  const engine = createEngine({ store, plugins: [plugin, rss()], now: () => 10 })
+}
+
+test("sqliteStore creates the schema and takes prepare-only databases", async () => {
+  const raw = new Database(":memory:")
+  // better-sqlite3 has prepare, without bun:sqlite's query or exec.
+  const db = { prepare: (sql: string) => raw.prepare(sql) }
+  const engine = createEngine({ store: sqliteStore(db), plugins: [plugin, rss()] })
   await Effect.runPromise(engine.open("test", "one"))
-  expect(db.raw.query("SELECT read_at FROM sources").get()).toEqual({ read_at: 15 })
-  db.raw.exec("UPDATE sources SET blocked = 1")
-  expect(await Effect.runPromise(Effect.flip(store.getSource("test:one")))).toMatchObject({
-    _tag: "NotFound",
-  })
+  expect(raw.query("SELECT count(*) AS count FROM sources").get()).toEqual({ count: 1 })
+  expect(raw.query("SELECT alias FROM aliases").all()).toEqual([{ alias: "test:one" }])
 })

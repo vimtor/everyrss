@@ -24,6 +24,10 @@ const summary = (value: string) =>
     ?.trim()
     .slice(0, 500) ?? ""
 
+/** Providers say "unknown" with null, but a plugin that leaves the field out must not print NaN. */
+const knownDuration = (duration: Item["duration"]): duration is number =>
+  typeof duration === "number" && Number.isFinite(duration)
+
 /** `H:MM:SS` or `M:SS`, the way podcast apps read `itunes:duration`. */
 const clock = (milliseconds: number) => {
   const total = Math.round(milliseconds / 1000)
@@ -54,7 +58,7 @@ function rssItem(item: Item, options: RssOptions) {
     pubDate: date(item.publishedAt),
     description: cdata(html(options.summary ? summary(item.description) : item.description)),
     "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
-    "itunes:duration": item.duration === null ? undefined : clock(item.duration),
+    "itunes:duration": knownDuration(item.duration) ? clock(item.duration) : undefined,
   }
 }
 

@@ -68,7 +68,20 @@ test("Step.duration() takes seconds or strings like 90s, 10m and 1h30m, inclusiv
   ])
 })
 
+test("Step.duration() keeps items whose provider reports no number as a duration", async () => {
+  // A plugin written in plain JavaScript may leave the field out instead of setting it to null.
+  const missing = { ...item("missing", 2) }
+  Reflect.deleteProperty(missing, "duration")
+  expect(
+    await keys(
+      [item("nan", 3, { duration: Number.NaN }), missing as Item, items[0] as Item],
+      Step.duration({ min: "1m" }),
+    ),
+  ).toEqual(["nan", "missing"])
+})
+
 test("Step.duration() refuses options that can't mean anything", () => {
+  expect(() => Step.duration()).toThrow(InvalidInput)
   expect(() => Step.duration({})).toThrow(InvalidInput)
   expect(() => Step.duration({ min: "10 minutes" })).toThrow(InvalidInput)
   expect(() => Step.duration({ min: -1 })).toThrow(InvalidInput)

@@ -52,6 +52,15 @@ test("RSS is valid, escapes upstream text and only changes its build date with n
   ])
 })
 
+test("RSS leaves out a duration it can't read", () => {
+  const xml = renderRss({
+    ...feed,
+    items: [item("no-duration", Date.UTC(2026, 10, 3), { duration: Number.NaN })],
+  })
+  expect(XMLValidator.validate(xml)).toBe(true)
+  expect(xml).not.toContain("NaN")
+})
+
 test("matter.xml dates every build now, so Matter notices new items", () => {
   const [format] = matter().formats
   const channel = parse(format.render(feed))

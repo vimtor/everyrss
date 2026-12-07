@@ -180,8 +180,12 @@ const spanSeconds = (value: DurationSpan, name: string) => {
   )
 }
 
+/** Providers say "unknown" with null, but a plugin that leaves the field out must keep it too. */
+const knownDuration = (duration: Item["duration"]): duration is number =>
+  typeof duration === "number" && Number.isFinite(duration)
+
 const withinDuration = (item: Item, min: number | undefined, max: number | undefined) =>
-  item.duration === null ||
+  !knownDuration(item.duration) ||
   ((min === undefined || item.duration >= min * 1000) &&
     (max === undefined || item.duration <= max * 1000))
 
@@ -189,7 +193,7 @@ const withinDuration = (item: Item, min: number | undefined, max: number | undef
  * Keeps items whose duration is between `min` and `max`, such as episodes of 10 to 60 minutes.
  * Items with no known duration are kept. Both bounds are in seconds or strings like `"10m"`.
  */
-export function durationStep(options: DurationOptions): Plugin {
+export function durationStep(options: DurationOptions = {}): Plugin {
   const min = options.min === undefined ? undefined : spanSeconds(options.min, "min")
   const max = options.max === undefined ? undefined : spanSeconds(options.max, "max")
   if (min === undefined && max === undefined)

@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>everyrss docs</title>
+    <meta name="robots" content="noindex" />
+    <link rel="alternate" type="text/markdown" href="/docs.md" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link
+      rel="preload"
+      href="/fonts/OpenMono-Regular.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="preload" href="/fonts/OpenMono-Bold.woff2" as="font" type="font/woff2" crossorigin />
+    <style>
+      @font-face {
+        font-family: "OpenMono";
+        src: url(/fonts/OpenMono-Regular.woff2) format("woff2");
+        font-weight: 400;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: "OpenMono";
+        src: url(/fonts/OpenMono-Bold.woff2) format("woff2");
+        font-weight: 700;
+        font-display: swap;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      ::selection {
+        background: #ff6a00;
+        color: #fff;
+      }
+
+      :root {
+        --fg: #111;
+        --dim: #9a9a9a;
+        --faint: #c8c8c8;
+        --accent: #f26b00;
+      }
+      body {
+        background: #fff;
+        color: var(--fg);
+        font-family: "OpenMono", ui-monospace, "SF Mono", Menlo, monospace;
+        font-size: 17px;
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+        padding: 9vh 7vw;
+        max-width: 1120px;
+      }
+      .doc {
+        max-width: 86ch;
+      }
+      .doc a {
+        color: var(--dim);
+        text-decoration: underline;
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+      }
+      .doc a:hover {
+        color: var(--fg);
+      }
+      h1,
+      h2,
+      h3 {
+        font-size: inherit;
+        font-weight: 700;
+        line-height: 1.4;
+        margin: 0 0 1em;
+      }
+      h1 {
+        margin-bottom: 1.4em;
+      }
+      h1::before {
+        content: "•))) ";
+        color: var(--accent);
+      }
+      h2 {
+        margin-top: 2.8em;
+      }
+      h3 {
+        margin-top: 2.2em;
+      }
+      p,
+      ul,
+      ol,
+      pre,
+      table,
+      blockquote {
+        margin: 0 0 1.4em;
+      }
+      ul,
+      ol {
+        padding-left: 2.5ch;
+      }
+      li {
+        margin-bottom: 0.35em;
+      }
+      li > p {
+        margin-bottom: 0.6em;
+      }
+      code {
+        background: #f7f7f7;
+        padding: 0.1em 0.4ch;
+      }
+      pre {
+        background: #f7f7f7;
+        padding: 1.4ch 1.6ch;
+        overflow-x: auto;
+        line-height: 1.5;
+      }
+      pre code {
+        background: none;
+        padding: 0;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 15px;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.5em 2ch 0.5em 0;
+        border-bottom: 1px solid var(--faint);
+      }
+      th {
+        font-weight: 700;
+      }
+      hr {
+        border: 0;
+        border-top: 1px solid var(--faint);
+        margin: 2.5em 0;
+      }
+      blockquote {
+        color: var(--dim);
+        padding-left: 1.5ch;
+        border-left: 2px solid var(--faint);
+      }
+      @media (max-width: 520px) {
+        body {
+          font-size: 16px;
+          padding: 7vh 6vw;
+        }
+        table {
+          font-size: 14px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="doc"><!-- content --></main>
+  </body>
+</html>

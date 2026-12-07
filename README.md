@@ -295,6 +295,8 @@ bun run cli https://www.youtube.com/@3blue1brown
 bun --cwd examples/custom-feed start
 ```
 
+The SDK docs are unlisted at `/docs`, served from `packages/web/src/docs.md`.
+
 Releases: bump the version in `packages/core/package.json` and push to `main`. GitHub Actions publishes it
 to npm with trusted publishing.
 

@@ -14,6 +14,7 @@ import favicon from "../assets/favicon.svg"
 import og from "../assets/og.png"
 import openMonoBold from "../assets/OpenMono-Bold.woff2"
 import openMonoRegular from "../assets/OpenMono-Regular.woff2"
+import { docsMarkdown, docsPage } from "./docs.ts"
 import { hosting } from "./hosting.ts"
 import landing from "./landing.html"
 
@@ -230,6 +231,49 @@ function home(request: Request) {
     : text(usage, 200, headers)
 }
 
+// Unlisted, and kept out of search engines. Served as markdown to programs that ask for it.
+const docsHeaders = {
+  "cache-control": "public, max-age=300",
+  "x-robots-tag": "noindex",
+}
+
+/** Whether an Accept header ranks `text/markdown` above `text/html`. */
+function prefersMarkdown(accept: string | null) {
+  if (accept === null) return false
+  const quality = (type: string) => {
+    let value = 0
+    for (const entry of accept.split(",")) {
+      const [range = "", ...params] = entry.trim().toLowerCase().split(";")
+      if (range !== type) continue
+      const q = params
+        .map((param) => param.trim())
+        .find((param) => param.startsWith("q="))
+        ?.slice(2)
+      value = Math.max(value, q === undefined ? 1 : Number(q))
+    }
+    return value
+  }
+  return quality("text/markdown") > quality("text/html")
+}
+
+function docs(request: Request) {
+  if (prefersMarkdown(request.headers.get("accept")))
+    return new Response(docsMarkdown, {
+      headers: {
+        ...docsHeaders,
+        "content-type": "text/markdown; charset=utf-8",
+        vary: "accept",
+      },
+    })
+  return new Response(docsPage, {
+    headers: {
+      ...docsHeaders,
+      "content-type": "text/html; charset=utf-8",
+      vary: "accept",
+    },
+  })
+}
+
 const refresh = (env: Bindings) =>
   Effect.gen(function* () {
     const { database, engine } = instance(env)
@@ -313,6 +357,11 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
   if (request.method !== "GET" && request.method !== "HEAD") return text("Method not allowed", 405)
   const url = new URL(request.url)
   if (url.pathname === "/health") return text("ok", 200)
+  if (url.pathname === "/docs") return docs(request)
+  if (url.pathname === "/docs.md")
+    return new Response(docsMarkdown, {
+      headers: { ...docsHeaders, "content-type": "text/markdown; charset=utf-8" },
+    })
   if (url.pathname === "/") {
     const link = url.searchParams.get("url")
     return link === null ? home(request) : locate(request, env, link)

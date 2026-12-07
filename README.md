@@ -39,6 +39,24 @@ https://everyrss.com/youtube/@3blue1brown/matter.xml
 Feeds list the latest 50 items, newest first, and link to the original video or episode. everyrss
 doesn't host any media.
 
+### Filters
+
+Any feed address takes query parameters, applied when it's rendered:
+
+| Parameter              | What it does                                                         |
+| ---------------------- | -------------------------------------------------------------------- |
+| `?include=word1,word2` | Keeps the items whose title or description contains any of the words |
+| `?exclude=word1,word2` | Drops the items whose title or description contains any of the words |
+| `?limit=10`            | The newest 10 items, still capped by the format's own limit          |
+
+Matching ignores case and is a plain substring, so `?exclude=trailer` drops "Official trailer".
+Parameters combine in the order above, unknown ones are ignored, and a `limit` that isn't a
+positive whole number is a `400`.
+
+```
+https://everyrss.com/youtube/@3blue1brown?include=math,ai&limit=20
+```
+
 ### Limits
 
 - Feeds refresh about once an hour and may be cached for 15 minutes.
@@ -99,7 +117,8 @@ await engine.render(science, "feed.json", selfUrl)
 Everything comes from `everyrss` as a namespace per concept. Methods return Promises, and failures
 reject with everyrss errors you can check with `instanceof`, such as `NotFound` or `RateLimited`.
 `engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
-refresh stale sources when they're read.
+refresh stale sources when they're read. `engine.render(source, file, selfUrl, { query })` applies
+a request's filters, such as `?include=` and `?limit=`, when you serve feeds yourself.
 
 | Namespace  | What's there                                                           |
 | ---------- | ---------------------------------------------------------------------- |
@@ -133,7 +152,8 @@ app.all("*", (c) => feeds(c.req.raw)) // Hono
 It serves `/{provider}/{ref}` (`/youtube/@3blue1brown`, `/youtube/@3blue1brown/feed.json`),
 `/feeds/{id}` for feeds from `Feed.define()`, and `/?url={link}`, which redirects any supported link
 to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when
-read. Options: `basePath`, `refreshAfter` and `maxAge` for caching.
+read. Options: `basePath`, `refreshAfter` and `maxAge` for caching, and `filters`, which lets
+readers add `?include=`, `?exclude=` and `?limit=` to feed addresses (off by default).
 
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
 with Hono.

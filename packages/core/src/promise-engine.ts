@@ -1,11 +1,13 @@
 import { Effect } from "effect"
 import { createEngine as createEffectEngine } from "./engine.ts"
-import type { CustomFeed, OpenOptions as EffectOpenOptions } from "./engine.ts"
+import type { CustomFeed, OpenOptions as EffectOpenOptions, RenderOptions } from "./engine.ts"
 import { fetchHttp } from "./http.ts"
 import type { Plugin } from "./plugin-core.ts"
 import type { Store } from "./store-core.ts"
 import type { EveryRssError } from "./errors.ts"
 import type { StoredSource } from "./schema.ts"
+
+export type { RenderOptions } from "./engine.ts"
 
 export interface EngineOptions {
   readonly plugins: readonly Plugin[]
@@ -67,8 +69,12 @@ export function createEngine(options: EngineOptions) {
     feed: (id: string, openOptions?: OpenOptions) =>
       run(engine.feed(id, effectOptions(openOptions))),
     /** Renders a source's feed or a custom feed in an installed format, such as `rss.xml`. */
-    render: (target: StoredSource | CustomFeed, file: string | undefined, selfUrl: string) =>
-      run(engine.render(target, file, selfUrl)),
+    render: (
+      target: StoredSource | CustomFeed,
+      file: string | undefined,
+      selfUrl: string,
+      renderOptions?: RenderOptions,
+    ) => run(engine.render(target, file, selfUrl, renderOptions)),
     /** The same engine with Effect values. */
     effect: engine,
   }

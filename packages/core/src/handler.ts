@@ -9,6 +9,11 @@ export interface HandlerOptions {
   readonly refreshAfter?: number
   /** How long readers and CDNs may cache a feed, in seconds. Default: 900. */
   readonly maxAge?: number
+  /**
+   * Let readers adjust a feed with query parameters, such as `?include=`, `?exclude=` and
+   * `?limit=`. Unknown parameters are ignored. Default: off.
+   */
+  readonly filters?: boolean
 }
 
 const text = (body: string, status: number, headers: Record<string, string> = {}) =>
@@ -64,7 +69,12 @@ export function handler(core: EffectEngine, options: HandlerOptions = {}) {
       if (segments.length > 3 || second === "") return text("Not found", 404)
       const target =
         first === "feeds" ? yield* core.feed(second, open) : yield* core.open(first, second, open)
-      const rendered = yield* core.render(target, file, url.origin + url.pathname)
+      const rendered = yield* core.render(
+        target,
+        file,
+        url.origin + url.pathname,
+        options.filters === true ? { query: url.searchParams } : {},
+      )
       const tag = yield* etag(rendered.body)
       const headers = {
         "content-type": rendered.contentType,

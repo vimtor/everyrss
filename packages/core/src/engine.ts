@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect"
 import { InvalidInput, NotFound } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
+import { read as readQuery } from "./filters.ts"
 import { fetchHttp } from "./http.ts"
 import type { Http } from "./http.ts"
 import type {
@@ -36,6 +37,14 @@ export interface OpenOptions {
    * fails, the feed as it was is returned. Without it, reads only fetch sources never fetched.
    */
   readonly maxAge?: number
+}
+
+export interface RenderOptions {
+  /**
+   * Query parameters from the feed's address, such as `?include=`, `?exclude=` and `?limit=`.
+   * The self link carries the ones it understands; the rest are ignored.
+   */
+  readonly query?: URLSearchParams
 }
 
 /** A custom feed with its sources opened and its items merged, ready to render. */
@@ -350,15 +359,24 @@ export function createEngine(options: EngineOptions) {
   }
 
   /** Renders a source's feed, or a custom feed, in one of the installed formats. */
-  const render = (target: StoredSource | CustomFeed, file: string | undefined, selfUrl: string) => {
-    const found = format(file)
-    if (!found) return Effect.fail(new NotFound({ message: `Unknown format ${file}` }))
-    return Effect.sync(() => ({
-      contentType: found.contentType,
-      live: found.live === true,
-      body: found.render(document(target, selfUrl)),
-    }))
-  }
+  const render = (
+    target: StoredSource | CustomFeed,
+    file: string | undefined,
+    selfUrl: string,
+    renderOptions: RenderOptions = {},
+  ) =>
+    Effect.gen(function* () {
+      const found = format(file)
+      if (!found) return yield* new NotFound({ message: `Unknown format ${file}` })
+      const query =
+        renderOptions.query === undefined ? undefined : yield* readQuery(renderOptions.query)
+      const feed = document(target, query === undefined ? selfUrl : selfUrl + query.search)
+      return {
+        contentType: found.contentType,
+        live: found.live === true,
+        body: found.render(query === undefined ? feed : query.apply(feed)),
+      }
+    })
 
   return {
     providers: [...plugins.providers.keys()],

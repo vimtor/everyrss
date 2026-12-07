@@ -11,6 +11,8 @@ export type { HandlerOptions as Options } from "../handler.ts"
  * - `/{provider}/{ref}` and `/{provider}/{ref}/{format file}`: a source's feed, such as `/youtube/@3blue1brown/feed.json`
  * - `/feeds/{id}` and `/feeds/{id}/{format file}`: a custom feed from `Feed.define()`
  * - `/?url={link}`: redirects any supported link to its feed
+ *
+ * With `filters`, readers can also add `?include=`, `?exclude=` and `?limit=` to any feed address.
  */
 export const handler = (
   engine: Engine,

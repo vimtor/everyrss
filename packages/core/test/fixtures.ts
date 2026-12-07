@@ -59,6 +59,160 @@ export const playlist = (entries: readonly { id: string; day: number }[]) => `<?
     .join("\n")}
 </feed>`
 
+export const transcriptVideo = "aircAruvnKk"
+
+export interface TranscriptTrack {
+  readonly language: string
+  readonly kind?: "asr"
+}
+
+/** A watch page trimmed to what transcripts read: its client version and caption tracks. */
+export const transcriptPage = (
+  options: {
+    readonly tracks?: readonly TranscriptTrack[]
+    /** Which caption track the page marks as default. Null leaves it unmarked. */
+    readonly defaultTrack?: number | null
+  } = {},
+) => {
+  const tracks = options.tracks ?? [{ language: "es" }, { language: "en", kind: "asr" }]
+  const preferred = tracks.findIndex((track) => track.kind !== "asr")
+  const player = {
+    captions: {
+      playerCaptionsTracklistRenderer: {
+        captionTracks: tracks.map((track) => ({
+          baseUrl: `https://www.youtube.com/api/timedtext?v=${transcriptVideo}&lang=${track.language}${track.kind === "asr" ? "&kind=asr" : ""}`,
+          name: { simpleText: track.language },
+          vssId: track.kind === "asr" ? `a.${track.language}` : `.${track.language}`,
+          languageCode: track.language,
+          ...(track.kind === "asr" ? { kind: "asr" } : {}),
+          isTranslatable: true,
+        })),
+        audioTracks: [
+          {
+            captionTrackIndices: tracks.map((_, index) => index),
+            ...(options.defaultTrack === null
+              ? {}
+              : { defaultCaptionTrackIndex: options.defaultTrack ?? Math.max(0, preferred) }),
+          },
+        ],
+        defaultAudioTrackIndex: 0,
+      },
+    },
+  }
+  return `<html><head><script>var ytInitialPlayerResponse = ${JSON.stringify(player)};</script>
+<script>var ytcfg = ${JSON.stringify({ INNERTUBE_CLIENT_VERSION: "2.20261203.03.00" })};</script></head></html>`
+}
+
+export interface TranscriptSegment {
+  readonly text: string
+  readonly timestamp?: string
+}
+
+/** A transcript panel trimmed to a few segments, keeping the shape YouTube answers with. */
+export const transcriptPanel = (segments: readonly TranscriptSegment[]) =>
+  JSON.stringify({
+    responseContext: { visitorData: "fixture", serviceTrackingParams: [] },
+    content: {
+      engagementPanelSectionListRenderer: {
+        header: {
+          engagementPanelTitleHeaderRenderer: { title: { runs: [{ text: "Transcript" }] } },
+        },
+        content: {
+          sectionListRenderer: {
+            contents:
+              segments.length === 0
+                ? []
+                : [
+                    {
+                      itemSectionRenderer: {
+                        contents: [
+                          // Chapters share the panel with the transcript, and aren't part of it.
+                          {
+                            macroMarkersPanelItemViewModel: {
+                              item: {
+                                timelineChapterViewModel: {
+                                  title: "Chapter 1: Introduction example",
+                                  style: "TIMELINE_VIEW_STYLE_MODERN",
+                                  index: 0,
+                                },
+                              },
+                              index: 0,
+                              panelId: "PAmodern_transcript_view",
+                            },
+                          },
+                          ...segments.map((segment, index) => ({
+                            macroMarkersPanelItemViewModel: {
+                              item: {
+                                timelineItemViewModel: {
+                                  timestamp: segment.timestamp ?? "0:04",
+                                  contentItems: [
+                                    {
+                                      transcriptSegmentViewModel: {
+                                        simpleText: segment.text,
+                                        style: "TIMELINE_VIEW_STYLE_MODERN_INLINE_TIMESTAMPS",
+                                        timestamp: segment.timestamp ?? "0:04",
+                                        timestampUtf16Length: (segment.timestamp ?? "0:04").length,
+                                        textUtf16Length: segment.text.length,
+                                        accessibilityHint:
+                                          "Double tap to skip to this point in the video.",
+                                        lightThemeColorPalette: {
+                                          additiveBackground: 556648929,
+                                          textSecondary: 4279403670,
+                                        },
+                                        darkThemeColorPalette: {
+                                          additiveBackground: 724421089,
+                                          textSecondary: 4287948788,
+                                        },
+                                        timestampA11yLabel: "4 seconds",
+                                      },
+                                    },
+                                  ],
+                                  style: "TIMELINE_VIEW_STYLE_MODERN",
+                                },
+                              },
+                              index: index + 1,
+                              panelId: "PAmodern_transcript_view",
+                            },
+                          })),
+                        ],
+                      },
+                    },
+                  ],
+          },
+        },
+        identifier: { tag: "PAmodern_transcript_view" },
+      },
+    },
+    trackingParams: "CAEQ040EIhMI",
+  })
+
+/** The panel shape older clients answered with, still read for its segments. */
+export const legacyTranscriptPanel = (segments: readonly TranscriptSegment[]) =>
+  JSON.stringify({
+    content: {
+      engagementPanelSectionListRenderer: {
+        content: {
+          sectionListRenderer: {
+            contents: [
+              {
+                itemSectionRenderer: {
+                  contents: segments.map((segment) => ({
+                    transcriptSegmentRenderer: {
+                      startMs: "4000",
+                      endMs: "8000",
+                      snippet: { runs: [{ text: segment.text }] },
+                      startTimeText: { simpleText: segment.timestamp ?? "0:04" },
+                    },
+                  })),
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  })
+
 export const item = (key: string, publishedAt: number, extra: Partial<Item> = {}): Item => ({
   key,
   url: `https://example.com/${key}`,

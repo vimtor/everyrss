@@ -106,7 +106,7 @@ refresh stale sources when they're read.
 | `Engine`   | `create`                                                               |
 | `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
 | `Feed`     | `define`, for your own feeds of several sources                        |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
+| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`, `transcripts`       |
 | `Spotify`  | `api`                                                                  |
 | `Format`   | `rss`, `json`, `matter`, `define`                                      |
 | `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
@@ -160,6 +160,20 @@ long-form videos, in fewer requests.
 classify. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
 `{ replays: "keep" }` keeps the recordings. everyrss.com uses both, so its feeds are long-form
 videos only.
+
+#### Transcripts
+
+`YouTube.transcripts()` appends each video's transcript to its content, so readers can skim or
+search it. It needs no key: it reads the video's own captions first and falls back to
+auto-generated ones, saves each transcript so a video is fetched once, and leaves videos without
+captions as they were.
+
+```ts
+plugins: [YouTube.rss(), YouTube.transcripts(), Format.rss()]
+```
+
+It takes one or two requests per video, so everyrss.com doesn't enable it. Pass `{ freshFor }`, in
+milliseconds, to read a saved transcript again after that long.
 
 ### Spotify
 

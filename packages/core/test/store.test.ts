@@ -4,9 +4,15 @@ import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
 import { rss } from "../src/formats.ts"
 import { d1Store, kvStore, memoryStore, schema } from "../src/store-core.ts"
-import type { KvList, KvNamespace, SqlDatabase, SqlStatement, SqlValue } from "../src/store-core.ts"
 import type { StoredSource } from "../src/schema.ts"
-import type { Store } from "../src/store-core.ts"
+import type {
+  KvList,
+  KvNamespace,
+  SqlDatabase,
+  SqlStatement,
+  SqlValue,
+  Store,
+} from "../src/store-core.ts"
 import { item } from "./fixtures.ts"
 import { definePlugin } from "../src/plugin-core.ts"
 
@@ -134,6 +140,43 @@ for (const [name, create] of stores) {
     expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
   })
 }
+
+test("kvStore keeps each kind of key to itself", async () => {
+  const namespace = new FakeKv()
+  const store = kvStore(namespace)
+  await Effect.runPromise(store.putAlias("test:one", "test:one"))
+  await Effect.runPromise(store.putSource(stored()))
+  await Effect.runPromise(
+    store.putResults(
+      new Map([
+        ["test:one", "v"],
+        ["a", "1"],
+        ["b", "2"],
+      ]),
+    ),
+  )
+  // A host can list one kind at a time, and other keys in the namespace stay out of it.
+  const listAll = async (prefix: string) => {
+    const names: string[] = []
+    let cursor: string | undefined
+    do {
+      const page = await namespace.list(cursor === undefined ? { prefix } : { prefix, cursor })
+      names.push(...page.keys.map((key) => key.name))
+      cursor = page.list_complete ? undefined : page.cursor
+    } while (cursor !== undefined)
+    return names
+  }
+  namespace.values.set("elsewhere", "x")
+  expect(await listAll("alias/")).toEqual(["alias/test:one"])
+  expect(await listAll("result/")).toEqual(["result/a", "result/b", "result/test:one"])
+  expect(await listAll("source/")).toEqual(["source/test:one"])
+  // A result key named like the source leaves the source and its alias intact.
+  expect(await Effect.runPromise(store.getAlias("test:one"))).toBe("test:one")
+  expect(await Effect.runPromise(store.getSource("test:one"))).toEqual(stored())
+  expect(await Effect.runPromise(store.getResults(["test:one"]))).toEqual(
+    new Map([["test:one", "v"]]),
+  )
+})
 
 test("d1Store saves extra columns and hides rows that aren't available", async () => {
   const db = sqlite()

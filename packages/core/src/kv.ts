@@ -41,6 +41,10 @@ const aliasKey = (alias: string) => `alias/${alias}`
 const sourceKey = (id: string) => `source/${id}`
 const resultKey = (key: string) => `result/${key}`
 
+// KV has no multi-key get that every service shares, and a Workers request opens six connections,
+// so read and write that many keys at a time.
+const concurrency = 6
+
 /**
  * The engine's store on a KV namespace. Writes reach other locations eventually: an alias may be
  * visible before its source, so a reader adds the same source again under the same id, and saved
@@ -75,7 +79,6 @@ export function kvStore(namespace: KvNamespace): Store {
       run("save a source", () => namespace.put(sourceKey(source.id), encodeSource(source))).pipe(
         Effect.asVoid,
       ),
-    // KV has no multi-key get that every service shares, so read the keys a few at a time.
     getResults: (keys) =>
       Effect.forEach(
         keys,
@@ -83,7 +86,7 @@ export function kvStore(namespace: KvNamespace): Store {
           run("read step results", () => namespace.get(resultKey(key), "text")).pipe(
             Effect.map((value) => [key, value] as const),
           ),
-        { concurrency: 8 },
+        { concurrency },
       ).pipe(
         Effect.map(
           (entries) =>
@@ -96,7 +99,7 @@ export function kvStore(namespace: KvNamespace): Store {
       Effect.forEach(
         entries,
         ([key, value]) => run("save step results", () => namespace.put(resultKey(key), value)),
-        { concurrency: 8 },
+        { concurrency },
       ).pipe(Effect.asVoid),
   }
 }

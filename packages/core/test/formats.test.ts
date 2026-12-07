@@ -116,3 +116,23 @@ test("Markdown respects the limit option", () => {
   expect(rendered).toContain("## Ends with")
   expect(rendered).not.toContain("## youtube:old")
 })
+
+test("feed.md decodes entities and keeps text that only looks like markup", () => {
+  const [format] = markdown().formats
+  const rendered = format.render({
+    ...feed,
+    items: [
+      item("youtube:new", Date.UTC(2026, 10, 2), {
+        description: "It&#8217;s 2 < 3 &amp; 5 > 4, not &#60;b&#62;.",
+      }),
+    ],
+  })
+  expect(rendered).toContain("It\u2019s 2 < 3 & 5 > 4, not <b>.")
+})
+
+test("feed.md leaves no dangling separators when the feed has no description", () => {
+  const [format] = markdown().formats
+  expect(format.render({ ...feed, description: "", items: [] })).toBe(
+    "# A & B\n\n<https://www.youtube.com/channel/UC1>\n",
+  )
+})

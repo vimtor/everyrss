@@ -167,7 +167,7 @@ const entities: Readonly<Record<string, string>> = {
 const entity = (value: string, name: string) => {
   if (name.startsWith("#")) {
     const hex = name[1] === "x" || name[1] === "X"
-    const point = Number.parseInt(name.slice(2), hex ? 16 : 10)
+    const point = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10)
     const valid = Number.isInteger(point) && point > 0 && point <= 0x10ffff
     return valid && (point < 0xd800 || point > 0xdfff) ? String.fromCodePoint(point) : value
   }
@@ -177,13 +177,17 @@ const entity = (value: string, name: string) => {
 const decode = (value: string) =>
   value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => entity(whole, name))
 
+// A tag, not just any angle brackets: descriptions also hold text like "2 < 3".
+const tag = /<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\s*\/?>/gi
+
 /** Plain text from a description that may hold HTML, with paragraphs kept. */
 const plain = (value: string) =>
   decode(
     value
+      .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<\/(?:p|div|h[1-6]|li)>/gi, "\n\n")
-      .replace(/<[^>]*>/g, ""),
+      .replace(tag, ""),
   )
     .replace(/\r\n?/g, "\n")
     .split(/\n\s*\n/)
@@ -208,18 +212,26 @@ const duration = (value: number) => {
   )
 }
 
+const autolink = (value: string) =>
+  `<${value.replace(/[\s<>]/g, (char) => encodeURIComponent(char))}>`
+
 function markdownItem(item: Item) {
-  const meta = [day(item.publishedAt), `<${item.url}>`]
+  const meta = [day(item.publishedAt), autolink(item.url)]
   if (item.duration !== null) meta.push(duration(item.duration))
-  const body = plain(item.description)
-  return [`## ${inline(item.title)}`, meta.join(" · "), body]
+  const title = inline(item.title)
+  return [title === "" ? "" : `## ${title}`, meta.join(" · "), plain(item.description)]
     .filter((block) => block !== "")
     .join("\n\n")
 }
 
 function renderMarkdown(feed: Feed) {
-  const header = [`# ${inline(feed.title)}`, `<${feed.link}> · ${inline(feed.description)}`]
-  return `${[...header, ...feed.items.map(markdownItem)].join("\n\n")}\n`
+  const title = inline(feed.title)
+  const about = [feed.link === "" ? "" : autolink(feed.link), inline(feed.description)]
+    .filter((part) => part !== "")
+    .join(" · ")
+  const header = [title === "" ? "" : `# ${title}`, about]
+  const blocks = [...header, ...feed.items.map(markdownItem)].filter((block) => block !== "")
+  return blocks.length === 0 ? "" : `${blocks.join("\n\n")}\n`
 }
 
 /** Markdown at `feed.md`, for LLMs and agents: plain text items, HTML stripped. */

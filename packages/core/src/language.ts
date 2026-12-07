@@ -37,7 +37,7 @@ const scripts = [
 function scriptLanguage(script: string, text: string) {
   if (script === "ru") return /[іїєґ]/iu.test(text) ? "uk" : "ru"
   if (script === "ar") {
-    if (/[ٹڈڑںےھ]/u.test(text)) return "ur"
+    if (/[ٹڈڑںےھہۂۓ]/u.test(text)) return "ur"
     if (/[پچژگ]/u.test(text)) return "fa"
     return "ar"
   }
@@ -48,7 +48,9 @@ function fromScript(text: string): string | undefined {
   const total = count(text, letters)
   if (total === 0) return undefined
   const kana = count(text, /\p{Script=Hiragana}|\p{Script=Katakana}/gu)
-  if (kana >= 3 && kana * 5 >= total) return "ja"
+  // Chinese doesn't mix kana into its text: any kana next to Han makes it Japanese, even when
+  // most of the title is kanji.
+  if (kana > 0 && (count(text, /\p{Script=Han}/gu) > 0 || kana * 5 >= total)) return "ja"
   const hangul = count(text, /\p{Script=Hangul}/gu)
   if (hangul >= 3 && hangul * 5 >= total) return "ko"
   const ranked = scripts
@@ -77,8 +79,9 @@ function fromWords(text: string): string | undefined {
       best = { language, score }
     } else if (score > second) second = score
   }
-  // A close second guess means the text is too short or too mixed to place.
-  if (best === undefined || best.score < 3 || best.score < second + 2) return undefined
+  // One lone common word, or a close second guess, means the text is too short or too mixed to
+  // place, and keeping it is safer than dropping it.
+  if (best === undefined || best.score < 4 || best.score < second + 2) return undefined
   return best.language
 }
 
@@ -91,7 +94,7 @@ export interface LanguageOptions {
   readonly allow: readonly string[]
 }
 
-const primary = (tag: string) => tag.toLowerCase().split(/[-_]/)[0] ?? tag.toLowerCase()
+const primary = (tag: string) => tag.trim().toLowerCase().split(/[-_]/)[0] ?? ""
 
 const undetermined = new Set(["", "und", "zxx", "mul"])
 

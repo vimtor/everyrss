@@ -35,7 +35,11 @@ const plugin = definePlugin({
       url: () => new URL("https://test.example/c/one"),
       resolve: () =>
         Effect.succeed({ key: "one", url: "https://test.example", name: "One", image: null }),
-      fetch: () => Effect.succeed({ items: [item("a", 1)], validators: { page: "v1" } }),
+      fetch: () =>
+        Effect.succeed({
+          items: [item("a", 1, { language: "es" })],
+          validators: { page: "v1" },
+        }),
     },
   ],
 })
@@ -49,6 +53,8 @@ test("d1Store keeps sources, aliases and validators in SQLite", async () => {
   const source = await Effect.runPromise(again.open("test", "one"))
   expect(source).toMatchObject({ id: "test:one", name: "One", validators: { page: "v1" } })
   expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
+  // Saves and reads back the optional provider language with the items.
+  expect(source.items[0]?.language).toBe("es")
 })
 
 test("d1Store saves extra columns and hides rows that aren't available", async () => {

@@ -25,6 +25,7 @@ test("detectLanguage() places texts by writing system and common words", () => {
     ["Привіт, як справи? Це новий випуск", "uk"],
     ["مرحبا هذا فيديو جديد", "ar"],
     ["یہ ایک نیا ویڈیو ہے", "ur"],
+    ["ہم سب", "ur"],
     ["שלום זה סרטון חדש", "he"],
     ["Καλημέρα, αυτό είναι ένα νέο επεισόδιο", "el"],
     ["नमस्ते यह एक नया वीडियो है", "hi"],
@@ -32,8 +33,11 @@ test("detectLanguage() places texts by writing system and common words", () => {
     ["สวัสดีนี่คือวิดีโอใหม่", "th"],
     ["안녕하세요 새 영상입니다", "ko"],
     ["こんにちは新しい動画です", "ja"],
+    ["日本の歴史", "ja"],
+    ["東京都の観光名所", "ja"],
     ["你好这是一个新视频", "zh"],
     ["Qwrtzp", undefined],
+    ["Tämä on suomalainen podcast", undefined],
     ["🎉🎉 42", undefined],
     ["Bonjour", undefined],
   ]
@@ -51,6 +55,7 @@ test("The language step keeps allowed, detected and unknown items", async () => 
       title: "42",
       description: "Das ist ein sehr gutes Buch und es ist nicht teuer",
     }),
+    item("japanese", 1, { title: "日本の歴史" }),
   ]
   const provider: Provider = {
     id: "test",
@@ -66,7 +71,7 @@ test("The language step keeps allowed, detected and unknown items", async () => 
     http: fakeHttp(() => undefined).http,
     plugins: [
       definePlugin({ id: "test", providers: [provider] }),
-      language({ allow: ["EN", "es", "de"] }),
+      language({ allow: ["EN", "es", "de", "ja"] }),
       rss(),
     ],
   })
@@ -76,6 +81,7 @@ test("The language step keeps allowed, detected and unknown items", async () => 
     "detected",
     "unknown",
     "description",
+    "japanese",
   ])
 })
 

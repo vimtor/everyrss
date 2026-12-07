@@ -21,7 +21,7 @@ const episode = {
   images: [],
 }
 
-function fixture() {
+function fixture(episodes: unknown[] = [episode, null]) {
   const conditional: (string | undefined)[] = []
   const state = { tokens: 0, expire: false, etag: "", conditional }
   const { http, requests } = fakeHttp((url, request) => {
@@ -41,11 +41,7 @@ function fixture() {
     if (url.pathname === `/v1/shows/${showId}/episodes`) {
       state.conditional.push(request.headers["if-none-match"])
       if (state.etag && request.headers["if-none-match"] === state.etag) return reply("", 304)
-      return reply(
-        JSON.stringify({ items: [episode, null] }),
-        200,
-        state.etag ? { etag: state.etag } : {},
-      )
+      return reply(JSON.stringify({ items: episodes }), 200, state.etag ? { etag: state.etag } : {})
     }
     return undefined
   })
@@ -77,6 +73,21 @@ test("Episode links resolve to their show, and show feeds list episodes linking 
     }),
   ])
   expect(state.tokens).toBe(1)
+})
+
+test("Episode languages come from the language list, and stay out when Spotify does not know", async () => {
+  const listed = { ...episode, language: undefined, languages: ["fr", "en"] }
+  const silent = {
+    ...episode,
+    id: "2Ygvem599PTPNf2H8xHU6y",
+    language: undefined,
+    languages: undefined,
+  }
+  const { engine } = fixture([listed, silent])
+  const source = await Effect.runPromise(engine.open("spotify", showId))
+  const byKey = new Map(source.feed?.map((entry) => [entry.key, entry]))
+  expect(byKey.get(`spotify:${listed.id}`)?.language).toBe("fr")
+  expect(byKey.get(`spotify:${silent.id}`)).not.toHaveProperty("language")
 })
 
 test("An expired token is replaced once", async () => {

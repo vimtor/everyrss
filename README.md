@@ -203,8 +203,8 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
 
 `Step.language({ allow: ["en", "es"] })` keeps only items in those languages. Items carry a language
 when the provider says it, such as Spotify episodes and YouTube videos from the Data API; otherwise
-everyrss detects it from the title and description, from their writing system and common words.
-Items whose language it can't tell are kept.
+everyrss detects it from the title and description, from their writing system and common words. The
+detector only knows a handful of languages, so items whose language it can't tell are kept.
 
 ### Fallbacks and load balancing
 

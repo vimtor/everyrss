@@ -6,7 +6,7 @@ import type { Item } from "./schema.ts"
 export interface DedupeOptions {
   /** Milliseconds two items' publish dates can differ and still count as one. Default: 3 days. */
   readonly window?: number
-  /** Provider ids to keep when an item comes from several, most preferred first. */
+  /** Provider ids to keep an item from when several have it, most preferred first. */
   readonly prefer?: readonly string[]
 }
 
@@ -102,6 +102,13 @@ interface Fingerprint {
   readonly publishedAt: number
 }
 
+/** An item's fingerprint, where it is in the feed and how preferred its provider is. */
+interface Copy {
+  readonly index: number
+  readonly fingerprint: Fingerprint
+  readonly rank: number
+}
+
 const fingerprint = (item: Item): Fingerprint => ({
   link: linkKey(item.url),
   enclosures: enclosureKeys(item),
@@ -117,8 +124,8 @@ const providerOf = (item: Item) => {
 /**
  * Drops items that are the same one from another source, such as a podcast episode published on
  * YouTube and Spotify: identical links or enclosures, or identical titles published within
- * `window` (3 days by default). Keeps the first item in the feed unless `prefer` names a provider.
- * It's a feed step, so it runs on a custom feed's merged items.
+ * `window` (3 days by default). Keeps the earliest published copy, unless `prefer` names a
+ * provider. It's a feed step, so it runs on a custom feed's merged items.
  */
 export const dedupe = (options: DedupeOptions = {}): Plugin => {
   const window = options.window ?? 3 * day
@@ -129,10 +136,13 @@ export const dedupe = (options: DedupeOptions = {}): Plugin => {
     const index = prefer.indexOf(providerOf(item))
     return index < 0 ? prefer.length : index
   }
-  const same = (a: Fingerprint, b: Fingerprint) =>
-    (a.link !== "" && a.link === b.link) ||
-    a.enclosures.some((key) => b.enclosures.includes(key)) ||
-    (a.title !== "" && a.title === b.title && Math.abs(a.publishedAt - b.publishedAt) <= window)
+  /** The same link or enclosure always means the same item. */
+  const sameLink = (a: Fingerprint, b: Fingerprint) =>
+    (a.link !== "" && a.link === b.link) || a.enclosures.some((key) => b.enclosures.includes(key))
+  /** The same title means the same item only if it was published around the same time, against the
+   * group's first copy, so a show that titles every episode alike doesn't collapse into one. */
+  const sameTitle = (a: Fingerprint, b: Fingerprint) =>
+    a.title !== "" && a.title === b.title && Math.abs(a.publishedAt - b.publishedAt) <= window
   return {
     id: "dedupe",
     feedSteps: [
@@ -140,24 +150,44 @@ export const dedupe = (options: DedupeOptions = {}): Plugin => {
         id: "dedupe",
         apply: (items) =>
           Effect.sync(() => {
-            const entries = items.map((item) => ({
+            const copies: Copy[] = items.map((item, index) => ({
+              index,
               fingerprint: fingerprint(item),
               rank: rank(item),
             }))
-            // Each group keeps the first item that looked like a duplicate, and the copy to keep.
-            const groups: { representative: Fingerprint; winner: number; rank: number }[] = []
-            for (const [index, entry] of entries.entries()) {
-              const group = groups.find((candidate) =>
-                same(candidate.representative, entry.fingerprint),
+            /** A copy beats another when its provider is preferred, then when it was published first. */
+            const beats = (a: Copy, b: Copy) =>
+              a.rank < b.rank ||
+              (a.rank === b.rank && a.fingerprint.publishedAt < b.fingerprint.publishedAt)
+            // Copies of one item: the copy they were first recognised by, every copy seen for
+            // it, and the copy to keep.
+            const groups: { representative: Fingerprint; members: Fingerprint[]; winner: Copy }[] =
+              []
+            for (const copy of copies) {
+              const matched = groups.filter(
+                (group) =>
+                  sameTitle(group.representative, copy.fingerprint) ||
+                  group.members.some((member) => sameLink(member, copy.fingerprint)),
               )
-              if (group === undefined)
-                groups.push({ representative: entry.fingerprint, winner: index, rank: entry.rank })
-              else if (entry.rank < group.rank) {
-                group.winner = index
-                group.rank = entry.rank
+              const [group, ...bridged] = matched
+              if (group === undefined) {
+                groups.push({
+                  representative: copy.fingerprint,
+                  members: [copy.fingerprint],
+                  winner: copy,
+                })
+                continue
               }
+              // A copy that is like several groups puts them together.
+              for (const other of bridged) {
+                group.members.push(...other.members)
+                groups.splice(groups.indexOf(other), 1)
+                if (beats(other.winner, group.winner)) group.winner = other.winner
+              }
+              group.members.push(copy.fingerprint)
+              if (beats(copy, group.winner)) group.winner = copy
             }
-            const kept = new Set(groups.map((group) => group.winner))
+            const kept = new Set(groups.map((group) => group.winner.index))
             return items.filter((_, index) => kept.has(index))
           }),
       },

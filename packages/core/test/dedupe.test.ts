@@ -45,7 +45,7 @@ test("dedupe() drops the same link, whatever its title or date", async () => {
     item("a", 3 * day, { url: "https://www.youtube.com/watch?v=abc&si=share" }),
     item("b", 0, { title: "Something else", url: "https://youtube.com/watch?v=abc" }),
   ]
-  expect(await deduped(items)).toEqual(["a"])
+  expect(await deduped(items)).toEqual(["b"])
 })
 
 test("dedupe() matches titles without case, accents, punctuation or show suffixes", async () => {
@@ -90,24 +90,43 @@ test("dedupe() drops the same enclosure", async () => {
   expect(await deduped(items)).toEqual(["a"])
 })
 
-test("dedupe() keeps the first item, or the provider you prefer", async () => {
+test("dedupe() keeps the earliest copy, or the provider you prefer", async () => {
   const items = [
-    item("youtube:abc", 2 * day, { title: "Episode 1" }),
-    item("spotify:ep", day, { title: "Episode 1" }),
+    item("spotify:ep", 2 * day, { title: "Episode 1" }),
+    item("youtube:abc", day, { title: "Episode 1" }),
     item("later", 0, { title: "Later" }),
   ]
   expect(await deduped(items)).toEqual(["youtube:abc", "later"])
-  // The preferred copy stays where it is, so the feed stays newest first.
   expect(await deduped(items, { prefer: ["spotify"] })).toEqual(["spotify:ep", "later"])
 })
 
-test("dedupe() keeps the feed's order when the preferred copy is older", async () => {
+test("dedupe() joins the groups a copy is like, whatever the feed's order", async () => {
+  const items = [
+    item("youtube:a", 2 * day, { title: "Episode 1", url: "https://youtube.example/a" }),
+    item("spotify:b", day, { title: "Episode 1", url: "https://spotify.example/b" }),
+    item("apple:c", day, { title: "Episode One", url: "https://spotify.example/b" }),
+  ]
+  // `apple:c` is the same link as `spotify:b`, which is the same title as `youtube:a`.
+  expect(await deduped(items)).toEqual(["spotify:b"])
+})
+
+test("dedupe() doesn't chain titles past the window", async () => {
+  const items = [
+    item("a", 4 * day, { title: "The Daily" }),
+    item("b", 2 * day, { title: "The Daily" }),
+    item("c", 0, { title: "The Daily" }),
+  ]
+  expect(await deduped(items)).toEqual(["b", "c"])
+})
+
+test("dedupe() keeps the feed's order, so a copy it keeps stays where it is", async () => {
   const items = [
     item("youtube:abc", 3 * day, { title: "Episode 1" }),
     item("newer", 2 * day, { title: "Something else" }),
     item("spotify:ep", day, { title: "Episode 1" }),
   ]
-  expect(await deduped(items, { prefer: ["spotify"] })).toEqual(["newer", "spotify:ep"])
+  expect(await deduped(items)).toEqual(["newer", "spotify:ep"])
+  expect(await deduped(items, { prefer: ["youtube"] })).toEqual(["youtube:abc", "newer"])
 })
 
 test("dedupe() rejects a window that isn't a number of milliseconds", () => {
@@ -134,6 +153,11 @@ test("A custom feed's dedupe step runs on the merged items, not each source's ow
           title: "Episode 1 | Podcast",
           url: "https://youtube.example/watch/abc",
         }),
+        // The same episode twice in one source: only the merged feed drops a copy.
+        item("youtube:abc-copy", 5 * day, {
+          title: "Episode 1 | Podcast",
+          url: "https://youtube.example/watch/abc",
+        }),
       ]),
       sourcePlugin("spotify", [
         item("spotify:ep", 4 * day, {
@@ -153,5 +177,5 @@ test("A custom feed's dedupe step runs on the merged items, not each source's ow
   const feed = await Effect.runPromise(engine.feed("mixed"))
   expect(feed.items.map((entry) => entry.key)).toEqual(["spotify:ep"])
   const source = await Effect.runPromise(engine.open("youtube", "one"))
-  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:abc"])
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:abc", "youtube:abc-copy"])
 })

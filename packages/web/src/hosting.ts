@@ -13,6 +13,62 @@ const jitter = (id: string) => {
 const Due = Schema.Array(Schema.Struct({ id: Schema.String, failures: Schema.Finite }))
 const Count = Schema.Array(Schema.Struct({ count: Schema.Finite }))
 
+/** Feeds are refreshed about once an hour, so two missed cycles make one stale. */
+const staleAfter = 2 * hour
+
+const Totals = Schema.Array(
+  Schema.Struct({
+    total: Schema.Finite,
+    blocked: Schema.NullOr(Schema.Finite),
+    last: Schema.NullOr(Schema.Finite),
+    hour: Schema.NullOr(Schema.Finite),
+    day: Schema.NullOr(Schema.Finite),
+    stale: Schema.NullOr(Schema.Finite),
+    failing: Schema.NullOr(Schema.Finite),
+  }),
+)
+const Providers = Schema.Array(Schema.Struct({ provider: Schema.String, count: Schema.Finite }))
+const Troubled = Schema.Array(
+  Schema.Struct({
+    provider: Schema.String,
+    key: Schema.String,
+    name: Schema.String,
+    refreshed_at: Schema.NullOr(Schema.Finite),
+    failures: Schema.Finite,
+    last_error: Schema.NullOr(Schema.String),
+  }),
+)
+
+export interface StatusSource {
+  readonly provider: string
+  readonly key: string
+  readonly name: string
+  readonly refreshedAt: number | null
+  readonly failures: number
+  readonly lastError: string | null
+}
+
+/** What the status page shows: counts from the same tables the feeds live in. */
+export interface Status {
+  readonly now: number
+  readonly sources: {
+    readonly total: number
+    readonly blocked: number
+    readonly stale: number
+    readonly failing: number
+    readonly byProvider: readonly { readonly provider: string; readonly count: number }[]
+  }
+  readonly refresh: {
+    readonly last: number | null
+    readonly lastHour: number
+    readonly lastDay: number
+  }
+  /** Oldest first, at most a pageful; `sources.stale` has the whole count. */
+  readonly stale: readonly StatusSource[]
+  /** Most failures first, at most a pageful; `sources.failing` has the whole count. */
+  readonly failing: readonly StatusSource[]
+}
+
 /** The engine's D1 store, plus what hosting everyrss.com needs: schedules, takedowns and eviction. */
 export function hosting(db: D1Database) {
   const store = Store.d1(db, {
@@ -81,6 +137,75 @@ export function hosting(db: D1Database) {
           .bind(now, id, now - hour)
           .run(),
       ).pipe(Effect.asVoid),
+    /** Everything the status page shows, in three queries over the feeds' own tables. */
+    status: Effect.fn("hosting.status")(function* (now: number) {
+      const [totals] = yield* run("count sources and refreshes", () =>
+        db
+          .prepare(
+            `SELECT count(*) AS total,
+              sum(CASE WHEN blocked = 1 THEN 1 ELSE 0 END) AS blocked,
+              max(refreshed_at) AS last,
+              sum(CASE WHEN blocked = 0 AND refreshed_at >= ? THEN 1 ELSE 0 END) AS hour,
+              sum(CASE WHEN blocked = 0 AND refreshed_at >= ? THEN 1 ELSE 0 END) AS day,
+              sum(CASE WHEN blocked = 0 AND failures > 0 THEN 1 ELSE 0 END) AS failing,
+              sum(CASE WHEN blocked = 0 AND failures = 0 AND (refreshed_at IS NULL OR refreshed_at < ?) THEN 1 ELSE 0 END) AS stale
+            FROM sources`,
+          )
+          .bind(now - hour, now - 24 * hour, now - staleAfter)
+          .all(),
+      ).pipe(Effect.flatMap(rows(Totals, "status totals")))
+      const providers = yield* run("count sources by provider", () =>
+        db
+          .prepare(
+            "SELECT provider, count(*) AS count FROM sources GROUP BY provider ORDER BY count DESC",
+          )
+          .all(),
+      ).pipe(Effect.flatMap(rows(Providers, "provider counts")))
+      // Failing sources first, then the never refreshed and the longest stale.
+      const troubled = yield* run("list stale sources", () =>
+        db
+          .prepare(
+            `SELECT provider, key, name, refreshed_at, failures, last_error
+            FROM sources
+            WHERE blocked = 0 AND (failures > 0 OR refreshed_at IS NULL OR refreshed_at < ?)
+            ORDER BY failures DESC, refreshed_at
+            LIMIT ?`,
+          )
+          .bind(now - staleAfter, 40)
+          .all(),
+      ).pipe(Effect.flatMap(rows(Troubled, "sources")))
+      const convert = (row: (typeof troubled)[number]): StatusSource => ({
+        provider: row.provider,
+        key: row.key,
+        name: row.name,
+        refreshedAt: row.refreshed_at,
+        failures: row.failures,
+        lastError: row.last_error,
+      })
+      return {
+        now,
+        sources: {
+          total: totals?.total ?? 0,
+          blocked: totals?.blocked ?? 0,
+          stale: totals?.stale ?? 0,
+          failing: totals?.failing ?? 0,
+          byProvider: providers,
+        },
+        refresh: {
+          last: totals?.last ?? null,
+          lastHour: totals?.hour ?? 0,
+          lastDay: totals?.day ?? 0,
+        },
+        stale: troubled
+          .filter((row) => row.failures === 0)
+          .slice(0, 20)
+          .map(convert),
+        failing: troubled
+          .filter((row) => row.failures > 0)
+          .slice(0, 20)
+          .map(convert),
+      }
+    }),
     /** Remove feeds nobody read since `before`, and step results older than that. */
     evict: (before: number) =>
       run("remove unread sources", () =>

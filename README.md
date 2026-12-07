@@ -268,20 +268,21 @@ import { reply, testEngine } from "everyrss/testing"
 const engine = testEngine({
   plugins: [myProvider, Format.rss()], // the plugin from above
   routes: [
-    [/example\.com\/articles\/missing/, reply("", 404)],
-    ["https://example.com/articles", reply("<html>…</html>")],
+    [/example\.com\/news$/, reply("<html>…</html>")],
+    [/example\.com\/missing$/, reply("", 404)],
   ],
 })
 
 const source = await engine.open("articles", "news")
 const { body } = await engine.render(source, "rss.xml", "https://example.com/articles/news.xml")
-expect(engine.requests).toEqual(["GET https://example.com/articles/news"])
+expect(engine.requests).toEqual(["GET https://example.com/news"])
 ```
 
 A route is a URL prefix or RegExp and what it answers, or a function that returns a reply or
-`undefined` to try the next one; requests no route answers get a 404. `testEngine()` returns the
-Promise engine with `requests`, `store`, `http` and `fetch` added. `fakeHttp(routes)` gives the same
-routes as `{ http, fetch, requests }`, for an Effect engine's `http` or a Promise engine's `fetch`.
+`undefined` to try the next one; requests that no route answers get a 404. `testEngine()` returns the
+Promise engine with `requests`, `store`, `http` and `fetch` added. `fakeHttp(routes)` takes the
+same routes and returns `{ http, fetch, requests }`, for an Effect engine's `http` or a Promise
+engine's `fetch`.
 
 ### Effect
 

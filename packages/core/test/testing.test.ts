@@ -5,6 +5,7 @@ import { Engine, Format, Plugin } from "../src/index.ts"
 import { definePlugin } from "../src/plugin-core.ts"
 import type { Item } from "../src/schema.ts"
 import { fakeHttp, memoryStore, reply, testEngine } from "../src/testing.ts"
+import type { TestRequest } from "../src/testing.ts"
 import { item } from "./fixtures.ts"
 
 /** An Effect provider that takes its name from the page it resolves through the injected HTTP. */
@@ -105,6 +106,71 @@ test("fakeHttp().http works as the Effect engine's HTTP", async () => {
   })
   expect((await Effect.runPromise(engine.open("pages", "@one"))).name).toBe("Effect")
   expect(requests).toEqual(["GET https://pages.example/@one"])
+})
+
+test("Replies look like the real client's: lowercase headers and the request URL", async () => {
+  const seen: Record<string, string>[] = []
+  const { http } = fakeHttp([
+    [
+      "https://pages.example",
+      (url, request) => {
+        seen.push(request.headers)
+        return reply("Page", 200, { ETag: '"v1"', "Retry-After": "120" })
+      },
+    ],
+  ])
+  const response = await Effect.runPromise(
+    http.get("https://pages.example/@one", { "If-None-Match": '"v1"' }),
+  )
+  expect(response).toEqual({
+    status: 200,
+    url: "https://pages.example/@one",
+    headers: { etag: '"v1"', "retry-after": "120" },
+    text: "Page",
+  })
+  expect(seen).toEqual([{ "if-none-match": '"v1"' }])
+})
+
+test("Bodiless statuses carry no body, on either HTTP", async () => {
+  const fake = fakeHttp([
+    ["https://pages.example/http", reply("ignored", 304)],
+    ["https://pages.example/fetch", reply("ignored", 205)],
+  ])
+  const viaHttp = await Effect.runPromise(fake.http.get("https://pages.example/http"))
+  expect(viaHttp.status).toBe(304)
+  expect(viaHttp.text).toBe("")
+  const viaFetch = await fake.fetch("https://pages.example/fetch")
+  expect(viaFetch.status).toBe(205)
+  expect(await viaFetch.text()).toBe("")
+})
+
+test("The Promise fetch passes the method, body and headers to routes", async () => {
+  const seen: TestRequest[] = []
+  const fake = fakeHttp([
+    [
+      "https://pages.example/action",
+      (_url, request) => {
+        seen.push(request)
+        return reply("héllo ✓ 日本語", 201, { "X-Test": "yes" })
+      },
+    ],
+  ])
+  const response = await fake.fetch("https://pages.example/action", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: '{"text":"日本語"}',
+  })
+  expect(seen).toEqual([
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: '{"text":"日本語"}',
+    },
+  ])
+  expect(response.status).toBe(201)
+  expect(response.headers.get("x-test")).toBe("yes")
+  expect(await response.text()).toBe("héllo ✓ 日本語")
+  expect(fake.requests).toEqual(["POST https://pages.example/action"])
 })
 
 test("Unanswered requests are 404s, and requests are recorded with their method", async () => {

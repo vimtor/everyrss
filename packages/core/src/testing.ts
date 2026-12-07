@@ -9,6 +9,7 @@ import type { Store } from "./store-core.ts"
 export interface TestRequest {
   readonly method: string
   readonly body?: string
+  /** Lowercased names, as the real client gives them. */
   readonly headers: Record<string, string>
 }
 
@@ -32,6 +33,22 @@ const matches = (pattern: string | RegExp, url: URL) => {
   if (typeof pattern === "string") return url.href.startsWith(pattern)
   pattern.lastIndex = 0
   return pattern.test(url.href)
+}
+
+/** Header names as the real client exposes them: lowercased. */
+const lower = (headers: Readonly<Record<string, string>>) =>
+  Object.fromEntries(Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]))
+
+const bodiless = (status: number) => status === 204 || status === 205 || status === 304
+
+const answered = (url: string, response: HttpReply | undefined): HttpReply => {
+  const found = response ?? reply("", 404)
+  return {
+    ...found,
+    url: found.url === "" ? url : found.url,
+    headers: lower(found.headers),
+    text: bodiless(found.status) ? "" : found.text,
+  }
 }
 
 const router = (routes: readonly Route[] | Reply): Reply => {
@@ -61,8 +78,8 @@ export function fakeHttp(routes: readonly Route[] | Reply = []) {
   const requests: string[] = []
   const answer = (url: string, method: string, headers: Record<string, string>, body?: string) => {
     requests.push(`${method} ${url}`)
-    const request = body === undefined ? { method, headers } : { method, headers, body }
-    return route(new URL(url), request) ?? reply("", 404)
+    const request = { method, headers: lower(headers), ...(body === undefined ? {} : { body }) }
+    return answered(url, route(new URL(url), request))
   }
   const http: Http = {
     get: (url, headers = {}) => Effect.sync(() => answer(url, "GET", { ...headers })),
@@ -73,8 +90,9 @@ export function fakeHttp(routes: readonly Route[] | Reply = []) {
     const headers = Object.fromEntries(new Headers(init.headers).entries())
     const body = typeof init.body === "string" ? init.body : undefined
     const response = answer(input, method, headers, body)
+    // Response refuses any body for these, even an empty one.
     return Promise.resolve(
-      new Response(response.status === 204 || response.status === 304 ? null : response.text, {
+      new Response(bodiless(response.status) ? null : response.text, {
         status: response.status,
         headers: response.headers,
       }),

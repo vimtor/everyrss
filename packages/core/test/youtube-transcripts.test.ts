@@ -71,7 +71,7 @@ test("transcripts adds a video's own captions to its content", async () => {
   expect(JSON.parse(bodies[0] ?? "{}")).toMatchObject({
     panelId: "PAmodern_transcript_view",
     params: "qgkPCgthaXJjQXJ1dm5LaxgB",
-    context: { client: { clientName: "WEB", clientVersion: "2.20261203.03.00", hl: "es" } },
+    context: { client: { clientName: "WEB", clientVersion: "2.20261203.03.00", hl: "en" } },
   })
 })
 
@@ -86,6 +86,19 @@ test("transcripts picks the video's language when the page names no default trac
   expect(source.feed?.[0]?.description).toContain("Transcript")
   // The auto-generated track's language is the video's own, unlike the manual translation.
   expect(JSON.parse(bodies[0] ?? "{}")).toMatchObject({ context: { client: { hl: "en" } } })
+})
+
+test("transcripts asks for the video's language, not the page's default translation", async () => {
+  const { bodies, engine } = setup({
+    page: transcriptPage({
+      // The page names the English translation by default, as it does for a page read in English.
+      tracks: [{ language: "en" }, { language: "es" }, { language: "es", kind: "asr" }],
+      defaultTrack: 0,
+    }),
+  })
+  const source = await Effect.runPromise(engine.open("youtube", channelId))
+  expect(source.feed?.[0]?.description).toContain("Transcript")
+  expect(JSON.parse(bodies[0] ?? "{}")).toMatchObject({ context: { client: { hl: "es" } } })
 })
 
 test("transcripts falls back to auto-generated captions", async () => {

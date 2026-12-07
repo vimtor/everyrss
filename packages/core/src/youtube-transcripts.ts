@@ -69,22 +69,25 @@ function jsonAt(page: string, key: string) {
   return undefined
 }
 
-/** The track YouTube made default for the video, preferring the video's own over auto-generated. */
+/** A language code without its region, so pt and pt-BR are the same language. */
+const primary = (language: string) => language.split("-")[0]
+
+/** The track in the language the video is spoken in, preferring its own captions over auto-generated. */
 function originalTrack(page: string) {
   const tracks = Schema.decodeOption(CaptionTracks)(jsonAt(page, "captionTracks") ?? "")
   if (tracks._tag === "None" || tracks.value.length === 0) return undefined
+  // Auto-generated captions name the language the video is spoken in. The page's default track
+  // follows the page's own language instead, so on a translated video it can name another one.
+  const auto = tracks.value.find((track) => track.kind === "asr")
+  if (auto !== undefined)
+    return (
+      tracks.value.find(
+        (track) =>
+          track.kind !== "asr" && primary(track.languageCode) === primary(auto.languageCode),
+      ) ?? auto
+    )
   const index = /"defaultCaptionTrackIndex":(\d+)/.exec(page)?.[1]
-  const preferred = index === undefined ? undefined : tracks.value[Number(index)]
-  // An auto-generated track names the video's own language, which its own captions may share.
-  const language =
-    preferred?.languageCode ?? tracks.value.find((track) => track.kind === "asr")?.languageCode
-  const own =
-    language === undefined
-      ? undefined
-      : tracks.value.find((track) => track.kind !== "asr" && track.languageCode === language)
-  if (own !== undefined) return own
-  if (preferred !== undefined) return preferred
-  return tracks.value.find((track) => track.kind === "asr") ?? tracks.value[0]
+  return (index === undefined ? undefined : tracks.value[Number(index)]) ?? tracks.value[0]
 }
 
 const clientVersion = (page: string) =>

@@ -74,7 +74,11 @@ export const transcriptPage = (
     readonly defaultTrack?: number | null
   } = {},
 ) => {
-  const tracks = options.tracks ?? [{ language: "es" }, { language: "en", kind: "asr" }]
+  const tracks = options.tracks ?? [
+    { language: "en" },
+    { language: "en", kind: "asr" },
+    { language: "es" },
+  ]
   const preferred = tracks.findIndex((track) => track.kind !== "asr")
   const player = {
     captions: {

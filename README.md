@@ -230,7 +230,10 @@ everyrss.com keeps refresh schedules and takedowns in the same table.
 
 `Store.postgres(query)` keeps the same tables in Postgres, through a function that runs one
 parameterized query and returns its rows, so the package doesn't depend on a driver. Create the
-tables with `Store.postgresSchema`, and pass `{ columns, available }` like the D1 store's options.
+tables with `Store.postgresSchema`, copied into your migrations or sent as one query without
+parameters (`await sql.unsafe(Store.postgresSchema)` with postgres.js,
+`await pool.query(Store.postgresSchema)` with pg); drivers that send one statement per query, such
+as Neon's HTTP one, need it split. Pass `{ columns, available }` like the D1 store's options.
 
 ```ts
 import postgres from "postgres"

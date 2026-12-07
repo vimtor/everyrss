@@ -58,7 +58,7 @@ async function postgres(options: TestOptions = {}): Promise<TestDatabase> {
   const db = new PGlite()
   await db.exec(postgresSchema)
   const client: PostgresClient = async (query, values) => {
-    const result = values === undefined ? await db.query(query) : await db.query(query, [...values])
+    const result = values === undefined ? await db.query(query) : await db.query(query, values)
     // SAFETY: PGlite returns one plain object per row, which postgresStore parses with a schema.
     return result.rows as object[]
   }
@@ -157,3 +157,15 @@ for (const [name, create] of stores) {
     })
   })
 }
+
+test("postgresStore saves and reads step results past its chunk sizes", async () => {
+  const store = (await postgres()).store()
+  const entries = new Map(
+    Array.from({ length: 1_001 }, (_, index) => [`one@1/${index}`, `value ${index}`] as const),
+  )
+  await Effect.runPromise(store.putResults(entries))
+  const saved = await Effect.runPromise(store.getResults([...entries.keys(), "one@1/missing"]))
+  expect(saved.size).toBe(1_001)
+  expect(saved.get("one@1/1000")).toBe("value 1000")
+  expect(saved.has("one@1/missing")).toBe(false)
+})

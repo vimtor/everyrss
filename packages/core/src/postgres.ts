@@ -10,10 +10,7 @@ export type PostgresValue = string | number | boolean | null
  * Runs one parameterized query and returns its rows: a thin adapter over postgres.js, pg or Neon.
  * The store sends `$1`-style placeholders and expects rows as plain objects.
  */
-export type PostgresClient = (
-  query: string,
-  values?: readonly PostgresValue[],
-) => Promise<readonly object[]>
+export type PostgresClient = (query: string, values?: PostgresValue[]) => Promise<readonly object[]>
 
 export interface PostgresOptions {
   /** Extra columns saved with each source, such as a refresh schedule. `insert` only applies to new rows. */
@@ -25,7 +22,10 @@ export interface PostgresOptions {
   readonly available?: string
 }
 
-/** The tables `postgresStore` uses. Run it once, or copy it into your migrations and add your own columns. */
+/**
+ * The tables `postgresStore` uses. Run it once without parameters, or copy it into your migrations
+ * and add your own columns.
+ */
 export const postgresSchema = `CREATE TABLE IF NOT EXISTS sources (
   id TEXT PRIMARY KEY NOT NULL,
   provider TEXT NOT NULL,

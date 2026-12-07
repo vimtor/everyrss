@@ -1,10 +1,12 @@
 node_modules/
 .next/
 next-env.d.ts
+examples/nextjs/AGENTS.md
 .wrangler/
 dist/
 coverage/
 .dev.vars
 .env
+.env*.local
 *.tsbuildinfo
 .DS_Store

@@ -13,8 +13,9 @@ in `Server.handler()`. `app/[...path]/route.ts` hands every request to that hand
 their addresses: `/youtube/{@handle}` and `/youtube/{@handle}/feed.json`. `app/page.tsx` owns the
 root path, where it lists a couple of feeds and forwards `/?url={link}` to the feed of that link.
 
-Set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` before starting to serve `/spotify/{show ID}`
-too. Feeds refresh when they're read and more than 15 minutes old.
+Set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`, in the environment or in `.env.local`, before
+starting to serve `/spotify/{show ID}` too. Feeds refresh when they're read and more than 15
+minutes old.
 
 `bun run build` and `bun start` run the production server. Swap `Store.memory()` for `Store.d1()`
 to keep feeds between restarts.

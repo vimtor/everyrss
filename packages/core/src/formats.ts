@@ -24,6 +24,16 @@ const summary = (value: string) =>
     ?.trim()
     .slice(0, 500) ?? ""
 
+/** `H:MM:SS` or `M:SS`, the way podcast apps read `itunes:duration`. */
+const clock = (milliseconds: number) => {
+  const total = Math.round(milliseconds / 1000)
+  const minutes = Math.floor((total % 3_600) / 60)
+  const pad = (value: number) => String(value).padStart(2, "0")
+  return total >= 3_600
+    ? `${Math.floor(total / 3_600)}:${pad(minutes)}:${pad(total % 60)}`
+    : `${minutes}:${pad(total % 60)}`
+}
+
 export interface FormatOptions {
   /** Most items to include, newest first. Default: all the feed has. */
   readonly limit?: number
@@ -44,6 +54,7 @@ function rssItem(item: Item, options: RssOptions) {
     pubDate: date(item.publishedAt),
     description: cdata(html(options.summary ? summary(item.description) : item.description)),
     "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
+    "itunes:duration": item.duration === null ? undefined : clock(item.duration),
   }
 }
 
@@ -55,6 +66,7 @@ function renderRss(feed: Feed, options: RssOptions = {}) {
     rss: {
       "@_version": "2.0",
       "@_xmlns:atom": "http://www.w3.org/2005/Atom",
+      "@_xmlns:itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd",
       "@_xmlns:media": "http://search.yahoo.com/mrss/",
       channel: {
         title: cdata(feed.title),

@@ -101,19 +101,19 @@ reject with everyrss errors you can check with `instanceof`, such as `NotFound` 
 `engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
 refresh stale sources when they're read.
 
-| Namespace  | What's there                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `Engine`   | `create`                                                               |
-| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
-| `Feed`     | `define`, for your own feeds of several sources                        |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
-| `Spotify`  | `api`                                                                  |
-| `Format`   | `rss`, `json`, `matter`, `define`                                      |
-| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
-| `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
-| `Provider` | `define`, for a source of your own                                     |
-| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
+| Namespace  | What's there                                                               |
+| ---------- | -------------------------------------------------------------------------- |
+| `Engine`   | `create`                                                                   |
+| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono                  |
+| `Feed`     | `define`, for your own feeds of several sources                            |
+| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                          |
+| `Spotify`  | `api`                                                                      |
+| `Format`   | `rss`, `json`, `matter`, `define`                                          |
+| `Step`     | `filter`, `duration`, `transform`, `transformFeed`, `define`, `defineFeed` |
+| `Backend`  | `fallback`, `loadBalancer`                                                 |
+| `Store`    | `memory`, `d1` and its `schema`, `define`                                  |
+| `Provider` | `define`, for a source of your own                                         |
+| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds     |
 
 ### Serve them
 
@@ -171,9 +171,10 @@ with `304 Not Modified` by ETag.
 ### Formats
 
 `Format.rss()`, `Format.json()` and `Format.matter()` each take `{ limit }` to cap their items. The
-first format installed is the default. Add your own with `Format.define({ file, contentType, render })`;
-`file` is the last part of its address, such as `atom.xml`, and `render` gets the feed and returns
-the body.
+first format installed is the default. RSS also writes each item's duration as `itunes:duration`
+when a provider knows it, which podcast apps read. Add your own with
+`Format.define({ file, contentType, render })`; `file` is the last part of its address, such as
+`atom.xml`, and `render` gets the feed and returns the body.
 
 ### Custom feeds
 
@@ -187,9 +188,13 @@ supports. `steps` run on this feed only, after each source's own steps. Read it 
 Steps run after every refresh, in order. Return `null` from `Step.transform()` to drop an item.
 
 ```ts
+Step.duration({ min: "10m", max: "2h" }) // items with no duration stay
 Step.filter((item) => item.duration === null || item.duration > 10 * 60_000)
 Step.transform((item) => ({ ...item, title: item.title.trim() }))
 Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
+
+// min and max are in seconds, or strings such as "90s", "10m" or "1h30m", and inclusive.
+// Items whose provider doesn't report a duration are kept.
 
 // A version saves each item's result, so expensive checks run once per item.
 // freshFor recomputes it after that many milliseconds; appliesTo limits it to some sources.

@@ -24,6 +24,7 @@ const feed: Feed = {
     item("youtube:new", Date.UTC(2026, 10, 2), {
       title: "Ends with ]]> & <b>",
       description: "One\n\nTwo",
+      duration: 3_723_000,
     }),
     item("youtube:old", Date.UTC(2026, 10, 1)),
   ],
@@ -42,6 +43,9 @@ test("RSS is valid, escapes upstream text and only changes its build date with n
   expect(channel.item[0].title).toBe("Ends with ]]&gt; & <b>")
   expect(channel.item[0].description).toBe("One<br><br>Two")
   expect(channel.lastBuildDate).toBe("Mon, 02 Nov 2026 00:00:00 GMT")
+  expect(xml).toContain('xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"')
+  expect(channel.item[0]["itunes:duration"]).toBe("1:02:03")
+  expect(channel.item[1]["itunes:duration"]).toBeUndefined()
   expect(channel.item.map((entry: { guid: { "#text": string } }) => entry.guid["#text"])).toEqual([
     "https://example.com/youtube:new",
     "https://example.com/youtube:old",
@@ -69,9 +73,9 @@ test("JSON Feed carries items with their kind and duration", () => {
       {
         id: "youtube:new",
         date_published: "2026-11-02T00:00:00.000Z",
-        _everyrss: { kind: "video", duration: null },
+        _everyrss: { kind: "video", duration: 3_723_000 },
       },
-      { id: "youtube:old" },
+      { id: "youtube:old", _everyrss: { duration: null } },
     ],
   })
 })

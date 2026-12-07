@@ -14,7 +14,9 @@ import { createEngine } from "./promise-engine.ts"
 import { localPlugins } from "./cli.ts"
 import { memoryStore } from "./store-core.ts"
 
-const protocolVersion = "2024-11-05"
+// Newest first. A client asking for one of these gets it back; any other version gets the newest.
+const protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"] as const
+const latestProtocolVersion = protocolVersions[0]
 const serverVersion = "0.5.1"
 const refreshAfter = 15 * 60_000
 const defaultLimit = 20
@@ -73,7 +75,40 @@ const stringArgument = (args: Record<string, unknown>, name: string) => {
   const value = args[name]
   if (typeof value !== "string" || value.trim() === "")
     throw new ProtocolError(-32602, `${name} must be a non-empty string`)
-  return value
+  return value.trim()
+}
+
+// Schemes are case-insensitive, and links from some pages arrive uppercased.
+const hasScheme = (value: string) => /^https?:\/\//i.test(value)
+
+// A host's first segment has a dot; a feed path like youtube/@3blue1brown doesn't.
+const isHost = (value: string) => /^[^/\s?#]+\.[^/\s?#]+(?:\/|$)/.test(value)
+
+/** Drops a trailing format file, so `youtube/@3blue1brown/rss.xml` reads as that channel. */
+const withoutFormat = (path: string, formats: readonly string[]) => {
+  const trimmed = path.replace(/\/+$/, "")
+  const file = formats.find((format) => trimmed.endsWith(`/${format}`))
+  return file === undefined || trimmed.length <= file.length + 1
+    ? trimmed
+    : trimmed.slice(0, -file.length - 1)
+}
+
+/**
+ * A link or feed path as `openPath` wants it: links copied without their scheme, and URLs of the
+ * server's own feeds that `find_feed` returns, are both fine.
+ */
+const feedInput = (input: string, baseUrl: string, formats: readonly string[]) => {
+  const value = input.trim()
+  const url = URL.canParse(value)
+    ? new URL(value)
+    : isHost(value)
+      ? new URL(`https://${value}`)
+      : undefined
+  if (url === undefined) return withoutFormat(value, formats)
+  if (url.origin === new URL(baseUrl).origin)
+    return withoutFormat(url.pathname, formats).replace(/^\/+/, "")
+  url.pathname = withoutFormat(url.pathname, formats) || "/"
+  return url.href
 }
 
 const limitArgument = (args: Record<string, unknown>) => {
@@ -123,7 +158,7 @@ const tools: readonly Tool[] = [
         link_or_path: {
           type: "string",
           description:
-            "A YouTube or Spotify link, or a feed path such as youtube/@3blue1brown or spotify/2IqXAVFR4e0Bmyjsdc8QzF.",
+            "A YouTube or Spotify link, a feed path such as youtube/@3blue1brown or spotify/2IqXAVFR4e0Bmyjsdc8QzF, or a feed URL that find_feed returned.",
         },
         limit: {
           type: "number",
@@ -166,7 +201,7 @@ export function createMcpServer(engine: Engine, options: McpServerOptions = {}) 
 
   const findFeed = async (args: Record<string, unknown>) => {
     const link = stringArgument(args, "link")
-    const input = /^https?:\/\//.test(link) ? link : `https://${link}`
+    const input = hasScheme(link) ? link : `https://${link}`
     const path = await engine.locate(input)
     const urls = Object.fromEntries(
       engine.formats.map((file) => [file, `${baseUrl}/${path}/${file}`]),
@@ -175,7 +210,7 @@ export function createMcpServer(engine: Engine, options: McpServerOptions = {}) 
   }
 
   const readFeed = async (args: Record<string, unknown>) => {
-    const input = stringArgument(args, "link_or_path")
+    const input = feedInput(stringArgument(args, "link_or_path"), baseUrl, engine.formats)
     const limit = limitArgument(args)
     const source = await engine.openPath(input, { maxAge: refreshAfter })
     const items = (source.feed ?? []).slice(0, limit).map(compact)
@@ -191,8 +226,9 @@ export function createMcpServer(engine: Engine, options: McpServerOptions = {}) 
     )
       throw new ProtocolError(-32602, "links must be a non-empty array of strings")
     const limit = limitArgument(args)
+    const inputs = [...new Set(links.map((link) => feedInput(link, baseUrl, engine.formats)))]
     const sources = await Promise.all(
-      links.map((link) => engine.openPath(link, { maxAge: refreshAfter })),
+      inputs.map((input) => engine.openPath(input, { maxAge: refreshAfter })),
     )
     const items = new Map<string, Item>()
     for (const source of sources) for (const item of source.feed ?? []) items.set(item.key, item)
@@ -216,8 +252,10 @@ export function createMcpServer(engine: Engine, options: McpServerOptions = {}) 
           throw new ProtocolError(-32602, `Unknown tool: ${name}`)
       }
     } catch (error) {
+      if (error instanceof ProtocolError) throw error
       if (isEveryRssError(error)) return failure(error.message)
-      throw error
+      // A bug shouldn't end the server while a client waits for an answer.
+      return failure(error instanceof Error && error.message !== "" ? error.message : "Tool failed")
     }
   }
 
@@ -237,12 +275,12 @@ export function createMcpServer(engine: Engine, options: McpServerOptions = {}) 
       switch (message.method) {
         case "initialize": {
           const requested = params.protocolVersion
+          const supported = protocolVersions.find((version) => version === requested)
           return {
             jsonrpc: "2.0",
             id,
             result: {
-              protocolVersion:
-                typeof requested === "string" && requested !== "" ? requested : protocolVersion,
+              protocolVersion: supported ?? latestProtocolVersion,
               capabilities: { tools: {} },
               serverInfo: { name: "everyrss", version },
             },
@@ -270,7 +308,15 @@ export function createMcpServer(engine: Engine, options: McpServerOptions = {}) 
       if (notification) return null
       if (error instanceof ProtocolError)
         return { jsonrpc: "2.0", id, error: { code: error.code, message: error.message } }
-      throw error
+      return {
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code: -32603,
+          message:
+            error instanceof Error && error.message !== "" ? error.message : "Internal error",
+        },
+      }
     }
   }
 
@@ -322,6 +368,9 @@ export async function serve(
   if (buffer.trim() !== "") await lines(buffer.replace(/\r$/, ""))
 }
 
-/** The local engine the CLI and MCP server share: memory store, built-in plugins. */
+/**
+ * The MCP server's engine: a memory store and the CLI's built-in plugins, with enough items per feed
+ * for `read_feed`'s largest limit.
+ */
 export const createLocalEngine = (env: Readonly<Record<string, string | undefined>>) =>
-  createEngine({ store: memoryStore(), plugins: localPlugins(env) })
+  createEngine({ store: memoryStore(), plugins: localPlugins(env), limit: maxLimit })

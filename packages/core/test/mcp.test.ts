@@ -9,6 +9,13 @@ function setup() {
   const feeds = new Map<string, readonly Item[]>([
     ["one", [item("a", 1000, { title: "A", duration: 60_000 }), item("b", 2000, { title: "B" })]],
     ["two", [item("b", 2000, { title: "B" }), item("c", 3000, { title: "C" })]],
+    ["empty", []],
+    [
+      "many",
+      Array.from({ length: 120 }, (_, index) =>
+        item(`m${index}`, 10_000 + index, { title: `M${index}` }),
+      ),
+    ],
   ])
   const plugin = Plugin.define({
     id: "test",
@@ -31,6 +38,7 @@ function setup() {
   const engine = Engine.create({
     store: Store.memory(),
     plugins: [plugin, Format.rss(), Format.json(), Format.matter()],
+    limit: 100,
   })
   const server = createMcpServer(engine)
   const request = (method: string, params?: unknown) =>
@@ -148,4 +156,64 @@ test("The stdio transport answers one line per request and ignores notifications
   const lines: string[] = []
   await serve(server, input, { write: (chunk) => void lines.push(chunk) })
   expect(lines).toEqual(['{"jsonrpc":"2.0","id":1,"result":{}}\n'])
+})
+
+test("Links without their scheme and find_feed's own URLs read the same feed", async () => {
+  const { call, content } = setup()
+  const found = content(await call("find_feed", { link: "  test.example/one  " }))
+  const urls = found.urls as Record<string, string>
+  expect(content(await call("find_feed", { link: "HTTPS://test.example/one" }))).toEqual(found)
+  const bare = content(await call("read_feed", { link_or_path: "test.example/one" }))
+  const url = content(await call("read_feed", { link_or_path: urls["rss.xml"] }))
+  const file = content(await call("read_feed", { link_or_path: "test/one/matter.xml" }))
+  expect(bare.path).toBe("test/one")
+  expect(url).toEqual(bare)
+  expect(file).toEqual(bare)
+  expect(content(await call("read_feed", { link_or_path: "test/empty" })).items).toEqual([])
+})
+
+test("read_feed returns up to 100 items, newest first", async () => {
+  const { call, content } = setup()
+  const feed = content(await call("read_feed", { link_or_path: "test/many", limit: 100 }))
+  const items = feed.items as { title: string }[]
+  expect(items).toHaveLength(100)
+  expect(items.slice(0, 1).map((entry) => entry.title)).toEqual(["M119"])
+  expect(items.slice(-1).map((entry) => entry.title)).toEqual(["M20"])
+})
+
+test("merge normalizes links and drops duplicates", async () => {
+  const { call, content } = setup()
+  const feed = content(
+    await call("merge", {
+      links: ["test.example/one", "https://test.example/one", "test/two"],
+    }),
+  )
+  expect((feed.items as { title: string }[]).map((item) => item.title)).toEqual(["C", "B", "A"])
+})
+
+test("initialize answers with a protocol version it supports", async () => {
+  const { request } = setup()
+  const version = async (protocolVersion: string) =>
+    (
+      (await request("initialize", { protocolVersion }))?.result as
+        | { protocolVersion: string }
+        | undefined
+    )?.protocolVersion
+  expect(await version("2025-03-26")).toBe("2025-03-26")
+  expect(await version("1999-01-01")).toBe("2025-06-18")
+})
+
+test("The stdio transport decodes a character split across chunks", async () => {
+  const { server } = setup()
+  const payload = '{"jsonrpc":"2.0","id":"🧪","method":"ping"}\n'
+  const bytes = new TextEncoder().encode(payload)
+  const cut = new TextEncoder().encode(payload.slice(0, payload.indexOf("🧪"))).length + 2
+  const input = (async function* () {
+    yield bytes.slice(0, cut)
+    yield bytes.slice(cut)
+  })()
+  const lines: string[] = []
+  await serve(server, input, { write: (chunk) => void lines.push(chunk) })
+  expect(lines).toHaveLength(1)
+  expect(JSON.parse(lines[0] ?? "null").id).toBe("🧪")
 })

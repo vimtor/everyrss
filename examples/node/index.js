@@ -1,11 +1,8 @@
 import { createServer } from "node:http"
 import { Engine, Format, Server, Store, YouTube } from "everyrss"
 
-// Store.sqlite keeps feeds between restarts when the installed everyrss has it.
-const store = Store.sqlite?.("feeds.db") ?? Store.memory()
-
 const engine = Engine.create({
-  store,
+  store: Store.memory(),
   plugins: [
     YouTube.rss({ lists: ["videos"] }),
     YouTube.hideShorts(),

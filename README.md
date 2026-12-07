@@ -136,8 +136,8 @@ to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minu
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching.
 
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
-with Hono. [`examples/node`](examples/node) serves the same feeds from plain Node.js, with no
-framework.
+with Hono. [`examples/node`](examples/node) serves those channels, one feed each, from plain
+Node.js with no framework.
 
 ### YouTube
 

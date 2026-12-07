@@ -11,5 +11,8 @@ bun start   # http://localhost:3000/youtube/@3blue1brown
 writes the `Response` back. It serves every channel on its own, as RSS or `feed.json`, and
 refreshes feeds when they're read and more than 15 minutes old.
 
-Feeds stay in memory, or in `feeds.db` when the installed everyrss has `Store.sqlite()`. Set
-`PORT` to listen somewhere else.
+Feeds stay in memory, so the first read after a restart refreshes them. Swap `Store.memory()`
+for `Store.d1()` to keep them. Set `PORT` to listen somewhere else.
+
+Run it from this repo with Node.js 22.6 or newer: everyrss ships TypeScript, and Node only strips
+it outside `node_modules`.

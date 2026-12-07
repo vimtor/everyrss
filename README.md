@@ -111,7 +111,7 @@ refresh stale sources when they're read.
 | `Format`   | `rss`, `json`, `matter`, `define`                                      |
 | `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
 | `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
+| `Store`    | `memory`, `d1`, `durableObject` and its `schema`, `define`             |
 | `Provider` | `define`, for a source of your own                                     |
 | `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
 
@@ -226,9 +226,27 @@ YouTube.dataAPI(...)])`.
 SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite` or libSQL in
 `prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`.
 `Store.d1(db, { columns, available })` saves extra columns of your own and hides rows, which is how
-everyrss.com keeps refresh schedules and takedowns in the same table. For anything else,
-`Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`, `putSource`,
-`getResults` and `putResults`.
+everyrss.com keeps refresh schedules and takedowns in the same table.
+
+`Store.durableObject(sql)` keeps them in a Durable Object's SQLite storage instead, for one object
+per feed or per instance. Pass `ctx.storage.sql` as it is:
+
+```ts
+import { DurableObject } from "cloudflare:workers"
+import { Store } from "everyrss"
+
+export class Feed extends DurableObject<Env> {
+  readonly store = Store.durableObject(this.ctx.storage.sql)
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env)
+    ctx.storage.sql.exec(Store.schema) // creates the tables once
+  }
+}
+```
+
+For anything else, `Store.define()` takes six async functions: `getAlias`, `putAlias`,
+`getSource`, `putSource`, `getResults` and `putResults`.
 
 ### Your own sources
 

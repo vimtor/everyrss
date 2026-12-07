@@ -136,7 +136,8 @@ to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minu
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching.
 
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
-with Hono.
+with Hono. [`examples/vercel`](examples/vercel) runs the handler on Vercel Functions, through one
+function and a rewrite.
 
 ### YouTube
 

@@ -1,0 +1,11 @@
+{
+  "name": "everyrss-example-vercel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "feed": "bun request.ts"
+  },
+  "dependencies": {
+    "everyrss": "workspace:*"
+  }
+}

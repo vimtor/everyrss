@@ -118,6 +118,23 @@ test("Atom caps its items and dates an empty feed by now", () => {
   expect(parseAtom(atom({ limit: 1 }).formats[0].render(feed)).entry).toHaveLength(1)
 })
 
+test("Atom removes characters XML forbids and ignores malformed enclosures", () => {
+  const xml = renderAtom({
+    ...feed,
+    items: [
+      item("youtube:bad", Date.UTC(2026, 10, 3), {
+        description: "Bell \u0007 chi\uFFFEme",
+        metadata: { enclosure: { url: 42 } },
+      }),
+    ],
+  })
+  expect(xml.includes("\u0007") || xml.includes("\uFFFE")).toBe(false)
+  expect(XMLValidator.validate(xml)).toBe(true)
+  const [entry] = parseAtom(xml).entry
+  expect(entry.content["#text"]).toBe("Bell  chime")
+  expect(entry.link["@_rel"]).toBe("alternate")
+})
+
 test("JSON Feed carries items with their kind and duration", () => {
   const document = JSON.parse(json().formats[0].render(feed))
   expect(document).toMatchObject({

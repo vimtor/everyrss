@@ -1,8 +1,8 @@
 # everyrss
 
-Build RSS and JSON feeds from YouTube channels, Spotify shows and anything else you write a plugin
-for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a free public
-instance built with it, and [its code](packages/web) is one example of what you can make.
+Build RSS, Atom and JSON feeds from YouTube channels, Spotify shows and anything else you write a
+plugin for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a free
+public instance built with it, and [its code](packages/web) is one example of what you can make.
 
 ## everyrss.com
 
@@ -30,7 +30,7 @@ Add a file name for another format:
 | `rss.xml` (default) | RSS 2.0                                                                                            |
 | `feed.json`         | [JSON Feed 1.1](https://jsonfeed.org), with each item's kind and duration under `_everyrss`        |
 | `matter.xml`        | RSS for [Matter](https://getmatter.com), which only picks up new items when the build date changes |
-| `atom.xml`          | [Atom 1.0](https://www.rfc-editor.org/rfc/rfc4287), with enclosure links for audio                 |
+| `atom.xml`          | [Atom 1.0](https://www.rfc-editor.org/rfc/rfc4287)                                                 |
 
 ```
 https://everyrss.com/youtube/@3blue1brown/feed.json
@@ -177,7 +177,7 @@ with `304 Not Modified` by ETag.
 their items. `Format.atom()` serves Atom 1.0 at `atom.xml`; items with an audio enclosure under
 `item.metadata.enclosure` (`{ url, type, length }`) become `rel="enclosure"` links. The first format
 installed is the default. Add your own with `Format.define({ file, contentType, render })`; `file` is
-the last part of its address, such as `atom.xml`, and `render` gets the feed and returns the body.
+the last part of its address, such as `podcast.xml`, and `render` gets the feed and returns the body.
 
 ### Custom feeds
 

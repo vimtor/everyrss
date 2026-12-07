@@ -1,8 +1,9 @@
 {
   "name": "everyrss",
   "version": "0.5.1",
-  "description": "Turn YouTube channels and Spotify shows into RSS and JSON feeds, from the command line or as a library",
+  "description": "Turn YouTube channels and Spotify shows into RSS, Atom and JSON feeds, from the command line or as a library",
   "keywords": [
+    "atom",
     "feed",
     "json-feed",
     "podcast",

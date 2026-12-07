@@ -169,7 +169,7 @@ function atomEntry(item: Item) {
       : [
           {
             "@_rel": "enclosure",
-            "@_type": audio.type ?? "audio/mpeg",
+            "@_type": text(audio.type ?? "audio/mpeg"),
             "@_href": text(audio.url),
             ...(audio.length === undefined ? {} : { "@_length": String(audio.length) }),
           },
@@ -181,8 +181,8 @@ function atomEntry(item: Item) {
     link: links,
     published: iso(item.publishedAt),
     updated: iso(item.publishedAt),
-    summary: { "@_type": "html", "#text": html(summary(item.description)) },
-    content: { "@_type": "html", "#text": html(item.description) },
+    summary: { "@_type": "html", "#text": text(html(summary(item.description))) },
+    content: { "@_type": "html", "#text": text(html(item.description)) },
     author: { name: text(item.author) },
     "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
   }

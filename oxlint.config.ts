@@ -5,12 +5,13 @@ export default defineConfig({
   extends: [recommended],
   ignorePatterns: ["**/node_modules/**", "**/.wrangler/**", "**/worker-configuration.d.ts"],
   overrides: [
-    // Workers and the CLI are Promise-based application boundaries.
+    // Workers, the CLI and the MCP server are Promise-based application boundaries.
     {
       files: [
         "packages/web/src/index.ts",
         "packages/core/src/cli.ts",
         "packages/core/src/bin.ts",
+        "packages/core/src/mcp.ts",
         // The Promise API and the Fetch handler are boundaries for code that doesn't use Effect.
         "packages/core/src/index.ts",
         "packages/core/src/server.ts",

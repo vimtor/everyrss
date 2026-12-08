@@ -94,6 +94,45 @@ and `SPOTIFY_CLIENT_SECRET` from a [Spotify app](https://developer.spotify.com/d
 `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` from a [Twitch app](https://dev.twitch.tv/console/apps).
 With `YOUTUBE_API_KEY` set, YouTube falls back to its API when the public feeds fail.
 
+### MCP server
+
+`npx everyrss mcp` serves the same local engine to MCP clients over stdio, so an assistant can
+find and read feeds:
+
+| Tool        | What it does                                                                   |
+| ----------- | ------------------------------------------------------------------------------ |
+| `find_feed` | Finds a feed's path and its URL in every format from a link |
+| `read_feed` | Returns a feed's latest items as compact JSON, newest first                    |
+| `merge`     | Merges several feeds' items, newest first                                      |
+
+Claude Code, in `.mcp.json` at the project root:
+
+```json
+{
+  "mcpServers": {
+    "everyrss": { "command": "npx", "args": ["-y", "everyrss", "mcp"] }
+  }
+}
+```
+
+OpenCode, in `opencode.json`:
+
+```json
+{
+  "mcp": {
+    "everyrss": {
+      "type": "local",
+      "command": ["npx", "-y", "everyrss", "mcp"],
+      "enabled": true
+    }
+  }
+}
+```
+
+Spotify needs `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` in the server's environment, and Twitch
+needs `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`.
+`find_feed` returns everyrss.com URLs for each format.
+
 ## Build your own feeds
 
 ```sh

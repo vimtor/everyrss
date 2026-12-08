@@ -55,7 +55,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
 | `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`     |
 | `Spotify`       | `api`, `embed`                                                                                    |
-| `ApplePodcasts` | `api`                                                                                             |
+| `ApplePodcasts` | `api`, `page`                                                                                     |
 | `Twitch`        | `api`                                                                                             |
 | `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                     |
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                     |
@@ -258,6 +258,24 @@ uses the fallback, and `Spotify.embed()` alone where it has no credentials.
 no key, and both show and episode links work. episodes keep their audio enclosure, duration, the
 feed's language and its chapters (`psc:chapters` inline, or a `podcast:chapters` file), so feeds
 play in podcast apps. shows without a public feed are not found.
+
+`ApplePodcasts.page()` needs neither the lookup nor the show's feed: it reads a show's public pages
+on podcasts.apple.com. the episodes page lists the 25 newest episodes, and each new episode's own
+page gives its link and show notes, at most 10 a refresh. episodes keep the feed's guid, link, show
+notes, date, duration and audio, so they're the same items `ApplePodcasts.api()` makes, apart from
+artwork apple copies to its own servers, the audio's size, chapters and sometimes the title, which
+apple takes from `itunes:title`. subscriber-only episodes are left out. it isn't an official
+api, so apple can change it. it works best as a fallback behind the api, for when apple's lookup or
+the show's own feed fails: episodes a feed already has, by guid or by audio file, keep what the
+feed said about them, and the feed's version replaces any it added once it's back.
+
+```ts
+import { ApplePodcasts, Backend } from "everyrss"
+
+Backend.fallback([ApplePodcasts.api(), ApplePodcasts.page()])
+```
+
+everyrss.com uses the fallback.
 
 ## twitch
 

@@ -205,7 +205,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
 | `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `hideUpcoming`, `transcripts`     |
 | `Spotify`       | `api`, `embed`                                                                                    |
-| `ApplePodcasts` | `api`                                                                                             |
+| `ApplePodcasts` | `api`, `page`                                                                                     |
 | `Twitch`        | `api`                                                                                             |
 | `Format`        | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                     |
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                     |
@@ -356,6 +356,22 @@ no key, and both show and episode links work. Episodes keep their audio enclosur
 feed's language and its chapters, inline (`psc:chapters`) or as a linked file (`podcast:chapters`),
 so feeds from everyrss play in podcast apps. Shows Apple streams itself, without a
 public feed, are not found.
+
+`ApplePodcasts.page()` needs neither the lookup nor the show's feed: it reads a show's public pages
+on podcasts.apple.com. The episodes page lists the 25 newest episodes, and each new episode's own
+page gives its link and show notes, at most 10 a refresh. Episodes keep the feed's guid, link, show
+notes, date, duration and audio, so they're the same items `ApplePodcasts.api()` makes, apart from
+artwork Apple copies to its own servers, the audio's size, chapters and sometimes the title, which
+Apple takes from `itunes:title`. Subscriber-only episodes are left out. It isn't an official
+API, so Apple can change it. It works best as a fallback behind the API, for when Apple's lookup or
+the show's own feed fails: episodes a feed already has, by guid or by audio file, keep what the
+feed said about them, and the feed's version replaces any it added once it's back.
+
+```ts
+Backend.fallback([ApplePodcasts.api(), ApplePodcasts.page()])
+```
+
+everyrss.com uses the fallback.
 
 ### Twitch
 
@@ -567,7 +583,8 @@ move on when a backend is down, rate limited or failing upstream, and stop when 
 exist or the input is wrong. A rate-limited backend is skipped until it asked to come back. Options:
 `retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)
 and `budget` for the whole chain (20s). everyrss.com uses `Backend.fallback([YouTube.rss(),
-YouTube.dataAPI(...)])` and `Backend.fallback([Spotify.api(...), Spotify.embed()])`.
+YouTube.dataAPI(...)])`, `Backend.fallback([Spotify.api(...), Spotify.embed()])` and
+`Backend.fallback([ApplePodcasts.api(), ApplePodcasts.page()])`.
 
 ### Stores
 

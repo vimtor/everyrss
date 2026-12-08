@@ -6,14 +6,14 @@
     <title>everyrss</title>
     <meta
       name="description"
-      content="Feeds for YouTube channels and Spotify shows. Free, no accounts."
+      content="Feeds for YouTube channels and playlists, podcasts and Twitch. Free, no accounts."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://everyrss.com/" />
     <meta property="og:title" content="everyrss" />
     <meta
       property="og:description"
-      content="Feeds for YouTube channels and Spotify shows. Free, no accounts."
+      content="Feeds for YouTube channels and playlists, podcasts and Twitch. Free, no accounts."
     />
     <meta property="og:image" content="https://everyrss.com/og.png?v=2" />
     <meta property="og:image:width" content="1200" />
@@ -256,7 +256,7 @@
   <body>
     <pre><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span>
 
-feeds for youtube channels and spotify shows.
+feeds for youtube channels and playlists, podcasts and twitch.
 free, no accounts. paste the address into any feed reader.</pre>
 
     <div class="radio">
@@ -276,13 +276,14 @@ free, no accounts. paste the address into any feed reader.</pre>
     <div id="out"></div>
     <dl class="notes dim">
       <dt>formats</dt>
-      <dd>/feed.json for JSON Feed, /matter.xml for <a href="https://getmatter.com">Matter</a></dd>
+      <dd>
+        /feed.json, /atom.xml, /feed.md, /calendar.ics, /matter.xml for
+        <a href="https://getmatter.com">Matter</a>
+      </dd>
       <dt>shorts</dt>
       <dd>
         hidden by default with the
-        <a href="https://github.com/vimtor/everyrss#hiding-shorts-and-livestreams"
-          >YouTube.hideShorts()</a
-        >
+        <a href="https://github.com/vimtor/everyrss#hiding-shorts-and-livestreams">hideShorts()</a>
         plugin
       </dd>
       <dt>tip</dt>
@@ -739,7 +740,9 @@ free, no accounts. paste the address into any feed reader.</pre>
           }
           if (station.yours) {
             station.name = data.title
-            station.label = (data.title.split(/\s+/)[0] || "").toLowerCase().slice(0, 12)
+            station.label = (data.title.replace(/^the\s+/i, "").split(/\s+/)[0] || "")
+              .toLowerCase()
+              .slice(0, 12)
             layout()
           }
           const related = data._everyrss?.related ?? []
@@ -765,8 +768,12 @@ free, no accounts. paste the address into any feed reader.</pre>
                   '">everyrss.com/' +
                   path +
                   '</a> <span class="dim">' +
-                  ({ youtube: "YouTube", spotify: "Spotify" }[path.split("/")[0]] ??
-                    path.split("/")[0]) +
+                  ({
+                    youtube: "YouTube",
+                    spotify: "Spotify",
+                    apple: "Apple Podcasts",
+                    twitch: "Twitch",
+                  }[path.split("/")[0]] ?? path.split("/")[0]) +
                   "</span></div>",
               )
               .join("")

@@ -170,6 +170,16 @@ const transcript = (video: string, context: PluginContext) =>
     return decoded._tag === "Some" ? segments(decoded.value) : []
   })
 
+/** An item's own description and the transcript `transcripts()` added under it, if any. */
+export function splitTranscript(text: string) {
+  if (text.startsWith(`${heading}\n`))
+    return { description: "", transcript: text.slice(heading.length + 1) }
+  // Transcript lines never hold a blank line, so the last heading is the one this step added.
+  const at = text.lastIndexOf(`\n\n${heading}\n`)
+  if (at < 0) return { description: text, transcript: undefined }
+  return { description: text.slice(0, at), transcript: text.slice(at + heading.length + 3) }
+}
+
 const apply: Step["apply"] = (item, _source, context) =>
   Effect.gen(function* () {
     const video = Schema.decodeUnknownOption(Video)(item.metadata)

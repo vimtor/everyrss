@@ -101,19 +101,19 @@ reject with everyrss errors you can check with `instanceof`, such as `NotFound` 
 `engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
 refresh stale sources when they're read.
 
-| Namespace  | What's there                                                               |
-| ---------- | -------------------------------------------------------------------------- |
-| `Engine`   | `create`                                                                   |
-| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono                  |
-| `Feed`     | `define`, for your own feeds of several sources                            |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                          |
-| `Spotify`  | `api`                                                                      |
-| `Format`   | `rss`, `json`, `matter`, `define`                                          |
+| Namespace  | What's there                                                                           |
+| ---------- | -------------------------------------------------------------------------------------- |
+| `Engine`   | `create`                                                                               |
+| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono                              |
+| `Feed`     | `define`, for your own feeds of several sources                                        |
+| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                                      |
+| `Spotify`  | `api`                                                                                  |
+| `Format`   | `rss`, `json`, `matter`, `define`                                                      |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `define`, `defineFeed` |
-| `Backend`  | `fallback`, `loadBalancer`                                                 |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                                  |
-| `Provider` | `define`, for a source of your own                                         |
-| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds     |
+| `Backend`  | `fallback`, `loadBalancer`                                                             |
+| `Store`    | `memory`, `d1` and its `schema`, `define`                                              |
+| `Provider` | `define`, for a source of your own                                                     |
+| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds                 |
 
 ### Serve them
 

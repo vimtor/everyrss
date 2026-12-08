@@ -7,7 +7,7 @@ import { definePlugin } from "./plugin-core.ts"
 import type { PluginContext, Provider } from "./plugin-core.ts"
 import { parseNormalPlayTime } from "./chapters.ts"
 import { toChaptersFile, toEnclosure } from "./schema.ts"
-import type { Chapter, Item } from "./schema.ts"
+import type { Chapter, Enclosure, Item } from "./schema.ts"
 
 const idPattern = /^\d{1,15}$/
 /** `/us/podcast/some-show/id1234567890`, also with an episode's `?i=` id or no country. */
@@ -51,7 +51,7 @@ const artwork = (images: readonly (typeof Artwork.Type)[] | undefined) => {
   return found?.href || found?.url || undefined
 }
 
-const Episode = Schema.Struct({
+const FeedEpisode = Schema.Struct({
   title: Schema.optionalKey(Text),
   link: Schema.optionalKey(Schema.String),
   guid: Schema.optionalKey(Text),
@@ -72,7 +72,7 @@ const Channel = Schema.Struct({
   author: Schema.optionalKey(Text),
   language: Schema.optionalKey(Text),
   image: Schema.optionalKey(Schema.Array(Artwork)),
-  item: Schema.optionalKey(Schema.Array(Episode)),
+  item: Schema.optionalKey(Schema.Array(FeedEpisode)),
 })
 const Rss = Schema.Struct({ rss: Schema.Struct({ channel: Channel }) })
 
@@ -140,6 +140,53 @@ function duration(value: string | undefined) {
   return Math.round(seconds * 1000)
 }
 
+/** What every Apple Podcasts backend shares, so they can stand in for each other in `fallback()`. */
+const appleLinks = {
+  id: "apple",
+  name: "Apple Podcasts",
+  retain: 50,
+  matches: (url: URL) =>
+    url.protocol === "https:" &&
+    (url.hostname === "podcasts.apple.com" || url.hostname === "www.podcasts.apple.com") &&
+    showId(url) !== undefined,
+  ref: (url: URL) => showId(url),
+  url: (ref: string) => (idPattern.test(ref) ? new URL(showUrl(ref)) : undefined),
+} as const
+
+interface Episode {
+  /** The feed's guid for the episode, or another stand-in when it has none. */
+  readonly id: string
+  /** The episode's web page, as its feed links it. */
+  readonly link: string | undefined
+  readonly title: string | undefined
+  readonly description: string
+  readonly author: string
+  readonly publishedAt: number
+  readonly duration: number | null
+  readonly image: string | null
+  readonly enclosure: Enclosure | undefined
+  readonly chapters?: ReturnType<typeof episodeChapters>
+  readonly language: string | undefined
+}
+
+/** Items alike from every backend, so the same episode keeps one key and one link. */
+const episodeItem = (show: string, episode: Episode): Item => ({
+  key: `apple:${episode.id}`,
+  url: episode.link || episode.enclosure?.url || showUrl(show),
+  title: episode.title || "Untitled",
+  description: episode.description,
+  author: episode.author,
+  publishedAt: episode.publishedAt,
+  duration: episode.duration,
+  image: episode.image,
+  kind: "episode",
+  metadata: {
+    ...(episode.enclosure === undefined ? {} : { enclosure: episode.enclosure }),
+    ...episode.chapters,
+  },
+  ...(episode.language ? { language: episode.language } : {}),
+})
+
 function failure(response: HttpReply, now: number) {
   if (response.status === 429 || response.status === 403)
     return new RateLimited({
@@ -176,15 +223,7 @@ export function applePodcasts() {
   })
 
   const provider: Provider = {
-    id: "apple",
-    name: "Apple Podcasts",
-    retain: 50,
-    matches: (url) =>
-      url.protocol === "https:" &&
-      (url.hostname === "podcasts.apple.com" || url.hostname === "www.podcasts.apple.com") &&
-      showId(url) !== undefined,
-    ref: (url) => showId(url),
-    url: (ref) => (idPattern.test(ref) ? new URL(showUrl(ref)) : undefined),
+    ...appleLinks,
     resolve: Effect.fn("applePodcasts.resolve")(function* (url, context) {
       const id = showId(url)
       if (id === undefined)
@@ -221,27 +260,22 @@ export function applePodcasts() {
       const author = text(channel.author) || show.name
       const image = artwork(channel.image) ?? show.image
       const showLanguage = text(channel.language)?.trim()
-      const items = (channel.item ?? []).map((episode): Item => {
+      const items = (channel.item ?? []).map((episode) => {
         // An enclosure without a URL is not audio to keep.
         const enclosure = toEnclosure(episode.enclosure?.[0])
-        const language = text(episode.language)?.trim() || showLanguage
-        const id = text(episode.guid) || enclosure?.url || episode.link || show.feedUrl
-        return {
-          key: `apple:${id}`,
-          url: episode.link || enclosure?.url || showUrl(show.key),
-          title: text(episode.title) || "Untitled",
+        return episodeItem(show.key, {
+          id: text(episode.guid) || enclosure?.url || episode.link || show.feedUrl,
+          link: episode.link,
+          title: text(episode.title),
           description: plain(text(episode.encoded) || text(episode.description)) ?? "",
           author,
           publishedAt: Date.parse(episode.pubDate || episode.published || episode.date || "") || 0,
           duration: duration(episode.duration),
           image: artwork(episode.image) ?? image,
-          kind: "episode",
-          metadata: {
-            ...(enclosure === undefined ? {} : { enclosure }),
-            ...episodeChapters(episode.chapters),
-          },
-          ...(language ? { language } : {}),
-        }
+          enclosure,
+          chapters: episodeChapters(episode.chapters),
+          language: text(episode.language)?.trim() || showLanguage,
+        })
       })
       const next = response.headers.etag
       return {

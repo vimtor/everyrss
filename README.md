@@ -99,11 +99,11 @@ With `YOUTUBE_API_KEY` set, YouTube falls back to its API when the public feeds 
 `npx everyrss mcp` serves the same local engine to MCP clients over stdio, so an assistant can
 find and read feeds:
 
-| Tool        | What it does                                                                   |
-| ----------- | ------------------------------------------------------------------------------ |
+| Tool        | What it does                                                |
+| ----------- | ----------------------------------------------------------- |
 | `find_feed` | Finds a feed's path and its URL in every format from a link |
-| `read_feed` | Returns a feed's latest items as compact JSON, newest first                    |
-| `merge`     | Merges several feeds' items, newest first                                      |
+| `read_feed` | Returns a feed's latest items as compact JSON, newest first |
+| `merge`     | Merges several feeds' items, newest first                   |
 
 Claude Code, in `.mcp.json` at the project root:
 

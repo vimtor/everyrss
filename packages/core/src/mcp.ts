@@ -177,7 +177,8 @@ const tools: readonly Tool[] = [
         links: {
           type: "array",
           items: { type: "string" },
-          description: "YouTube, Spotify, Apple Podcasts or Twitch links, or feed paths. One or more.",
+          description:
+            "YouTube, Spotify, Apple Podcasts or Twitch links, or feed paths. One or more.",
         },
         limit: {
           type: "number",

@@ -19,6 +19,20 @@ const staleAfter = 2 * hour
 /** Rows of each troubled list the status page shows; the counts cover the rest. */
 const perPage = 20
 
+/** The status page's two activity rows: refreshes in the last hour and new feeds in the last day. */
+const refreshSlot = 2 * 60_000
+const addedSlot = hour
+
+/** Counts per slot back from `now`, oldest first, from rows numbered newest first. */
+const slotted = (slots: readonly { slot: number; count: number }[], length: number) => {
+  const counts = Array.from({ length }, () => 0)
+  for (const { slot, count } of slots) {
+    const index = length - 1 - Math.max(0, slot)
+    if (index >= 0) counts[index] = (counts[index] ?? 0) + count
+  }
+  return counts
+}
+
 const Totals = Schema.Array(
   Schema.Struct({
     total: Schema.Finite,
@@ -30,6 +44,7 @@ const Totals = Schema.Array(
     failing: Schema.NullOr(Schema.Finite),
   }),
 )
+const Slots = Schema.Array(Schema.Struct({ slot: Schema.Finite, count: Schema.Finite }))
 const Providers = Schema.Array(Schema.Struct({ provider: Schema.String, count: Schema.Finite }))
 const Troubled = Schema.Array(
   Schema.Struct({
@@ -60,11 +75,15 @@ export interface Status {
     readonly stale: number
     readonly failing: number
     readonly byProvider: readonly { readonly provider: string; readonly count: number }[]
+    /** Sources added in each hour of the last day, oldest first. */
+    readonly addedByHour: readonly number[]
   }
   readonly refresh: {
     readonly last: number | null
     readonly lastHour: number
     readonly lastDay: number
+    /** Sources refreshed in each two minutes of the last hour, oldest first. */
+    readonly byTwoMinutes: readonly number[]
   }
   /** Never refreshed first, then the longest stale; at most a pageful, `sources.stale` has the count. */
   readonly stale: readonly StatusSource[]
@@ -164,6 +183,28 @@ export function hosting(db: D1Database) {
           )
           .all(),
       ).pipe(Effect.flatMap(rows(Providers, "provider counts")))
+      const refreshes = yield* run("count recent refreshes", () =>
+        db
+          .prepare(
+            `SELECT CAST((? - refreshed_at) / ? AS INTEGER) AS slot, count(*) AS count
+            FROM sources
+            WHERE blocked = 0 AND refreshed_at > ?
+            GROUP BY slot`,
+          )
+          .bind(now, refreshSlot, now - hour)
+          .all(),
+      ).pipe(Effect.flatMap(rows(Slots, "refresh counts")))
+      const added = yield* run("count new sources", () =>
+        db
+          .prepare(
+            `SELECT CAST((? - created_at) / ? AS INTEGER) AS slot, count(*) AS count
+            FROM sources
+            WHERE created_at > ?
+            GROUP BY slot`,
+          )
+          .bind(now, addedSlot, now - 24 * hour)
+          .all(),
+      ).pipe(Effect.flatMap(rows(Slots, "new source counts")))
       // One pageful each, most failures first and never refreshed first: a single capped
       // query would fill up with failing sources and leave the stale list empty.
       const failing = yield* run("list failing sources", () =>
@@ -206,11 +247,13 @@ export function hosting(db: D1Database) {
           stale: totals?.stale ?? 0,
           failing: totals?.failing ?? 0,
           byProvider: providers,
+          addedByHour: slotted(added, (24 * hour) / addedSlot),
         },
         refresh: {
           last: totals?.last ?? null,
           lastHour: totals?.hour ?? 0,
           lastDay: totals?.day ?? 0,
+          byTwoMinutes: slotted(refreshes, hour / refreshSlot),
         },
         stale: stale.map(convert),
         failing: failing.map(convert),

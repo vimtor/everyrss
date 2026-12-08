@@ -1,6 +1,7 @@
 import { marked, type Tokens } from "marked"
 import template from "./docs.html"
 import markdown from "./docs.md"
+import { highlight } from "./highlight.ts"
 
 /** A heading's id, so the page's in-page links such as `#errors` land. */
 const slug = (text: string) =>
@@ -11,9 +12,15 @@ const slug = (text: string) =>
 
 marked.use({
   renderer: {
+    // The page's header already names it.
     heading({ tokens, depth }: Tokens.Heading) {
+      if (depth === 1) return ""
       const text = this.parser.parseInline(tokens, this.parser.textRenderer)
       return `<h${depth} id="${slug(text)}">${this.parser.parseInline(tokens)}</h${depth}>\n`
+    },
+    code({ text, lang }: Tokens.Code) {
+      const html = highlight(text.replace(/\n$/, ""), lang ?? "")
+      return html === null ? false : `<pre><code class="language-${lang}">${html}\n</code></pre>\n`
     },
   },
 })

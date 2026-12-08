@@ -64,6 +64,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `Provider`      | `define`, for a source of your own                                                                           |
 | `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                                       |
 
+[`everyrss/ai`](#ai) has steps that ask an ai model about each item,
 [`everyrss/testing`](#everyrss-testing) has fake http for plugin tests, and
 [`everyrss/effect`](#everyrss-effect) the same namespaces for effect programs.
 
@@ -316,8 +317,8 @@ milliseconds, unless the item already has chapters. `Chapter` is their type.
 
 a version saves each item's result, so expensive checks run once per item. `freshFor` recomputes it
 after that many milliseconds, and `appliesTo` limits a step to some sources. a step from
-`Step.define()` can also take `save(result)`, returning false for results that should apply now but
-run again next refresh, such as a video's before it premieres.
+`Step.define()` can also take `save(result, item)`, returning false for results that should apply now
+but run again next refresh, such as a video's before it premieres.
 
 ```ts
 Step.filter(async (item) => isAboutProgramming(item.title), {
@@ -329,6 +330,72 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
 ```
 
 `Step.define(step)` and `Step.defineFeed(step)` wrap a step of your own into a plugin.
+
+## ai
+
+`everyrss/ai` has steps that ask an ai model about each item, on the
+[ai sdk](https://ai-sdk.dev). install `ai` and a provider package next to everyrss:
+
+```sh
+npm install everyrss ai @ai-sdk/openai
+```
+
+`AI.filter()` keeps the items that match `keep`, a description in plain words:
+
+```ts
+import { openai } from "@ai-sdk/openai"
+import { Engine, Format, Store, YouTube } from "everyrss"
+import { AI } from "everyrss/ai"
+
+const engine = Engine.create({
+  store: Store.memory(),
+  plugins: [
+    YouTube.rss(),
+    YouTube.transcripts(),
+    AI.filter({ model: openai("gpt-6-astra"), keep: "videos about cooking, not reactions" }),
+    Format.rss(),
+  ],
+})
+```
+
+`model` is any ai sdk language model, or a model id string such as `"openai/gpt-6-astra"` that the
+ai sdk resolves through ai gateway. a [decision model](https://ai-sdk.dev/docs/ai-sdk-core/decisions)
+answers each item with a probability instead of yes or no, and the filter keeps items at or above
+`threshold` (0.5 by default). language models only say yes or no, so `threshold` doesn't apply to
+them.
+
+```ts
+AI.filter({
+  model: openai.decisionModel("gpt-6-luna"),
+  keep: "talks about Rust or Go",
+  threshold: 0.8,
+})
+```
+
+`AI.transform()` rewrites an item's `title` or `description` with a prompt, such as to summarise
+or translate it. it needs a language model, and throws `InvalidInput` for a decision model.
+
+```ts
+AI.transform({
+  model: openai("gpt-6-astra"),
+  field: "description",
+  prompt: "Summarise in two sentences",
+})
+AI.transform({ model: openai("gpt-6-astra"), field: "title", prompt: "Translate to Spanish" })
+```
+
+both send about 20 items per call (`batch` changes it), with each item's title, author,
+description, duration, kind and, after `YouTube.transcripts()`, transcript, trimmed to a few
+thousand characters. answers are saved per item, so each item is asked about once; changing the
+model, `keep`, `threshold`, `field` or `prompt` asks again. steps run in order, so put them
+after the steps whose output they should read.
+
+when the model gives no answer for an item, such as when a call fails or the model refuses,
+`AI.filter()` holds the item back and asks about it again on the next refresh: feed readers keep
+items they've already shown, so showing an item and filtering it out later wouldn't work.
+`AI.transform()` leaves such an item as it was until then. failures never fail a refresh; pass
+`onError` to log them. `appliesTo` limits either step to some sources. they're plugins, so they
+work with [`everyrss/effect`](#everyrss-effect) too.
 
 ## backend
 

@@ -12,7 +12,7 @@ Feed addresses are \`${site}/{provider}/{ref}\`, with a format file after them f
 
 ## Docs
 
-- [SDK docs](${site}/docs.md): the everyrss package: engine, providers, steps, formats, stores, plugins, the CLI and the MCP server
+- [SDK docs](${site}/docs.md): the everyrss package: engine, providers, steps, AI filters and transforms, formats, stores, plugins, the CLI and the MCP server
 - [Full docs](${site}/llms-full.txt): the same docs, for reading in one go
 - [Changelog](${site}/changelog.md): what changed in each release
 

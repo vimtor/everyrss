@@ -233,7 +233,7 @@ const autolink = (value: string) =>
 
 function markdownItem(item: Item) {
   const meta = [day(item.publishedAt), autolink(item.url)]
-  if (item.duration !== null) meta.push(duration(item.duration))
+  if (knownDuration(item.duration)) meta.push(duration(item.duration))
   const title = inline(item.title)
   return [title === "" ? "" : `## ${title}`, meta.join(" · "), plain(item.description)]
     .filter((block) => block !== "")

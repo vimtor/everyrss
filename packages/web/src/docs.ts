@@ -25,10 +25,33 @@ marked.use({
   },
 })
 
+const attribute = (value: string) => value.replaceAll("&", "&amp;").replaceAll('"', "&quot;")
+
+/** A page in the docs' style: the landing header followed by a muted `/name`, then its content. */
+export const page = (options: {
+  readonly name: string
+  readonly description: string
+  readonly alternates: readonly (readonly [type: string, href: string])[]
+  readonly content: string
+}) =>
+  template
+    .replaceAll("<!-- name -->", () => options.name)
+    .replace("<!-- description -->", () => attribute(options.description))
+    .replace("<!-- alternates -->", () =>
+      options.alternates
+        .map(([type, href]) => `<link rel="alternate" type="${type}" href="${href}" />`)
+        .join("\n    "),
+    )
+    .replace("<!-- content -->", () => options.content)
+
 /** The docs page's HTML, rendered once: the markdown doesn't change while the Worker runs. */
-export const docsPage = template.replace("<!-- content -->", () =>
-  marked.parse(markdown, { async: false }),
-)
+export const docsPage = page({
+  name: "docs",
+  description:
+    "Build RSS, Atom and JSON feeds from YouTube, Spotify, Apple Podcasts and Twitch with the everyrss package.",
+  alternates: [["text/markdown", "/docs.md"]],
+  content: marked.parse(markdown, { async: false }),
+})
 
 /** The raw markdown, for `/docs.md` and clients that ask for it. */
 export const docsMarkdown = markdown

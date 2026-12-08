@@ -17,6 +17,7 @@ import favicon from "../assets/favicon.svg"
 import og from "../assets/og.png"
 import openMonoBold from "../assets/OpenMono-Bold.woff2"
 import openMonoRegular from "../assets/OpenMono-Regular.woff2"
+import { changelogFeed, changelogMarkdown, changelogPage } from "./changelog.ts"
 import { docsMarkdown, docsPage } from "./docs.ts"
 import { hosting } from "./hosting.ts"
 import landing from "./landing.html"
@@ -232,11 +233,11 @@ async function feed(
 
 const statusCache = "public, max-age=60"
 
-/** /status and /status.json: unlisted and noindex, cached for a minute so a refresh doesn't cost D1 reads. */
+/** /status and /status.json, cached for a minute so a refresh doesn't cost D1 reads. */
 async function status(request: Request, env: Bindings, context: ExecutionContext, json: boolean) {
   const url = new URL(request.url)
   const key = new Request(url.origin + (json ? "/status.json" : "/status"))
-  const headers = { "cache-control": statusCache, "x-robots-tag": "noindex" }
+  const headers = { "cache-control": statusCache }
   const cached = await caches.default.match(key)
   if (cached) {
     // The zone's browser cache TTL rewrites max-age on cached responses; restore ours.
@@ -258,7 +259,6 @@ async function status(request: Request, env: Bindings, context: ExecutionContext
           })
     }),
   )
-  response.headers.set("x-robots-tag", "noindex")
   if (response.ok) context.waitUntil(caches.default.put(key, response.clone()))
   return response
 }
@@ -289,7 +289,21 @@ const prefixed =
 
 const immutable = "public, max-age=31536000, immutable"
 const daily = "public, max-age=86400"
+const robots = `User-agent: *
+Disallow: /mcp
+
+Sitemap: https://everyrss.com/sitemap.xml
+`
+
+const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${["/", "/docs", "/changelog", "/status"].map((path) => `  <url><loc>https://everyrss.com${path}</loc></url>`).join("\n")}
+</urlset>
+`
+
 const files = new Map<string, readonly [body: ArrayBuffer | string, type: string, cache: string]>([
+  ["/robots.txt", [robots, "text/plain; charset=utf-8", daily]],
+  ["/sitemap.xml", [sitemap, "application/xml; charset=utf-8", daily]],
   ["/fonts/OpenMono-Regular.woff2", [openMonoRegular, "font/woff2", immutable]],
   ["/fonts/OpenMono-Bold.woff2", [openMonoBold, "font/woff2", immutable]],
   ["/favicon.svg", [favicon, "image/svg+xml", daily]],
@@ -305,11 +319,8 @@ function home(request: Request) {
     : text(usage, 200, headers)
 }
 
-// Unlisted, and kept out of search engines. Served as markdown to programs that ask for it.
-const docsHeaders = {
-  "cache-control": "public, max-age=300",
-  "x-robots-tag": "noindex",
-}
+// Served as markdown to programs that ask for it.
+const docsHeaders = { "cache-control": "public, max-age=300" }
 
 /** Whether an Accept header ranks `text/markdown` above `text/html`. */
 function prefersMarkdown(accept: string | null) {
@@ -335,16 +346,16 @@ function prefersMarkdown(accept: string | null) {
   return quality("text/markdown") > quality("text/html")
 }
 
-function docs(request: Request) {
+function docs(request: Request, html = docsPage, markdown = docsMarkdown) {
   if (prefersMarkdown(request.headers.get("accept")))
-    return new Response(docsMarkdown, {
+    return new Response(markdown, {
       headers: {
         ...docsHeaders,
         "content-type": "text/markdown; charset=utf-8",
         vary: "accept",
       },
     })
-  return new Response(docsPage, {
+  return new Response(html, {
     headers: {
       ...docsHeaders,
       "content-type": "text/html; charset=utf-8",
@@ -445,7 +456,7 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
   if (url.pathname === "/mcp") return Effect.runPromise(instance(env).mcp(request))
   if (request.method !== "GET" && request.method !== "HEAD") return text("Method not allowed", 405)
   if (url.pathname === "/health") return text("ok", 200)
-  if (url.pathname === "/docs/" || url.pathname === "/status/")
+  if (url.pathname === "/docs/" || url.pathname === "/status/" || url.pathname === "/changelog/")
     return new Response(null, {
       status: 301,
       headers: { location: url.pathname.slice(0, -1) + url.search },
@@ -453,6 +464,17 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
   if (url.pathname === "/status" || url.pathname === "/status.json")
     return status(request, env, context, url.pathname === "/status.json")
   if (url.pathname === "/docs") return docs(request)
+  if (url.pathname === "/changelog") return docs(request, changelogPage, changelogMarkdown)
+  if (url.pathname === "/changelog.md")
+    return new Response(changelogMarkdown, {
+      headers: { ...docsHeaders, "content-type": "text/markdown; charset=utf-8" },
+    })
+  if (url.pathname === "/changelog.xml" || url.pathname === "/changelog.json") {
+    const { body, contentType } = changelogFeed(
+      url.pathname === "/changelog.xml" ? "changelog.xml" : "changelog.json",
+    )
+    return new Response(body, { headers: { ...docsHeaders, "content-type": contentType } })
+  }
   if (url.pathname === "/docs.md")
     return new Response(docsMarkdown, {
       headers: { ...docsHeaders, "content-type": "text/markdown; charset=utf-8" },

@@ -605,7 +605,7 @@ and plugins, formats and stores work with either engine.
 [`packages/web`](packages/web) is everyrss.com: a Cloudflare Worker with D1 built on the package.
 On top of it, it adds what a public instance needs: the landing page, per-IP limits, a cap on
 sources, an hourly cron refresh, an edge cache, takedowns and removing feeds nobody reads. It also
-serves an unlisted `/status` page, with `/status.json` beside it, counting sources by provider,
+serves a `/status` page, with `/status.json` beside it, counting sources by provider,
 how many refreshed in the last hour and day, and the feeds that are stale or failing. It's a fuller
 example than `examples/custom-feed`, not something you need to run.
 
@@ -627,10 +627,11 @@ bun run --cwd examples/nextjs dev
 (cd examples/deno && deno task start)
 ```
 
-The SDK docs are unlisted at `/docs` (and `/docs.md`), served from `packages/web/src/docs.md`. Keep
+The SDK docs are at `/docs` (and `/docs.md`), served from `packages/web/src/docs.md`. Keep
 them in step with this README.
 
-Releases: bump the version in `packages/core/package.json` and push to `main`. GitHub Actions publishes it
+Releases: bump the version in `packages/core/package.json`, add it to `packages/web/src/changelog.md`
+(served at `/changelog`, `/changelog.xml` and `/changelog.json`) and push to `main`. GitHub Actions publishes it
 to npm with trusted publishing.
 
 ## License

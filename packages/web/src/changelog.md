@@ -2,6 +2,13 @@
 
 what's new in the [everyrss](https://www.npmjs.com/package/everyrss) package and on everyrss.com.
 
+## 0.10.0 · 2026-12-08 15:40 utc
+
+- `everyrss/ai`: `AI.filter()` keeps the items that match a description in plain words, and `AI.transform()` rewrites titles or descriptions, such as to summarise or translate them. both take an [ai sdk](https://ai-sdk.dev) model, which you install next to everyrss.
+- `AI.filter()` also takes decision models, such as `openai.decisionModel("gpt-6-luna")`, with a `threshold` on their probability.
+- answers are saved, so each item is asked once. items the model hasn't answered yet stay out of the feed and are asked again on the next refresh.
+- a versioned step's `save()` also gets the item it ran on.
+
 ## 0.9.0 · 2026-12-08 13:33 utc
 
 - `?since=7d` keeps the items from the last 7 days, and `?order=oldest` puts the oldest first.

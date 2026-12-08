@@ -22,6 +22,16 @@ export default defineConfig({
     { files: ["packages/core/src/cli.ts"], rules: { "effecttsgo/node-builtin-import": "off" } },
     // Workers Logs reads console output.
     { files: ["packages/web/src/index.ts"], rules: { "effecttsgo/global-console": "off" } },
+    // The Node example is plain node:http, without Effect.
+    {
+      files: ["examples/node/index.js"],
+      rules: {
+        "effecttsgo/async-function": "off",
+        "effecttsgo/global-console": "off",
+        "effecttsgo/node-builtin-import": "off",
+        "effecttsgo/process-env": "off",
+      },
+    },
     // The platform's fetch, so Workers don't build an HttpClient layer per request.
     {
       files: ["packages/core/src/http.ts"],

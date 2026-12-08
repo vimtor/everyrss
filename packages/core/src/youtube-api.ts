@@ -54,6 +54,8 @@ const Videos = Schema.Struct({
           publishedAt: Schema.DateTimeUtcFromString,
           thumbnails: Thumbnails,
           liveBroadcastContent: Schema.optionalKey(Schema.String),
+          defaultAudioLanguage: Schema.optionalKey(Schema.String),
+          defaultLanguage: Schema.optionalKey(Schema.String),
         }),
         contentDetails: Schema.optionalKey(
           Schema.Struct({ duration: Schema.optionalKey(Schema.String) }),
@@ -246,6 +248,7 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
             ? video.snippet.liveBroadcastContent
             : "none"
         const kind = list ? kinds[list] : (previous.get(`youtube:${id}`)?.kind ?? "video")
+        const language = video.snippet.defaultAudioLanguage ?? video.snippet.defaultLanguage
         return [
           {
             key: `youtube:${id}`,
@@ -261,6 +264,7 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
             image: image(video.snippet.thumbnails) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
             kind,
             metadata: { youtube: { videoId: id, liveStatus: status } },
+            ...(language === undefined ? {} : { language }),
           },
         ]
       })

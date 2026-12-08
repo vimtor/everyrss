@@ -101,19 +101,19 @@ reject with everyrss errors you can check with `instanceof`, such as `NotFound` 
 `engine.refresh(source)` fetches a source again; or pass `{ maxAge }` to `open()` and `feed()` to
 refresh stale sources when they're read.
 
-| Namespace  | What's there                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `Engine`   | `create`                                                               |
-| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono              |
-| `Feed`     | `define`, for your own feeds of several sources                        |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
-| `Spotify`  | `api`                                                                  |
-| `Format`   | `rss`, `json`, `matter`, `define`                                      |
-| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
-| `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
-| `Provider` | `define`, for a source of your own                                     |
-| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
+| Namespace  | What's there                                                               |
+| ---------- | -------------------------------------------------------------------------- |
+| `Engine`   | `create`                                                                   |
+| `Server`   | `handler`: a Fetch handler for Bun, Workers, Node or Hono                  |
+| `Feed`     | `define`, for your own feeds of several sources                            |
+| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                          |
+| `Spotify`  | `api`                                                                      |
+| `Format`   | `rss`, `json`, `matter`, `define`                                          |
+| `Step`     | `filter`, `language`, `transform`, `transformFeed`, `define`, `defineFeed` |
+| `Backend`  | `fallback`, `loadBalancer`                                                 |
+| `Store`    | `memory`, `d1` and its `schema`, `define`                                  |
+| `Provider` | `define`, for a source of your own                                         |
+| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds     |
 
 ### Serve them
 
@@ -200,6 +200,11 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
   appliesTo: (source) => source.provider === "youtube",
 })
 ```
+
+`Step.language({ allow: ["en", "es"] })` keeps only items in those languages. Items carry a language
+when the provider says it, such as Spotify episodes and YouTube videos from the Data API; otherwise
+everyrss detects it from the title and description, from their writing system and common words. The
+detector only knows a handful of languages, so items whose language it can't tell are kept.
 
 ### Fallbacks and load balancing
 

@@ -140,6 +140,8 @@ interface VideoOptions {
   readonly live?: "upcoming" | "live"
   readonly endedAt?: string
   readonly duration?: string
+  readonly language?: string
+  readonly defaultLanguage?: string
 }
 
 const apiVideo = (id: string, options: VideoOptions = {}) => ({
@@ -152,6 +154,8 @@ const apiVideo = (id: string, options: VideoOptions = {}) => ({
     publishedAt: "2026-11-02T12:00:00Z",
     thumbnails: { high: { url: `https://i.ytimg.com/vi/${id}/high.jpg` } },
     liveBroadcastContent: options.live ?? "none",
+    ...(options.language === undefined ? {} : { defaultAudioLanguage: options.language }),
+    ...(options.defaultLanguage === undefined ? {} : { defaultLanguage: options.defaultLanguage }),
   },
   contentDetails: { duration: options.duration ?? "PT1H2M3S" },
   liveStreamingDetails: options.endedAt === undefined ? {} : { actualEndTime: options.endedAt },
@@ -223,10 +227,10 @@ test("In a fallback, YouTube's captcha switches to the Data API until YouTube's 
 
 test("The Data API gives 50-item pages with durations and live status, and drops deleted videos", async () => {
   const videos = new Map([
-    ["long", apiVideo("long")],
+    ["long", apiVideo("long", { language: "es" })],
     ["stream", apiVideo("stream", { live: "upcoming", duration: "P0D" })],
     ["replay", apiVideo("replay", { endedAt: "2026-11-01T00:00:00Z" })],
-    ["short", apiVideo("short", { duration: "PT45S" })],
+    ["short", apiVideo("short", { duration: "PT45S", defaultLanguage: "en" })],
   ])
   const playlists = new Map([
     ["UULF", ["long", "short"]],
@@ -245,10 +249,12 @@ test("The Data API gives 50-item pages with durations and live status, and drops
     kind: "video",
     duration: 3_723_000,
     description: "Full description",
+    language: "es",
   })
   expect(byKey.get("youtube:short")).toMatchObject({
     kind: "short",
     url: "https://www.youtube.com/shorts/short",
+    language: "en",
   })
   expect(byKey.get("youtube:stream")).toMatchObject({
     kind: "live",

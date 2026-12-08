@@ -15,6 +15,8 @@ const Episode = Schema.Struct({
   release_date: Schema.String,
   duration_ms: Schema.Finite,
   explicit: Schema.Boolean,
+  language: Schema.optionalKey(Schema.String),
+  languages: Schema.optionalKey(Schema.Array(Schema.String)),
   images: Schema.Array(Image),
 })
 const Episodes = Schema.Struct({ items: Schema.Array(Schema.NullOr(Episode)) })
@@ -132,24 +134,25 @@ export function spotifyAPI(options: SpotifyOptions) {
       if (response.status === 304) return { items: [], notModified: true }
       const etag = response.headers.etag
       const page = yield* decode(Episodes, response.text)
-      const items = page.items.flatMap((episode): Item[] =>
-        episode === null
-          ? []
-          : [
-              {
-                key: `spotify:${episode.id}`,
-                url: `https://open.spotify.com/episode/${episode.id}`,
-                title: episode.name,
-                description: episode.description,
-                author: source.name,
-                publishedAt: releaseDate(episode.release_date) || 0,
-                duration: episode.duration_ms,
-                image: episode.images[0]?.url ?? null,
-                kind: "episode",
-                metadata: { spotify: { episodeId: episode.id, explicit: episode.explicit } },
-              },
-            ],
-      )
+      const items = page.items.flatMap((episode): Item[] => {
+        if (episode === null) return []
+        const language = episode.language ?? episode.languages?.[0]
+        return [
+          {
+            key: `spotify:${episode.id}`,
+            url: `https://open.spotify.com/episode/${episode.id}`,
+            title: episode.name,
+            description: episode.description,
+            author: source.name,
+            publishedAt: releaseDate(episode.release_date) || 0,
+            duration: episode.duration_ms,
+            image: episode.images[0]?.url ?? null,
+            kind: "episode",
+            metadata: { spotify: { episodeId: episode.id, explicit: episode.explicit } },
+            ...(language === undefined ? {} : { language }),
+          },
+        ]
+      })
       return { items, validators: etag === undefined ? {} : { [path]: etag } }
     }),
   }

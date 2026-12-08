@@ -261,6 +261,40 @@ test("A versioned step's results it doesn't save still apply, and run again next
   expect(calls).toEqual(["a", "b", "a"])
 })
 
+test("A versioned step's save() gets the item it ran on, so it can hold an item back unsaved", async () => {
+  const calls: string[] = []
+  const { state, plugin } = testProvider()
+  const engine = createEngine({
+    store: memoryStore(),
+    plugins: [
+      plugin,
+      definePlugin({
+        id: "held",
+        steps: [
+          {
+            id: "held",
+            version: "1",
+            // Both are dropped, but only the answer for "b" is final.
+            save: (result, entry) => result !== null || entry.key === "b",
+            apply: (entry) =>
+              Effect.sync(() => {
+                calls.push(entry.key)
+                return entry.key === "c" ? entry : null
+              }),
+          },
+        ],
+      }),
+      rss(),
+    ],
+  })
+  state.upstream = [item("a", 3), item("b", 2), item("c", 1)]
+  let source = await Effect.runPromise(engine.open("test", "one"))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["c"])
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["c"])
+  expect(calls).toEqual(["a", "b", "c", "a"])
+})
+
 test("Feed steps see the whole feed, after the item steps", async () => {
   const { state, engine } = engineWith(
     transformFeed((items) => items.filter((entry, index) => index % 2 === 0)),

@@ -59,9 +59,10 @@ export interface Step {
   readonly freshFor?: number
   /**
    * Whether to save a versioned step's result. One it doesn't save still applies, and runs again on
-   * the next refresh, such as a video's while it hasn't premiered. Default: save them all.
+   * the next refresh, such as a video's while it hasn't premiered. `item` is the item the step
+   * got. Default: save them all.
    */
-  save?(result: Item | null): boolean
+  save?(result: Item | null, item: Item): boolean
   appliesTo?(source: Source): boolean
   apply(
     item: Item,

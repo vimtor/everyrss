@@ -183,7 +183,7 @@ export function createEngine(options: EngineOptions) {
     for (const [position, { index, item }] of pending.entries()) {
       const result = next[position]
       results[index] = result === undefined ? item : result
-      if (result !== undefined && (step.save === undefined || step.save(result)))
+      if (result !== undefined && (step.save === undefined || step.save(result, item)))
         computed.set(key(item), encodeResult({ item: result, at: now }))
     }
     if (computed.size > 0) yield* store.putResults(computed)

@@ -80,6 +80,44 @@ https://everyrss.com/youtube/3blue1brown?include=math,ai&limit=20
 
 To report abuse or ask for a feed to be taken down, open an issue.
 
+### MCP server
+
+Add `https://everyrss.com/mcp` as a remote MCP server, so an assistant can find and read feeds:
+
+| Tool        | What it does                                                                     |
+| ----------- | -------------------------------------------------------------------------------- |
+| `find_feed` | Finds a link's feed path and its everyrss.com URL in every format                |
+| `read_feed` | Returns a feed's latest items as compact JSON, with the same [filters](#filters) |
+
+Claude Code:
+
+```sh
+claude mcp add --transport http everyrss https://everyrss.com/mcp
+```
+
+Or in `.mcp.json` at the project root:
+
+```json
+{
+  "mcpServers": {
+    "everyrss": { "type": "http", "url": "https://everyrss.com/mcp" }
+  }
+}
+```
+
+OpenCode, in `opencode.json`:
+
+```json
+{
+  "mcp": {
+    "everyrss": { "type": "remote", "url": "https://everyrss.com/mcp" }
+  }
+}
+```
+
+Tool calls count toward the same [limits](#limits) as feeds. To serve your own, mount
+`Server.mcp(engine)` at a path such as `/mcp`.
+
 ## CLI
 
 ```sh
@@ -93,44 +131,6 @@ npx everyrss youtube.com/@veritasium youtube.com/@3blue1brown --title Science   
 and `SPOTIFY_CLIENT_SECRET` from a [Spotify app](https://developer.spotify.com/dashboard). Twitch needs
 `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` from a [Twitch app](https://dev.twitch.tv/console/apps).
 With `YOUTUBE_API_KEY` set, YouTube falls back to its API when the public feeds fail.
-
-### MCP server
-
-`npx everyrss mcp` serves the same local engine to MCP clients over stdio, so an assistant can
-find and read feeds:
-
-| Tool        | What it does                                                |
-| ----------- | ----------------------------------------------------------- |
-| `find_feed` | Finds a feed's path and its URL in every format from a link |
-| `read_feed` | Returns a feed's latest items as compact JSON, newest first |
-| `merge`     | Merges several feeds' items, newest first                   |
-
-Claude Code, in `.mcp.json` at the project root:
-
-```json
-{
-  "mcpServers": {
-    "everyrss": { "command": "npx", "args": ["-y", "everyrss", "mcp"] }
-  }
-}
-```
-
-OpenCode, in `opencode.json`:
-
-```json
-{
-  "mcp": {
-    "everyrss": {
-      "type": "local",
-      "command": ["npx", "-y", "everyrss", "mcp"],
-      "enabled": true
-    }
-  }
-}
-```
-
-Spotify and Twitch need the same credentials as the CLI, in the server's environment.
-`find_feed` returns everyrss.com URLs for each format.
 
 ## Build your own feeds
 
@@ -189,7 +189,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | Namespace       | What's there                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------- |
 | `Engine`        | `create`                                                                                          |
-| `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono                                         |
+| `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono; `mcp`: an MCP server over HTTP         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
 | `YouTube`       | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`, `transcripts`                                  |
 | `Spotify`       | `api`                                                                                             |
@@ -225,6 +225,17 @@ It serves `/{provider}/{ref}` (`/youtube/3blue1brown`, `/youtube/3blue1brown/fee
 to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching, and `filters`, which lets
 readers add `?include=`, `?exclude=` and `?limit=` to feed addresses (off by default).
+
+`Server.mcp(engine)` is a Fetch handler for MCP clients, the one behind everyrss.com/mcp: MCP's
+Streamable HTTP transport without sessions, with the `find_feed` and `read_feed` tools. Mount it at a
+path such as `/mcp`. `find_feed` returns URLs on the request's origin, or on `baseUrl`. Requests
+from browsers need their `Origin` in `origins`. `beforeCall` and `beforeCreate` get each request,
+so you can throw to limit tool calls and new sources.
+
+```ts
+const mcp = Server.mcp(engine)
+app.all("/mcp", (c) => mcp(c.req.raw)) // Hono
+```
 
 Complete servers, each a few dozen lines:
 
@@ -564,7 +575,7 @@ import { Engine, Server, Step, Store, YouTube } from "everyrss/effect"
 ```
 
 - `Engine.create()` returns an engine whose methods return Effects with typed errors.
-- `Server.handler()` takes a `Request` and returns an Effect of the `Response`.
+- `Server.handler()` and `Server.mcp()` take a `Request` and return an Effect of the `Response`.
 - `Step`, `Provider` and `Plugin` take Effect callbacks; `Store` is the Effect store interface.
 - `Http.fetch()` builds the HTTP client an Effect engine can take.
 

@@ -3,13 +3,14 @@ import { main } from "../src/cli.ts"
 import { Engine, Store } from "../src/index.ts"
 import { localPlugins } from "../src/local.ts"
 
-test("everyrss mcp --help prints its usage", async () => {
+test("everyrss --help prints its usage", async () => {
   for (const flag of ["--help", "-h"]) {
-    const result = await main(["mcp", flag], {})
+    const result = await main([flag], {})
     expect(result.code).toBe(0)
-    expect(result.output).toStartWith("Usage: everyrss mcp\n")
+    expect(result.output).toStartWith("Usage: everyrss <url>")
+    expect(result.output).not.toContain("mcp")
   }
-  expect((await main(["mcp", "--port", "3000"], {})).code).toBe(1)
+  expect((await main([], {})).code).toBe(1)
 })
 
 test("A local run reads every built-in provider and format", async () => {

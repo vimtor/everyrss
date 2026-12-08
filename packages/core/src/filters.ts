@@ -9,6 +9,10 @@ export type Apply = (feed: Feed) => Feed
 export interface Filter {
   /** The parameter's name in the query string, such as `include`. */
   readonly name: string
+  /** What it does, for MCP clients that read feeds with the same filters. */
+  readonly description: string
+  /** The JSON type tools take its value as. Default: string. */
+  readonly type?: "string" | "integer"
   /** Reads its value. Fail with `InvalidInput` to refuse the request. */
   parse(value: string): Effect.Effect<Apply, InvalidInput>
 }
@@ -27,6 +31,8 @@ const mentions = (item: Item, list: readonly string[]) => {
 /** Keeps the items whose title or description contains any of the words. */
 const include: Filter = {
   name: "include",
+  description:
+    "Comma-separated words: keeps the items whose title or description mentions any of them.",
   parse: (value) =>
     Effect.succeed((feed: Feed) => {
       const list = words(value)
@@ -38,6 +44,8 @@ const include: Filter = {
 /** Drops the items whose title or description contains any of the words. */
 const exclude: Filter = {
   name: "exclude",
+  description:
+    "Comma-separated words: drops the items whose title or description mentions any of them.",
   parse: (value) =>
     Effect.succeed((feed: Feed) => {
       const list = words(value)
@@ -51,6 +59,8 @@ const Count = Schema.NumberFromString.pipe(Schema.check(Schema.isInt(), Schema.i
 /** Keeps the newest N items, still capped by the format's own limit. */
 const limit: Filter = {
   name: "limit",
+  description: "Keeps the newest N items.",
+  type: "integer",
   parse: (value) =>
     Schema.decodeEffect(Count)(value).pipe(
       Effect.mapError(

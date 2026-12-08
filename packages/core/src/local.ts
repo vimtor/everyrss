@@ -19,8 +19,8 @@ export const twitchCredentials = (env: Env) =>
     : undefined
 
 /**
- * The built-in plugins of a local run, shared by the CLI and the MCP server: every provider whose
- * credentials are in the environment, YouTube's filters and every format.
+ * The built-in plugins of a local run: every provider whose credentials are in the environment,
+ * YouTube's filters and every format.
  */
 export function localPlugins(
   env: Env,

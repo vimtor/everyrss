@@ -206,11 +206,17 @@ test("Atom is valid, with feed ids and self links, and enclosures for audio", ()
   expect(oldest.link["@_rel"]).toBe("alternate")
 })
 
-test("Atom caps its items and dates an empty feed by now", () => {
-  const capped = parseAtom(renderAtom({ ...feed, items: feed.items.slice(0, 0) }))
-  expect(capped.updated).toBe("2026-11-30T00:00:00.000Z")
-  expect(capped.entry).toBeUndefined()
+test("Atom caps its items and dates an empty feed by a fixed time, never by now", () => {
+  const empty = parseAtom(renderAtom({ ...feed, items: [] }))
+  expect(empty.updated).toBe("1970-01-01T00:00:00.000Z")
+  expect(empty.entry).toBeUndefined()
   expect(parseAtom(atom({ limit: 1 }).formats[0].render(feed)).entry).toHaveLength(1)
+})
+
+test("Atom renders the same bytes at any time, so conditional requests get 304s", () => {
+  const later = { ...feed, now: feed.now + 86_400_000 }
+  expect(renderAtom(later)).toBe(renderAtom(feed))
+  expect(renderAtom({ ...later, items: [] })).toBe(renderAtom({ ...feed, items: [] }))
 })
 
 test("Atom removes characters XML forbids and ignores malformed enclosures", () => {

@@ -59,11 +59,15 @@ Any feed address takes query parameters, applied when it's rendered:
 | ---------------------- | -------------------------------------------------------------------- |
 | `?include=word1,word2` | Keeps the items whose title or description contains any of the words |
 | `?exclude=word1,word2` | Drops the items whose title or description contains any of the words |
+| `?min=10m`             | Keeps the items at least 10 minutes long                             |
+| `?max=1h30m`           | Keeps the items at most an hour and a half long                      |
 | `?limit=10`            | The newest 10 items, still capped by the format's own limit          |
 
 Matching ignores case and is a plain substring, so `?exclude=trailer` drops "Official trailer".
-Parameters combine in the order above, unknown ones are ignored, and a `limit` that isn't a
-positive whole number is a `400`.
+Durations are seconds (`90`) or hours, minutes and seconds (`90s`, `10m`, `1h30m`), inclusive,
+and items with no known duration are kept. Parameters combine in the order above, unknown ones are
+ignored, and a `min` or `max` that isn't a duration, or a `limit` that isn't a positive whole
+number, is a `400`.
 
 ```
 https://everyrss.com/youtube/3blue1brown?include=math,ai&limit=20
@@ -224,7 +228,8 @@ It serves `/{provider}/{ref}` (`/youtube/3blue1brown`, `/youtube/3blue1brown/fee
 `/feeds/{id}` for feeds from `Feed.define()`, and `/?url={link}`, which redirects any supported link
 to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching, and `filters`, which lets
-readers add `?include=`, `?exclude=` and `?limit=` to feed addresses (off by default).
+readers add [the filters](#filters), such as `?include=` and `?limit=`, to feed addresses (off by
+default).
 
 Complete servers, each a few dozen lines:
 

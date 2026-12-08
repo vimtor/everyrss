@@ -13,7 +13,8 @@ export type { HandlerOptions as Options } from "../handler.ts"
  * - `/feeds/{id}` and `/feeds/{id}/{format file}`: a custom feed from `Feed.define()`
  * - `/?url={link}`: redirects any supported link to its feed
  *
- * With `filters`, readers can also add `?include=`, `?exclude=` and `?limit=` to any feed address.
+ * With `filters`, readers can also add `?include=`, `?exclude=`, `?min=`, `?max=` and
+ * `?limit=` to any feed address.
  */
 export function handler(engine: Engine, options: HandlerOptions = {}) {
   const serve = effectHandler(engine.effect, options)

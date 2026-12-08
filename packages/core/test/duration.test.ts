@@ -61,6 +61,11 @@ test("Step.duration() takes seconds or strings like 90s, 10m and 1h30m, inclusiv
     "long",
     "unknown",
   ])
+  expect(await keys(items, Step.duration({ min: "90", max: "7200" }))).toEqual([
+    "edge",
+    "long",
+    "unknown",
+  ])
   expect(await keys(items, Step.duration({ min: 90, max: 7200 }))).toEqual([
     "edge",
     "long",
@@ -85,6 +90,7 @@ test("Step.duration() refuses options that can't mean anything", () => {
   expect(() => Step.duration({})).toThrow(InvalidInput)
   expect(() => Step.duration({ min: "10 minutes" })).toThrow(InvalidInput)
   expect(() => Step.duration({ min: -1 })).toThrow(InvalidInput)
+  expect(() => Step.duration({ max: `${"9".repeat(20)}h` })).toThrow(InvalidInput)
   expect(() => Step.duration({ min: "2h", max: "1h" })).toThrow(InvalidInput)
 })
 

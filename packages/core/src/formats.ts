@@ -366,7 +366,8 @@ function atomEntry(item: Item) {
 }
 
 function renderAtom(feed: Feed) {
-  const updated = feed.items[0]?.publishedAt ?? feed.now
+  // Never the render time, so an unchanged feed renders the same bytes and its ETag lasts.
+  const updated = feed.items[0]?.publishedAt ?? 0
   const author = feed.sources.map((source) => source.name).join(", ") || feed.title
   return builder.build({
     "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },

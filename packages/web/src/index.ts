@@ -48,6 +48,7 @@ const usage = `everyrss turns YouTube channels and playlists, and podcasts, into
   https://everyrss.com/{any supported link}             redirects to its feed
 
 Add ?include=word1,word2 to keep items, ?exclude=word1,word2 to drop them, or both.
+Add ?min=10m or ?max=1h30m to keep items by duration; items with no known duration stay.
 
 Source and self-hosting: https://github.com/vimtor/everyrss
 `

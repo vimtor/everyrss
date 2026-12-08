@@ -136,10 +136,14 @@ examples: [custom-feed](https://github.com/vimtor/everyrss/tree/main/examples/cu
 | ---------------------- | -------------------------------------------------------------------- |
 | `?include=word1,word2` | keeps the items whose title or description contains any of the words |
 | `?exclude=word1,word2` | drops the items whose title or description contains any of the words |
+| `?min=10m`             | keeps the items at least 10 minutes long                             |
+| `?max=1h30m`           | keeps the items at most an hour and a half long                      |
 | `?limit=10`            | the newest 10 items, still capped by the format's own limit          |
 
-matching ignores case and is a plain substring. parameters combine in the order above, unknown ones
-are ignored, and a `limit` that isn't a positive whole number is an `InvalidInput` (`400`).
+matching ignores case and is a plain substring. durations are seconds (`90`) or hours, minutes and
+seconds (`90s`, `10m`, `1h30m`), inclusive, and items with no known duration are kept. parameters
+combine in the order above, unknown ones are ignored, and a `min` or `max` that isn't a duration,
+or a `limit` that isn't a positive whole number, is an `InvalidInput` (`400`).
 
 ## feed
 

@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect"
 import { InvalidInput } from "./errors.ts"
+import { parseSpan, withinDuration } from "./plugin-core.ts"
 import type { Feed, Item } from "./schema.ts"
 
 /** How a query parameter changes a feed before it renders. */
@@ -46,6 +47,40 @@ const exclude: Filter = {
     }),
 }
 
+const span = (name: string, value: string): Effect.Effect<number, InvalidInput> => {
+  const seconds = parseSpan(value)
+  return seconds === undefined
+    ? Effect.fail(
+        new InvalidInput({
+          message: `${name} must be a duration such as 90, 90s, 10m or 1h30m, not "${value}"`,
+        }),
+      )
+    : Effect.succeed(seconds)
+}
+
+const lasting = (keep: (item: Item) => boolean) => (feed: Feed) => ({
+  ...feed,
+  items: feed.items.filter(keep),
+})
+
+/** Keeps the items at least this long, and those whose duration is unknown. */
+const min: Filter = {
+  name: "min",
+  parse: (value) =>
+    span("min", value).pipe(
+      Effect.map((seconds) => lasting((item) => withinDuration(item, seconds, undefined))),
+    ),
+}
+
+/** Keeps the items at most this long, and those whose duration is unknown. */
+const max: Filter = {
+  name: "max",
+  parse: (value) =>
+    span("max", value).pipe(
+      Effect.map((seconds) => lasting((item) => withinDuration(item, undefined, seconds))),
+    ),
+}
+
 const Count = Schema.NumberFromString.pipe(Schema.check(Schema.isInt(), Schema.isGreaterThan(0)))
 
 /** Keeps the newest N items, still capped by the format's own limit. */
@@ -62,7 +97,7 @@ const limit: Filter = {
 }
 
 /** Every parameter a feed's reader can add to its address. Add one here to support another. */
-export const filters: readonly Filter[] = [include, exclude, limit]
+export const filters: readonly Filter[] = [include, exclude, min, max, limit]
 
 /** A request's filters, ready to apply, and how to write them back into a feed's address. */
 export interface Query {

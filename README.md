@@ -130,7 +130,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Format`   | `rss`, `json`, `matter`, `define`                                                                |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed` |
 | `Backend`  | `fallback`, `loadBalancer`                                                                       |
-| `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `schema`, `define`                                       |
+| `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `schema`, `define`                                    |
 | `Provider` | `define`, for a source of your own                                                               |
 | `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds                           |
 

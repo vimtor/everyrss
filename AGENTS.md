@@ -1,7 +1,7 @@
 # everyrss
 
 - `packages/core` (`everyrss` on npm): the engine, built-in plugins, stores and the CLI. No Cloudflare imports: `d1Store` takes any database with D1's interface, and `durableObjectStore` any Durable Object `SqlStorage`.
-- Three entry points: `everyrss` (Promise) and `everyrss/effect` (Effect), each exporting namespaces per concept: `Engine`, `Server`, `Feed`, `YouTube`, `Spotify`, `Format`, `Step`, `Backend`, `Store`, `Provider`, `Plugin` (and `Http` in Effect); plus `everyrss/testing` with fake HTTP, a memory store and `testEngine()` for plugin authors. Namespace modules live in `src/api/` and `src/effect/`; nothing in `everyrss` takes or returns an Effect. Internals (`engine.ts`, `plugin-core.ts`, `store-core.ts`) are Effect-based.
+- Three entry points: `everyrss` (Promise) and `everyrss/effect` (Effect), each exporting namespaces per concept: `Engine`, `Server`, `Feed`, `YouTube`, `Spotify`, `ApplePodcasts`, `Twitch`, `Format`, `Filter`, `Transform`, `Step`, `Backend`, `Store`, `Provider`, `Plugin` (and `Http` in Effect); plus `everyrss/testing` with fake HTTP, a memory store and `testEngine()` for plugin authors. Namespace modules live in `src/api/` and `src/effect/`; nothing in `everyrss` takes or returns an Effect. Internals (`engine.ts`, `plugin-core.ts`, `store-core.ts`) are Effect-based.
 - `packages/web`: everyrss.com, one example built on the package, on Cloudflare Workers and D1. Routes, limits, scheduled refresh, edge cache.
 - `examples/`: small apps built on the package, such as `custom-feed` (Hono).
 - Plugins register providers (sources), steps (filters and transforms) and formats. Keep new behaviour a plugin.

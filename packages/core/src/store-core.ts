@@ -38,6 +38,7 @@ export function memoryStore(): Store {
 
 export { durableObjectStore, type SqlCursor, type SqlStorage } from "./durable-object.ts"
 export { d1Store, type D1Options, type SqlDatabase, type SqlStatement } from "./d1.ts"
+export { kvStore, type KvList, type KvNamespace } from "./kv.ts"
 export { schema, type SqlValue } from "./sql.ts"
 export {
   sqliteStore,

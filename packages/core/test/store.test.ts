@@ -5,9 +5,19 @@ import { createEngine } from "../src/engine.ts"
 import { InvalidInput } from "../src/errors.ts"
 import { rss } from "../src/formats.ts"
 import { definePlugin } from "../src/plugin-core.ts"
-import { d1Store, durableObjectStore, schema, sqliteStore } from "../src/store-core.ts"
+import type { StoredSource } from "../src/schema.ts"
+import {
+  d1Store,
+  durableObjectStore,
+  kvStore,
+  memoryStore,
+  schema,
+  sqliteStore,
+} from "../src/store-core.ts"
 import type {
   D1Options,
+  KvList,
+  KvNamespace,
   SqlCursor,
   SqlDatabase,
   SqlStatement,
@@ -65,6 +75,41 @@ function durableSqlite(): SqlStorage {
   return { exec }
 }
 
+/** Cloudflare KV in a Map: text and JSON reads, deletes, and prefix listings of a few keys a page. */
+class FakeKv implements KvNamespace {
+  readonly values = new Map<string, string>()
+
+  get(key: string, type: "text"): Promise<string | null>
+  get<Value = unknown>(key: string, type: "json"): Promise<Value | null>
+  async get(key: string, type: "json" | "text"): Promise<unknown> {
+    const value = this.values.get(key)
+    if (value === undefined) return null
+    return type === "json" ? (JSON.parse(value) as unknown) : value
+  }
+
+  async put(key: string, value: string): Promise<void> {
+    this.values.set(key, value)
+  }
+
+  async delete(key: string): Promise<void> {
+    this.values.delete(key)
+  }
+
+  async list(
+    options: { readonly prefix?: string; readonly cursor?: string } = {},
+  ): Promise<KvList> {
+    const names = [...this.values.keys()]
+      .filter((name) => name.startsWith(options.prefix ?? ""))
+      .sort()
+    const start = options.cursor === undefined ? 0 : names.indexOf(options.cursor) + 1
+    const keys = names.slice(start, start + 2).map((name) => ({ name }))
+    const last = keys.at(-1)?.name
+    return start + keys.length < names.length && last !== undefined
+      ? { keys, list_complete: false, cursor: last }
+      : { keys, list_complete: true }
+  }
+}
+
 const plugin = (onFetch: () => void = () => {}) =>
   definePlugin({
     id: "test",
@@ -87,10 +132,37 @@ const plugin = (onFetch: () => void = () => {}) =>
     ],
   })
 
+const stored = (): StoredSource => ({
+  id: "test:one",
+  provider: "test",
+  key: "one",
+  url: "https://test.example/c/one",
+  name: "One",
+  image: null,
+  links: [],
+  items: [item("a", 1)],
+  feed: null,
+  validators: { page: "v1" },
+  refreshedAt: 1,
+  createdAt: 1,
+})
+
 type Storage = () => { readonly store: () => Store }
 
-/** The cases every SQL store must pass, on whichever database backs it. */
+/** The cases every store must pass, on whichever database backs it. */
 function storeCases(label: string, storage: Storage) {
+  test(`${label} keeps aliases, sources and step results`, async () => {
+    const store = storage().store()
+    await Effect.runPromise(store.putAlias("test:one", "test:one"))
+    expect(await Effect.runPromise(store.getAlias("test:one"))).toBe("test:one")
+    expect(await Effect.runPromise(store.getAlias("test:missing"))).toBeUndefined()
+
+    const source = stored()
+    await Effect.runPromise(store.putSource(source))
+    expect(await Effect.runPromise(store.getSource("test:one"))).toEqual(source)
+    expect(await Effect.runPromise(store.getSource("test:missing"))).toBeUndefined()
+  })
+
   test(`${label} keeps sources, aliases and validators`, async () => {
     const db = storage()
     let fetches = 0
@@ -143,6 +215,11 @@ function storeCases(label: string, storage: Storage) {
   })
 }
 
+storeCases("memoryStore", () => {
+  const store = memoryStore()
+  return { store: () => store }
+})
+
 storeCases("d1Store", () => {
   const raw = new Database(":memory:")
   raw.exec(schema)
@@ -158,6 +235,11 @@ storeCases("durableObjectStore", () => {
   const db = durableSqlite()
   db.exec(schema)
   return { store: () => durableObjectStore(db) }
+})
+
+storeCases("kvStore", () => {
+  const namespace = new FakeKv()
+  return { store: () => kvStore(namespace) }
 })
 
 /** Stores that take options. `d1Store` needs `schema`; `sqliteStore` creates its own tables. */
@@ -218,4 +300,41 @@ test("sqliteStore reads databases that return integers as bigint", async () => {
 
 test("sqliteStore needs a database with prepare or query", () => {
   expect(() => sqliteStore({})).toThrow(InvalidInput)
+})
+
+test("kvStore keeps each kind of key to itself", async () => {
+  const namespace = new FakeKv()
+  const store = kvStore(namespace)
+  await Effect.runPromise(store.putAlias("test:one", "test:one"))
+  await Effect.runPromise(store.putSource(stored()))
+  await Effect.runPromise(
+    store.putResults(
+      new Map([
+        ["test:one", "v"],
+        ["a", "1"],
+        ["b", "2"],
+      ]),
+    ),
+  )
+  // A host can list one kind at a time, and other keys in the namespace stay out of it.
+  const listAll = async (prefix: string) => {
+    const names: string[] = []
+    let cursor: string | undefined
+    do {
+      const page = await namespace.list(cursor === undefined ? { prefix } : { prefix, cursor })
+      names.push(...page.keys.map((key) => key.name))
+      cursor = page.list_complete ? undefined : page.cursor
+    } while (cursor !== undefined)
+    return names
+  }
+  namespace.values.set("elsewhere", "x")
+  expect(await listAll("alias/")).toEqual(["alias/test:one"])
+  expect(await listAll("result/")).toEqual(["result/a", "result/b", "result/test:one"])
+  expect(await listAll("source/")).toEqual(["source/test:one"])
+  // A result key named like the source leaves the source and its alias intact.
+  expect(await Effect.runPromise(store.getAlias("test:one"))).toBe("test:one")
+  expect(await Effect.runPromise(store.getSource("test:one"))).toEqual(stored())
+  expect(await Effect.runPromise(store.getResults(["test:one"]))).toEqual(
+    new Map([["test:one", "v"]]),
+  )
 })

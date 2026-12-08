@@ -130,7 +130,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Format`   | `rss`, `json`, `matter`, `define`                                                                |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed` |
 | `Backend`  | `fallback`, `loadBalancer`                                                                       |
-| `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `schema`, `define`                                    |
+| `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `schema`, `define`                              |
 | `Provider` | `define`, for a source of your own                                                               |
 | `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds                           |
 
@@ -307,6 +307,12 @@ export class Feed extends DurableObject<Env> {
   }
 }
 ```
+
+`Store.kv(namespace)` keeps the same data in a key-value namespace shaped like Cloudflare KV's: pass
+a Workers KV binding, or anything with `get`, `put`, `delete` and `list`. Its keys start with
+`source/`, `alias/` or `result/`, so a namespace can hold other keys too. KV is eventually
+consistent, so a source can be added again after its alias appears, and a versioned step can run
+once more.
 
 For anything else, `Store.define()` takes six async functions: `getAlias`, `putAlias`,
 `getSource`, `putSource`, `getResults` and `putResults`.

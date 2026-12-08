@@ -1,10 +1,13 @@
 export {
   d1Store as d1,
   durableObjectStore as durableObject,
+  kvStore as kv,
   memoryStore as memory,
   schema,
   sqliteStore as sqlite,
   type D1Options,
+  type KvList,
+  type KvNamespace,
   type SqlCursor,
   type SqlDatabase,
   type SqliteDatabase,

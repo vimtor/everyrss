@@ -130,7 +130,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Format`   | `rss`, `json`, `matter`, `define`                                                                |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed` |
 | `Backend`  | `fallback`, `loadBalancer`                                                                       |
-| `Store`    | `memory`, `d1`, `durableObject` and its `schema`, `define`                                       |
+| `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `schema`, `define`                                       |
 | `Provider` | `define`, for a source of your own                                                               |
 | `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds                           |
 
@@ -273,8 +273,23 @@ YouTube.dataAPI(...)])`.
 `Store.memory()` keeps everything in memory. `Store.d1(db)` keeps sources and saved step results in
 SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite` or libSQL in
 `prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`.
-`Store.d1(db, { columns, available })` saves extra columns of your own and hides rows, which is how
-everyrss.com keeps refresh schedules and takedowns in the same table.
+
+`Store.sqlite(db)` is the same store for self-hosting, with no Cloudflare: pass a `bun:sqlite` or
+`better-sqlite3` database, and it creates its tables if they're missing.
+
+```ts
+import { Database } from "bun:sqlite"
+import { Engine, Format, Store, YouTube } from "everyrss"
+
+const engine = Engine.create({
+  store: Store.sqlite(new Database("everyrss.db")),
+  plugins: [YouTube.rss(), Format.rss()],
+})
+```
+
+`Store.d1(db, { columns, available })` and `Store.sqlite(db, { columns, available })` save extra
+columns of your own and hide rows, which is how everyrss.com keeps refresh schedules and takedowns
+in the same table.
 
 `Store.durableObject(sql)` keeps them in a Durable Object's SQLite storage instead, for one object
 per feed or per instance. Pass `ctx.storage.sql` as it is:

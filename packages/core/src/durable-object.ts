@@ -13,8 +13,8 @@ import {
   sourceUpsert,
   upsertAlias,
   upsertResults,
-} from "./sqlite.ts"
-import type { SqlValue } from "./sqlite.ts"
+} from "./sql.ts"
+import type { SqlValue } from "./sql.ts"
 
 /** A cursor from Durable Object SQLite, as `exec()` returns it. Consume it before awaiting. */
 export interface SqlCursor {

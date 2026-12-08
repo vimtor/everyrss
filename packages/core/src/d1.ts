@@ -13,8 +13,8 @@ import {
   sourceUpsert,
   upsertAlias,
   upsertResult,
-} from "./sqlite.ts"
-import type { SourceColumns, SqlValue } from "./sqlite.ts"
+} from "./sql.ts"
+import type { SourceColumns, SqlValue } from "./sql.ts"
 
 /** A prepared statement, shaped like Cloudflare D1's, so D1 works without importing it. */
 export interface SqlStatement {

@@ -8,6 +8,8 @@ export const kinds = { videos: "video", shorts: "short", live: "live" } as const
 export const allLists: readonly YouTubeList[] = ["videos", "shorts", "live"]
 
 export const channelPattern = /^UC[\w-]{22}$/
+// Skips the cookie consent interstitial that some regions get instead of the page.
+export const pageHeaders = { cookie: "SOCS=CAI", "accept-language": "en" } as const
 const hosts = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]
 
 export const channelUrl = (id: string) => `https://www.youtube.com/channel/${id}`

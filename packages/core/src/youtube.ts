@@ -9,6 +9,7 @@ import {
   channelUrl,
   failure,
   kinds,
+  pageHeaders,
   playlistId,
   videoId,
   videoUrl,
@@ -17,10 +18,8 @@ import {
 import type { YouTubeList } from "./youtube-shared.ts"
 
 export { youtubeAPI, type YouTubeAPIOptions } from "./youtube-api.ts"
+export { transcripts, type TranscriptsOptions } from "./youtube-transcripts.ts"
 export type { YouTubeList } from "./youtube-shared.ts"
-
-// Skips the cookie consent interstitial that some regions get instead of the page.
-const pageHeaders = { cookie: "SOCS=CAI", "accept-language": "en" }
 
 const Atom = Schema.Struct({
   feed: Schema.Struct({

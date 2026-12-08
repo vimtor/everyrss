@@ -56,7 +56,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`     |
 | `Spotify`       | `api`, `embed`                                                                                    |
 | `ApplePodcasts` | `api`                                                                                             |
-| `Twitch`        | `api`                                                                                             |
+| `Twitch`        | `api`, `gql`                                                                                      |
 | `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                     |
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                     |
 | `Transform`     | `items`, `feed`, `chapters`                                                                       |
@@ -273,6 +273,21 @@ Twitch.api({
   clientSecret: process.env.TWITCH_CLIENT_SECRET!,
 })
 ```
+
+`Twitch.gql({ include })` needs no key: it asks the graphql api twitch.tv's own pages use, with
+their public client id. it lists the same videos and clips as the helix api (50 of each list, clips
+by most viewed), as the same items, except that clip thumbnails come from another address. it isn't
+an official api, so twitch can change it or start asking for its integrity check, and then it fails
+upstream. as a fallback behind the helix api, clips a feed already has keep what the api said about
+them.
+
+```ts
+import { Backend, Twitch } from "everyrss"
+
+Backend.fallback([Twitch.api({ clientId, clientSecret }), Twitch.gql()])
+```
+
+everyrss.com uses the fallback, and `Twitch.gql()` alone where it has no credentials.
 
 ## format
 

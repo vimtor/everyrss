@@ -24,7 +24,7 @@ Free, with no accounts. Paste the address into any feed reader, podcast app or r
 | `/youtube/{playlist ID}`          | A playlist's videos, newest first                                                                                                                  |
 | `/spotify/{show ID}`              | A show's latest episodes, linking to Spotify                                                                                                       |
 | `/apple/{show ID}`                | A podcast's latest episodes, with their audio enclosures                                                                                           |
-| `/twitch/{login}`                 | A streamer's past broadcasts, when the instance has Twitch credentials                                                                             |
+| `/twitch/{login}`                 | A streamer's past broadcasts                                                                                                                       |
 | `/{link}` or `/?url={link}`       | Redirects any YouTube, Spotify, Apple Podcasts or Twitch link to its feed: videos, playlists, `youtu.be`, episodes, shows, `/c/` and `/user/` URLs |
 
 Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
@@ -206,7 +206,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `hideUpcoming`, `transcripts`     |
 | `Spotify`       | `api`, `embed`                                                                                    |
 | `ApplePodcasts` | `api`                                                                                             |
-| `Twitch`        | `api`                                                                                             |
+| `Twitch`        | `api`, `gql`                                                                                      |
 | `Format`        | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                     |
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                     |
 | `Transform`     | `items`, `feed`, `chapters`                                                                       |
@@ -362,8 +362,20 @@ public feed, are not found.
 `Twitch.api({ clientId, clientSecret, include })` reads channels through the Twitch Helix API, with
 an app's client credentials. It lists a channel's past broadcasts; pass `include` with
 `["highlights", "clips"]` to also fetch highlights and clips. Both `twitch.tv/{login}` and
-`twitch.tv/{login}/videos` work. everyrss.com serves `/twitch/{login}` when `TWITCH_CLIENT_ID`
-and `TWITCH_CLIENT_SECRET` are set.
+`twitch.tv/{login}/videos` work.
+
+`Twitch.gql({ include })` needs no key: it asks the GraphQL API twitch.tv's own pages use, with
+their public client ID. It lists the same videos and clips as the Helix API (50 of each list, clips
+by most viewed), as the same items, except that clip thumbnails come from another address. It isn't
+an official API, so Twitch can change it or start asking for its integrity check, and then it fails
+upstream. As a fallback behind the Helix API, clips a feed already has keep what the API said about
+them.
+
+```ts
+Backend.fallback([Twitch.api({ clientId, clientSecret }), Twitch.gql()])
+```
+
+everyrss.com uses the fallback, and `Twitch.gql()` alone where it has no credentials.
 
 ### Formats
 

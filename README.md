@@ -30,11 +30,13 @@ Add a file name for another format:
 | `rss.xml` (default) | RSS 2.0                                                                                            |
 | `feed.json`         | [JSON Feed 1.1](https://jsonfeed.org), with each item's kind and duration under `_everyrss`        |
 | `feed.md`           | Markdown for LLMs and agents, with HTML stripped from descriptions                                 |
+| `calendar.ics`      | [iCalendar](https://datatracker.ietf.org/doc/html/rfc5545), one event per item, to subscribe to    |
 | `matter.xml`        | RSS for [Matter](https://getmatter.com), which only picks up new items when the build date changes |
 
 ```
 https://everyrss.com/youtube/@3blue1brown/feed.json
 https://everyrss.com/youtube/@3blue1brown/feed.md
+https://everyrss.com/youtube/@3blue1brown/calendar.ics
 https://everyrss.com/youtube/@3blue1brown/matter.xml
 ```
 
@@ -129,7 +131,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Feed`     | `define`, for your own feeds of several sources                                                   |
 | `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                                                 |
 | `Spotify`  | `api`                                                                                             |
-| `Format`   | `rss`, `json`, `markdown`, `matter`, `define`                                                     |
+| `Format`   | `rss`, `json`, `markdown`, `matter`, `ical`, `define`                                             |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed`  |
 | `Backend`  | `fallback`, `loadBalancer`                                                                        |
 | `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
@@ -192,12 +194,17 @@ with `304 Not Modified` by ETag.
 
 ### Formats
 
-`Format.rss()`, `Format.json()`, `Format.markdown()` and `Format.matter()` each take `{ limit }` to
-cap their items. `feed.md` is compact Markdown for LLMs and agents: each item becomes a heading with
-its date, link and duration, and descriptions are plain text. The first format installed is the
-default. RSS also writes each item's duration as `itunes:duration` when a provider knows it, which
-podcast apps read. Add your own with `Format.define({ file, contentType, render })`; `file` is the
-last part of its address, such as `atom.xml`, and `render` gets the feed and returns the body.
+`Format.rss()`, `Format.json()`, `Format.markdown()`, `Format.matter()` and `Format.ical()` each
+take `{ limit }` to cap their items. `feed.md` is compact Markdown for LLMs and agents: each item
+becomes a heading with its date, link and duration, and descriptions are plain text. The first format
+installed is the default. RSS also writes each item's duration as `itunes:duration` when a provider
+knows it, which podcast apps read. Add your own with `Format.define({ file, contentType, render })`;
+`file` is the last part of its address, such as `atom.xml`, and `render` gets the feed and returns
+the body.
+
+`Format.ical()` makes `calendar.ics`, which calendars can subscribe to: each item is an event that
+starts when it was published and lasts its duration, or an hour when that's unknown. YouTube
+premieres and upcoming livestreams start at their scheduled time, through the Data API.
 
 ### Custom feeds
 

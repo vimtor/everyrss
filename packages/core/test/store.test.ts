@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite"
+import { PGlite } from "@electric-sql/pglite"
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
@@ -11,6 +12,8 @@ import {
   durableObjectStore,
   kvStore,
   memoryStore,
+  postgresSchema,
+  postgresStore,
   schema,
   sqliteStore,
 } from "../src/store-core.ts"
@@ -18,6 +21,7 @@ import type {
   D1Options,
   KvList,
   KvNamespace,
+  PostgresClient,
   SqlCursor,
   SqlDatabase,
   SqlStatement,
@@ -38,6 +42,15 @@ function d1(raw: Database): SqlDatabase {
   return {
     prepare: (sql) => statement(sql),
     batch: async (statements) => Promise.all(statements.map((entry) => entry.run())),
+  }
+}
+
+/** PGlite, a Postgres engine in WebAssembly, with the same minimal client the drivers adapt to. */
+function pglite(db: PGlite): PostgresClient {
+  return async (query, values) => {
+    const result = values === undefined ? await db.query(query) : await db.query(query, values)
+    // SAFETY: PGlite returns one plain object per row, which postgresStore parses with a schema.
+    return result.rows as object[]
   }
 }
 
@@ -147,12 +160,12 @@ const stored = (): StoredSource => ({
   createdAt: 1,
 })
 
-type Storage = () => { readonly store: () => Store }
+type Storage = () => { readonly store: () => Store } | Promise<{ readonly store: () => Store }>
 
 /** The cases every store must pass, on whichever database backs it. */
 function storeCases(label: string, storage: Storage) {
   test(`${label} keeps aliases, sources and step results`, async () => {
-    const store = storage().store()
+    const store = (await storage()).store()
     await Effect.runPromise(store.putAlias("test:one", "test:one"))
     expect(await Effect.runPromise(store.getAlias("test:one"))).toBe("test:one")
     expect(await Effect.runPromise(store.getAlias("test:missing"))).toBeUndefined()
@@ -164,7 +177,7 @@ function storeCases(label: string, storage: Storage) {
   })
 
   test(`${label} keeps sources, aliases and validators`, async () => {
-    const db = storage()
+    const db = await storage()
     let fetches = 0
     const engine = createEngine({ store: db.store(), plugins: [plugin(() => fetches++), rss()] })
     const source = await Effect.runPromise(engine.open("test", "one"))
@@ -181,7 +194,7 @@ function storeCases(label: string, storage: Storage) {
   })
 
   test(`${label} saves and replaces step results`, async () => {
-    const store = storage().store()
+    const store = (await storage()).store()
     expect(await Effect.runPromise(store.getResults([]))).toEqual(new Map())
     await Effect.runPromise(store.putResults(new Map()))
     const entries = new Map([
@@ -202,7 +215,7 @@ function storeCases(label: string, storage: Storage) {
   })
 
   test(`${label} chunks step results past the bound parameter limit`, async () => {
-    const store = storage().store()
+    const store = (await storage()).store()
     const entries = new Map(
       Array.from({ length: 65 }, (_, index) => [`test@1/${index}`, `value ${index}`]),
     )
@@ -242,36 +255,77 @@ storeCases("kvStore", () => {
   return { store: () => kvStore(namespace) }
 })
 
-/** Stores that take options. `d1Store` needs `schema`; `sqliteStore` creates its own tables. */
-const stores = [
+storeCases("postgresStore", async () => {
+  const db = new PGlite()
+  await db.exec(postgresSchema)
+  return { store: () => postgresStore(pglite(db)) }
+})
+
+interface OptionsDatabase {
+  store(options?: D1Options): Store
+  exec(sql: string): Promise<void>
+  one(sql: string): Promise<object | undefined>
+}
+
+/** Stores that take options. `d1Store` and `postgresStore` need their schema; `sqliteStore` creates its own. */
+const stores: readonly { readonly name: string; readonly create: () => Promise<OptionsDatabase> }[] = [
   {
     name: "d1Store",
-    store: (raw: Database, options?: D1Options): Store => {
+    create: async () => {
+      const raw = new Database(":memory:")
       raw.exec(schema)
-      return d1Store(d1(raw), options)
+      return {
+        store: (options) => d1Store(d1(raw), options),
+        exec: async (sql) => raw.exec(sql),
+        one: async (sql) => raw.query(sql).get() as object | undefined,
+      }
     },
   },
   {
     name: "sqliteStore",
-    store: (raw: Database, options?: D1Options): Store => sqliteStore(raw, options),
+    create: async () => {
+      const raw = new Database(":memory:")
+      sqliteStore(raw)
+      return {
+        store: (options) => sqliteStore(raw, options),
+        exec: async (sql) => raw.exec(sql),
+        one: async (sql) => raw.query(sql).get() as object | undefined,
+      }
+    },
+  },
+  {
+    name: "postgresStore",
+    create: async () => {
+      const db = new PGlite()
+      await db.exec(postgresSchema)
+      return {
+        store: (options) => postgresStore(pglite(db), options),
+        exec: (sql) => db.exec(sql).then(() => undefined),
+        one: async (sql) => (await db.query(sql)).rows[0] as object | undefined,
+      }
+    },
   },
 ]
 
-for (const { name, store } of stores) {
+for (const { name, create } of stores) {
   test(`${name} saves extra columns and hides rows that aren't available`, async () => {
-    const raw = new Database(":memory:")
-    store(raw)
-    raw.exec("ALTER TABLE sources ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0")
-    raw.exec("ALTER TABLE sources ADD COLUMN read_at REAL NOT NULL DEFAULT 0")
-    const configured = store(raw, {
+    const db = await create()
+    await db.exec("ALTER TABLE sources ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0")
+    await db.exec("ALTER TABLE sources ADD COLUMN read_at REAL NOT NULL DEFAULT 0")
+    const store = db.store({
       available: "blocked = 0",
-      columns: (source) => ({ insert: { read_at: source.createdAt + 5 } }),
+      columns: (source) => ({
+        insert: { read_at: source.createdAt + 5 },
+        update: { read_at: source.createdAt + 7 },
+      }),
     })
-    const engine = createEngine({ store: configured, plugins: [plugin(), rss()], now: () => 10 })
+    await Effect.runPromise(store.putSource({ ...stored(), refreshedAt: null, createdAt: 10 }))
+    expect(await db.one("SELECT read_at FROM sources")).toEqual({ read_at: 15 })
+    const engine = createEngine({ store, plugins: [plugin(), rss()], now: () => 10 })
     await Effect.runPromise(engine.open("test", "one"))
-    expect(raw.query("SELECT read_at FROM sources").get()).toEqual({ read_at: 15 })
-    raw.exec("UPDATE sources SET blocked = 1")
-    expect(await Effect.runPromise(Effect.flip(configured.getSource("test:one")))).toMatchObject({
+    expect(await db.one("SELECT read_at FROM sources")).toEqual({ read_at: 17 })
+    await db.exec("UPDATE sources SET blocked = 1")
+    expect(await Effect.runPromise(Effect.flip(store.getSource("test:one")))).toMatchObject({
       _tag: "NotFound",
     })
   })
@@ -337,4 +391,18 @@ test("kvStore keeps each kind of key to itself", async () => {
   expect(await Effect.runPromise(store.getResults(["test:one"]))).toEqual(
     new Map([["test:one", "v"]]),
   )
+})
+
+test("postgresStore saves and reads step results past its chunk sizes", async () => {
+  const db = new PGlite()
+  await db.exec(postgresSchema)
+  const store = postgresStore(pglite(db))
+  const entries = new Map(
+    Array.from({ length: 1_001 }, (_, index) => [`one@1/${index}`, `value ${index}`] as const),
+  )
+  await Effect.runPromise(store.putResults(entries))
+  const saved = await Effect.runPromise(store.getResults([...entries.keys(), "one@1/missing"]))
+  expect(saved.size).toBe(1_001)
+  expect(saved.get("one@1/1000")).toBe("value 1000")
+  expect(saved.has("one@1/missing")).toBe(false)
 })

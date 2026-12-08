@@ -41,6 +41,13 @@ export { d1Store, type D1Options, type SqlDatabase, type SqlStatement } from "./
 export { kvStore, type KvList, type KvNamespace } from "./kv.ts"
 export { schema, type SqlValue } from "./sql.ts"
 export {
+  postgresStore,
+  postgresSchema,
+  type PostgresClient,
+  type PostgresOptions,
+  type PostgresValue,
+} from "./postgres.ts"
+export {
   sqliteStore,
   type SqliteDatabase,
   type SqliteOptions,

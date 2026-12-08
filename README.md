@@ -130,7 +130,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Format`   | `rss`, `json`, `matter`, `define`                                                                |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed` |
 | `Backend`  | `fallback`, `loadBalancer`                                                                       |
-| `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `schema`, `define`                              |
+| `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
 | `Provider` | `define`, for a source of your own                                                               |
 | `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds                           |
 
@@ -313,6 +313,26 @@ a Workers KV binding, or anything with `get`, `put`, `delete` and `list`. Its ke
 `source/`, `alias/` or `result/`, so a namespace can hold other keys too. KV is eventually
 consistent, so a source can be added again after its alias appears, and a versioned step can run
 once more.
+
+`Store.postgres(query)` keeps the same tables in Postgres, through a function that runs one
+parameterized query and returns its rows, so the package doesn't depend on a driver. Create the
+tables with `Store.postgresSchema`, copied into your migrations or sent as one query without
+parameters (`await sql.unsafe(Store.postgresSchema)` with postgres.js,
+`await pool.query(Store.postgresSchema)` with pg); drivers that send one statement per query, such
+as Neon's HTTP one, need it split. Pass `{ columns, available }` like the SQLite stores' options.
+
+```ts
+import postgres from "postgres"
+
+const sql = postgres(process.env.DATABASE_URL!)
+const store = Store.postgres((text, values) => sql.unsafe(text, values))
+```
+
+| Driver                                                                 | The function to pass                                             |
+| ---------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| [postgres.js](https://github.com/porsager/postgres)                    | `(text, values) => sql.unsafe(text, values)`                     |
+| [pg](https://node-postgres.com)                                        | `(text, values) => pool.query(text, values).then((r) => r.rows)` |
+| [Neon serverless](https://neon.tech/docs/serverless/serverless-driver) | `(text, values) => sql.query(text, values)`                      |
 
 For anything else, `Store.define()` takes six async functions: `getAlias`, `putAlias`,
 `getSource`, `putSource`, `getResults` and `putResults`.

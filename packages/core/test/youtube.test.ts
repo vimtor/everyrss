@@ -615,6 +615,50 @@ test("A channel ID still resolves through its feed when YouTube answers with a c
   expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
 })
 
+test("A captcha on a channel's page and no feed fail upstream, not as a missing channel", async () => {
+  const { http } = fakeHttp((url) =>
+    url.pathname.startsWith("/channel/") ? reply("", 429) : undefined,
+  )
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
+  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", channelId)))
+  expect(error._tag).toBe("UpstreamError")
+})
+
+test("Feeds that answer 404 for a channel or playlist that exists fail upstream, so a fallback moves on", async () => {
+  const state = { feeds: true }
+  const { http } = fakeHttp((url) => {
+    if (url.pathname === "/@3blue1brown") return reply(channelPage)
+    if (url.pathname === "/playlist") return reply(playlistPage("Essence of linear algebra"))
+    if (url.pathname === "/feeds/videos.xml")
+      return state.feeds ? reply(playlist([{ id: "long", day: 1 }])) : reply("", 404)
+    return undefined
+  })
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
+  const channel = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
+  const list = await Effect.runPromise(engine.open("youtube", playlistId))
+  state.feeds = false
+  for (const source of [channel, list])
+    expect(await Effect.runPromise(Effect.flip(engine.refresh(source)))).toMatchObject({
+      _tag: "UpstreamError",
+    })
+})
+
+test("A channel that never posted to the lists asked for is an empty feed, as its own feed says", async () => {
+  const { http, requests } = fakeHttp((url) => {
+    if (url.pathname === "/@3blue1brown") return reply(channelPage)
+    if (url.searchParams.get("channel_id") === channelId) return reply(playlist([]))
+    return undefined
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeRSS({ lists: ["live"] }), rss()],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
+  expect(source.items).toEqual([])
+  expect(requests.filter((request) => request.includes("/feeds/"))).toHaveLength(2)
+})
+
 /** The Data API's videos.list with contentDetails and liveStreamingDetails, for `durations()`. */
 const contentDetails = (
   url: URL,

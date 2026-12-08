@@ -107,3 +107,18 @@ test("Unchanged episodes come back as 304 through their ETag, and the feed stays
   expect(state.conditional).toEqual([undefined, '"v1"'])
   expect(second.feed).toEqual(first.feed)
 })
+
+test("Refused credentials fail upstream, not as a missing show", async () => {
+  const { http } = fakeHttp((url) =>
+    url.host === "accounts.spotify.com"
+      ? reply(JSON.stringify({ error: "invalid_client" }), 400)
+      : undefined,
+  )
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [spotifyAPI({ clientId: "id", clientSecret: "wrong" }), rss()],
+  })
+  const result = await Effect.runPromise(Effect.result(engine.open("spotify", showId)))
+  expect(result).toMatchObject({ failure: { _tag: "UpstreamError" } })
+})

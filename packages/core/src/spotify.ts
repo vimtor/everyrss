@@ -63,6 +63,9 @@ export function spotifyAPI(options: SpotifyOptions) {
         "content-type": "application/x-www-form-urlencoded",
       },
     )
+    // A refused client is no reason to say the show is missing, which would stop a fallback.
+    if (response.status === 400 || response.status === 401)
+      return yield* new UpstreamError({ message: "Spotify refused the client credentials" })
     if (response.status !== 200) return yield* failure(response, now)
     const result = yield* Schema.decodeEffect(Token)(response.text).pipe(
       Effect.mapError(() => new UpstreamError({ message: "Spotify returned an invalid token" })),

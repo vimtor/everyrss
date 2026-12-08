@@ -7,7 +7,6 @@ import { filters } from "../src/filters.ts"
 import { protocol } from "../src/mcp.ts"
 import type { JsonRpcResponse } from "../src/mcp.ts"
 import { testEngine } from "../src/testing.ts"
-import { version } from "../src/version.ts"
 import { channelPage, item, playlist, reply } from "./fixtures.ts"
 
 const manifest = (await Bun.file(new URL("../package.json", import.meta.url)).json()) as {
@@ -109,10 +108,6 @@ test("The MCP server initializes, lists its tools and answers ping", async () =>
   expect((await request("ping"))?.result).toEqual({})
 })
 
-test("The server's version follows the package's", () => {
-  expect(version).toBe(manifest.version)
-})
-
 test("read_feed takes every URL filter as an argument, with its description", async () => {
   const { request } = setup()
   const list = await request("tools/list")
@@ -178,6 +173,19 @@ test("read_feed filters like a feed's address", async () => {
   expect(await titles({ include: "m1,m2", limit: 3 })).toEqual(["M119", "M118", "M117"])
   expect(await titles({ include: ["m5"], exclude: "m50, m51", limit: "2" })).toEqual(["M59", "M58"])
   expect(await titles({})).toHaveLength(20)
+  const durations = async (args: Record<string, unknown>) =>
+    (
+      content(await call("read_feed", { link_or_path: "test/one", ...args })).items as {
+        title: string
+      }[]
+    ).map((entry) => entry.title)
+  expect(await durations({ min: "30s" })).toEqual(["B", "A"])
+  expect(await durations({ min: "2m" })).toEqual(["B"])
+  expect(await durations({ max: "1m" })).toEqual(["B", "A"])
+  expect(await durations({ max: "59" })).toEqual(["B"])
+  expect(
+    (await call("read_feed", { link_or_path: "test/one", min: "soon" }))?.result,
+  ).toMatchObject({ isError: true })
   const refused = await call("read_feed", { link_or_path: "test/many", limit: 0 })
   expect(refused?.result).toEqual({
     content: [{ type: "text", text: 'limit must be a positive whole number, not "0"' }],

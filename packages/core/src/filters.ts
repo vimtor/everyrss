@@ -74,6 +74,8 @@ const lasting = (keep: (item: Item) => boolean) => (feed: Feed) => ({
 /** Keeps the items at least this long, and those whose duration is unknown. */
 const min: Filter = {
   name: "min",
+  description:
+    "A duration such as 90, 90s, 10m or 1h30m: keeps the items at least this long, and those whose duration is unknown.",
   parse: (value) =>
     span("min", value).pipe(
       Effect.map((seconds) => lasting((item) => withinDuration(item, seconds, undefined))),
@@ -83,6 +85,8 @@ const min: Filter = {
 /** Keeps the items at most this long, and those whose duration is unknown. */
 const max: Filter = {
   name: "max",
+  description:
+    "A duration such as 90, 90s, 10m or 1h30m: keeps the items at most this long, and those whose duration is unknown.",
   parse: (value) =>
     span("max", value).pipe(
       Effect.map((seconds) => lasting((item) => withinDuration(item, undefined, seconds))),

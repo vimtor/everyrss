@@ -375,28 +375,48 @@ function docs(request: Request, html = docsPage, markdown = docsMarkdown) {
   })
 }
 
+/** Cron runs start every minute; a run stops starting refreshes after this long. */
+const refreshBudget = 45_000
+/** How long a run holds the sources it claimed, in case it dies before handing them back. */
+const refreshLease = 15 * 60_000
+
 const refresh = (env: Bindings) =>
   Effect.gen(function* () {
     const { database, engine } = instance(env)
     const now = yield* Clock.currentTimeMillis
-    const due = yield* database.due(now, Number(env.REFRESH_BATCH))
+    const due = yield* database.due(now, Number(env.REFRESH_BATCH), refreshLease)
     const results = yield* Effect.forEach(
       due,
       (source) =>
-        engine.refresh(source).pipe(
-          Effect.matchEffect({
-            onFailure: (error) =>
-              database
-                .failed(source.id, source.failures, error.message, now)
-                .pipe(Effect.as(`${source.provider}/${source.key}: ${error.message}`)),
-            onSuccess: () => Effect.succeed(null),
-          }),
-        ),
-      { concurrency: 6 },
+        Effect.gen(function* () {
+          // Leave what's left to the next run rather than overlap it.
+          if ((yield* Clock.currentTimeMillis) - now > refreshBudget)
+            return { _tag: "skipped", id: source.id } as const
+          return yield* engine.refresh(source).pipe(
+            Effect.matchEffect({
+              onFailure: (error) =>
+                database.failed(source.id, source.failures, error.message, now).pipe(
+                  Effect.as({
+                    _tag: "failed",
+                    error: `${source.provider}/${source.key}: ${error.message}`,
+                  } as const),
+                ),
+              onSuccess: () => Effect.succeed({ _tag: "refreshed" } as const),
+            }),
+          )
+        }),
+      // Workers keep six connections open at once; a few more keep them busy between fetches.
+      { concurrency: 10 },
     )
+    const skipped = results.flatMap((result) => (result._tag === "skipped" ? [result.id] : []))
+    yield* database.release(skipped, yield* Clock.currentTimeMillis)
     yield* database.evict(now - 30 * day)
-    return { due: due.length, errors: results.filter((result) => result !== null) }
-  }).pipe(Effect.orElseSucceed(() => ({ due: 0, errors: ["refresh did not run"] })))
+    return {
+      due: due.length - skipped.length,
+      skipped: skipped.length,
+      errors: results.flatMap((result) => (result._tag === "failed" ? [result.error] : [])),
+    }
+  }).pipe(Effect.orElseSucceed(() => ({ due: 0, skipped: 0, errors: ["refresh did not run"] })))
 
 // Workers Logs indexes the fields of JSON lines, so each request and refresh writes one.
 const Cf = Schema.Struct({ country: Schema.String })
@@ -416,6 +436,7 @@ interface RequestLog {
 interface RefreshLog {
   readonly event: "refresh"
   readonly due: number
+  readonly skipped: number
   readonly failed: number
   readonly errors: readonly string[]
 }
@@ -527,8 +548,9 @@ export default {
   async scheduled(_controller, env, context) {
     context.waitUntil(
       Effect.runPromise(refresh(env)).then(
-        ({ due, errors }) =>
-          due > 0 && write({ event: "refresh", due, failed: errors.length, errors }),
+        ({ due, skipped, errors }) =>
+          due + skipped > 0 &&
+          write({ event: "refresh", due, skipped, failed: errors.length, errors }),
       ),
     )
   },

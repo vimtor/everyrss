@@ -125,14 +125,17 @@ export function hosting(db: D1Database) {
       Effect.flatMap(rows(Count, "counts")),
       Effect.map((result) => result[0]?.count ?? 0),
     ),
-    /** Sources whose refresh is due, with how many times in a row they failed. */
-    due: Effect.fn("hosting.due")(function* (now: number, limit: number) {
-      const due = yield* run("list due sources", () =>
+    /** Sources whose refresh is due, with how many times in a row they failed. Claims them for
+     * `lease` ms, so a run that's still going when the next one starts doesn't refresh them twice. */
+    due: Effect.fn("hosting.due")(function* (now: number, limit: number, lease: number) {
+      const due = yield* run("claim due sources", () =>
         db
           .prepare(
-            "SELECT id, failures FROM sources WHERE blocked = 0 AND refresh_at <= ? ORDER BY refresh_at LIMIT ?",
+            `UPDATE sources SET refresh_at = ? WHERE id IN (
+              SELECT id FROM sources WHERE blocked = 0 AND refresh_at <= ? ORDER BY refresh_at LIMIT ?
+            ) RETURNING id, failures`,
           )
-          .bind(now, limit)
+          .bind(now + lease, now, limit)
           .all(),
       ).pipe(Effect.flatMap(rows(Due, "schedules")))
       const sources = yield* Effect.forEach(due, ({ id, failures }) =>
@@ -143,6 +146,17 @@ export function hosting(db: D1Database) {
       )
       return sources.flat()
     }),
+    /** Hands claimed sources a run had no time for back to the next one. */
+    release: (ids: readonly string[], now: number) =>
+      ids.length === 0
+        ? Effect.void
+        : run("release unrefreshed sources", () =>
+            db.batch(
+              ids.map((id) =>
+                db.prepare("UPDATE sources SET refresh_at = ? WHERE id = ?").bind(now, id),
+              ),
+            ),
+          ).pipe(Effect.asVoid),
     /** Keep the feed as it was and try again later, backing off up to a day. */
     failed: (id: string, failures: number, error: string, now: number) =>
       run("record a failure", () =>

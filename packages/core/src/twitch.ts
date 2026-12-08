@@ -89,6 +89,84 @@ const Clips = Schema.Struct({
     }),
   ),
 })
+/** The Client-Id twitch.tv's own pages send, which needs no secret. */
+const webClientId = "kimne78kx3ncx6brgo4mv6wki5h1ko"
+const GqlRequest = Schema.fromJsonString(
+  Schema.Struct({
+    query: Schema.String,
+    variables: Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])),
+  }),
+)
+const encodeGqlRequest = Schema.encodeSync(GqlRequest)
+const GqlReply = Schema.fromJsonString(
+  Schema.Struct({
+    // Twitch answers 200 with errors and partial data, such as a failed integrity check.
+    errors: Schema.optionalKey(Schema.Array(Schema.Struct({ message: Schema.String }))),
+    data: Schema.optionalKey(Schema.NullOr(Schema.Struct({ user: Schema.Unknown }))),
+  }),
+)
+const GqlUser = Schema.Struct({
+  id: Schema.String,
+  login: Schema.String,
+  displayName: Schema.String,
+  profileImageURL: Schema.NullOr(Schema.String),
+})
+const GqlVideo = Schema.Struct({
+  id: Schema.String,
+  title: Schema.NullOr(Schema.String),
+  description: Schema.NullOr(Schema.String),
+  createdAt: Schema.DateTimeUtcFromString,
+  publishedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
+  lengthSeconds: Schema.Finite,
+  previewThumbnailURL: Schema.String,
+  broadcastType: Schema.String,
+  language: Schema.NullOr(Schema.String),
+  owner: Schema.NullOr(Schema.Struct({ displayName: Schema.String })),
+})
+const GqlClip = Schema.Struct({
+  slug: Schema.String,
+  title: Schema.String,
+  createdAt: Schema.DateTimeUtcFromString,
+  duration: Schema.Finite,
+  language: Schema.NullOr(Schema.String),
+  thumbnailURL: Schema.String,
+  curator: Schema.NullOr(Schema.Struct({ displayName: Schema.String })),
+  broadcaster: Schema.NullOr(Schema.Struct({ displayName: Schema.String })),
+})
+const connection = <A>(node: Schema.Codec<A, unknown>) =>
+  Schema.Struct({ edges: Schema.Array(Schema.Struct({ node: Schema.NullOr(node) })) })
+const GqlChannel = Schema.Struct({
+  archives: connection(GqlVideo),
+  highlights: Schema.optionalKey(connection(GqlVideo)),
+  clips: Schema.optionalKey(connection(GqlClip)),
+})
+const userQuery = `query ($login: String!) {
+  user(login: $login) { id login displayName profileImageURL(width: 300) }
+}`
+// The same lists, sizes and order as Helix: 50 newest past broadcasts and highlights, and the 50
+// most viewed clips of all time.
+const videosQuery = `query ($id: ID!, $highlights: Boolean!, $clips: Boolean!) {
+  user(id: $id) {
+    archives: videos(first: 50, type: ARCHIVE, sort: TIME) { edges { node { ...video } } }
+    highlights: videos(first: 50, type: HIGHLIGHT, sort: TIME) @include(if: $highlights) {
+      edges { node { ...video } }
+    }
+    clips(first: 50, criteria: { period: ALL_TIME, sort: VIEWS_DESC }) @include(if: $clips) {
+      edges {
+        node {
+          slug title createdAt duration language thumbnailURL
+          curator { displayName }
+          broadcaster { displayName }
+        }
+      }
+    }
+  }
+}
+fragment video on Video {
+  id title description createdAt publishedAt lengthSeconds previewThumbnailURL broadcastType
+  language owner { displayName }
+}`
+
 const Token = Schema.fromJsonString(
   Schema.Struct({ access_token: Schema.String, expires_in: Schema.Finite }),
 )
@@ -96,11 +174,14 @@ const Token = Schema.fromJsonString(
 /** What to fetch besides a channel's past broadcasts. */
 export type TwitchExtra = "highlights" | "clips"
 
-export interface TwitchOptions {
-  readonly clientId: string
-  readonly clientSecret: string
+export interface TwitchGQLOptions {
   /** Also fetch highlights or clips. Default: neither. */
   readonly include?: readonly TwitchExtra[]
+}
+
+export interface TwitchOptions extends TwitchGQLOptions {
+  readonly clientId: string
+  readonly clientSecret: string
 }
 
 const reference = (url: URL) => {
@@ -360,4 +441,112 @@ export function twitchAPI(options: TwitchOptions) {
     }),
   }
   return definePlugin({ id: "twitch-api", providers: [provider] })
+}
+
+/**
+ * Twitch channels through the GraphQL API twitch.tv's own pages use, with no key. Items match
+ * `twitchAPI()`'s, apart from clip thumbnails, which Twitch serves from another address here, so
+ * clips the feed already has stay as they were. It's not an official API and can change.
+ */
+export function twitchGQL(options: TwitchGQLOptions = {}) {
+  /** The query's `user`, or null for a channel Twitch doesn't have. */
+  const query = Effect.fn("twitchGQL.query")(function* (
+    query: string,
+    variables: Record<string, string | boolean>,
+    context: PluginContext,
+  ) {
+    const response = yield* context.http.post(
+      "https://gql.twitch.tv/gql",
+      encodeGqlRequest({ query, variables }),
+      { "client-id": webClientId, "content-type": "application/json" },
+    )
+    if (response.status === 429)
+      return yield* new RateLimited({
+        message: "Twitch is limiting requests",
+        retryAfter: retryAfter(response.headers["retry-after"], yield* context.now),
+      })
+    // A refused Client-Id or query is Twitch's doing, never a missing channel.
+    if (response.status !== 200)
+      return yield* new UpstreamError({
+        message: `Twitch's GraphQL API returned ${response.status}`,
+      })
+    const reply = yield* Schema.decodeEffect(GqlReply)(response.text).pipe(
+      Effect.mapError(
+        () => new UpstreamError({ message: "Twitch's GraphQL API returned unexpected data" }),
+      ),
+    )
+    const error = reply.errors?.[0]
+    if (error !== undefined)
+      return yield* new UpstreamError({ message: `Twitch's GraphQL API failed: ${error.message}` })
+    if (reply.data === undefined || reply.data === null)
+      return yield* new UpstreamError({ message: "Twitch's GraphQL API returned no data" })
+    return reply.data.user
+  })
+
+  const decode = <A>(schema: Schema.Codec<A, unknown>, user: unknown) =>
+    Schema.decodeUnknownEffect(schema)(user).pipe(
+      Effect.mapError(
+        () => new UpstreamError({ message: "Twitch's GraphQL API returned unexpected data" }),
+      ),
+    )
+
+  const provider: Provider = {
+    ...twitchLinks,
+    resolve: Effect.fn("twitchGQL.resolve")(function* (url, context) {
+      const login = reference(url)
+      if (login === undefined) return yield* new NotFound({ message: "Not a Twitch channel link" })
+      const found = yield* query(userQuery, { login }, context)
+      if (found === null) return yield* new NotFound({ message: "Channel not found on Twitch" })
+      const user = yield* decode(GqlUser, found)
+      return channelSource({
+        id: user.id,
+        login: user.login,
+        name: user.displayName,
+        image: user.profileImageURL ?? "",
+      })
+    }),
+    fetch: Effect.fn("twitchGQL.fetch")(function* (source, context) {
+      const include = new Set(options.include ?? [])
+      const found = yield* query(
+        videosQuery,
+        { id: source.key, highlights: include.has("highlights"), clips: include.has("clips") },
+        context,
+      )
+      if (found === null) return yield* new NotFound({ message: "Channel not found on Twitch" })
+      const channel = yield* decode(GqlChannel, found)
+      const nodes = <A>(
+        list: { readonly edges: readonly { readonly node: A | null }[] } | undefined,
+      ) => (list?.edges ?? []).flatMap((edge) => (edge.node === null ? [] : [edge.node]))
+      const videos = [...nodes(channel.archives), ...nodes(channel.highlights)].map((video) =>
+        videoItem({
+          id: video.id,
+          title: video.title ?? "",
+          description: video.description ?? "",
+          channel: video.owner?.displayName ?? source.name,
+          publishedAt: video.publishedAt ?? video.createdAt,
+          seconds: video.lengthSeconds,
+          thumbnail: video.previewThumbnailURL,
+          type: video.broadcastType.toLowerCase(),
+          language: video.language,
+        }),
+      )
+      const known = new Set(source.items.map((item) => item.key))
+      const clips = nodes(channel.clips)
+        .map((clip) =>
+          clipItem({
+            slug: clip.slug,
+            title: clip.title,
+            creator: clip.curator?.displayName ?? "",
+            channel: clip.broadcaster?.displayName ?? source.name,
+            createdAt: clip.createdAt,
+            seconds: clip.duration,
+            thumbnail: clip.thumbnailURL,
+            language: clip.language,
+          }),
+        )
+        .filter((clip) => !known.has(clip.key))
+      return { items: [...videos, ...clips] }
+    }),
+  }
+  return definePlugin({ id: "twitch-gql", providers: [provider] })
 }

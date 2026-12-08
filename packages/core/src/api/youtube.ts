@@ -5,6 +5,7 @@ export {
   hideUpcoming,
   transcripts,
   youtubeAPI as dataAPI,
+  youtubePage as page,
   youtubeRSS as rss,
   type DurationsOptions,
   type HideLiveStreamsOptions,
@@ -12,5 +13,6 @@ export {
   type TranscriptsOptions,
   type YouTubeAPIOptions as DataAPIOptions,
   type YouTubeList as List,
+  type YouTubePageOptions as PageOptions,
   type YouTubeRSSOptions as RSSOptions,
 } from "../youtube.ts"

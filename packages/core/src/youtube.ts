@@ -26,6 +26,7 @@ export {
   type DurationsOptions,
   type YouTubeAPIOptions,
 } from "./youtube-api.ts"
+export { youtubePage, type YouTubePageOptions } from "./youtube-page.ts"
 export { transcripts, type TranscriptsOptions } from "./youtube-transcripts.ts"
 export type { YouTubeList } from "./youtube-shared.ts"
 

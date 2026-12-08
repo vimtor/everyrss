@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util"
 import { Effect } from "effect"
+import { applePodcasts } from "./apple.ts"
 import { createEngine } from "./engine.ts"
 import { defineFeed } from "./plugin-core.ts"
 import { atom, ical, json, markdown, matter, rss } from "./formats.ts"
@@ -11,8 +12,8 @@ import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "./youtube.t
 
 const help = `Usage: everyrss <url> [more urls] [options]
 
-Print the feed for a YouTube channel or playlist, a Spotify show or a Twitch channel. Give several
-links to merge them into one feed.
+Print the feed for a YouTube channel or playlist, a Spotify show, an Apple Podcasts show or a Twitch
+channel. Give several links to merge them into one feed.
 
 Options:
   --format <file>  rss.xml (default), feed.json, feed.md, matter.xml, calendar.ics or atom.xml
@@ -83,6 +84,7 @@ export async function main(
         : youtubeRSS(),
       ...(spotifyCredentials ? [spotifyAPI(spotifyCredentials)] : []),
       ...(twitchCredentials ? [twitchAPI(twitchCredentials)] : []),
+      applePodcasts(),
       ...(values.shorts ? [] : [hideShorts()]),
       ...(values.live ? [] : [hideLiveStreams()]),
       ...(links.length > 1

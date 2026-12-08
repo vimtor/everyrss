@@ -1,5 +1,6 @@
 import { Clock, Effect, Option, Schema } from "effect"
 import {
+  ApplePodcasts,
   Backend,
   Engine,
   Format,
@@ -30,7 +31,7 @@ const day = 86_400_000
 const cacheControl = "public, max-age=900, stale-while-revalidate=3600"
 const notFoundCache = "public, max-age=300"
 
-const usage = `everyrss turns YouTube channels and playlists, and Spotify shows, into feeds.
+const usage = `everyrss turns YouTube channels and playlists, and podcasts, into feeds.
 
   https://everyrss.com/youtube/@3blue1brown              RSS, long-form videos only
   https://everyrss.com/youtube/@3blue1brown/feed.json    JSON Feed
@@ -41,7 +42,8 @@ const usage = `everyrss turns YouTube channels and playlists, and Spotify shows,
   https://everyrss.com/youtube/@3blue1brown?limit=10     the newest 10 items
   https://everyrss.com/youtube/{playlist ID}             a playlist's videos
   https://everyrss.com/spotify/{show ID}                 a show's latest episodes
-  https://everyrss.com/{any YouTube or Spotify link}     redirects to its feed
+  https://everyrss.com/apple/{show ID}                   a podcast's latest episodes
+  https://everyrss.com/{any supported link}              redirects to its feed
 
 Add ?include=word1,word2 to keep items, ?exclude=word1,word2 to drop them, or both.
 
@@ -77,6 +79,7 @@ function setup(env: Bindings) {
             }),
           ]
         : []),
+      ApplePodcasts.api(),
       YouTube.hideShorts(),
       YouTube.hideLiveStreams(),
       Format.rss(),
@@ -234,7 +237,7 @@ async function locate(request: Request, env: Bindings, link: string) {
 
 // everyrss.com/https://www.youtube.com/@3blue1brown, and the same without the scheme.
 const prefixed =
-  /^\/(?:https?:\/\/?|(?:www\.|m\.|music\.)?youtube\.com\/|youtu\.be\/|open\.spotify\.com\/|(?:www\.|m\.)?twitch\.tv\/)/
+  /^\/(?:https?:\/\/?|(?:www\.|m\.|music\.)?youtube\.com\/|youtu\.be\/|open\.spotify\.com\/|(?:www\.)?podcasts\.apple\.com\/|(?:www\.|m\.)?twitch\.tv\/)/
 
 const immutable = "public, max-age=31536000, immutable"
 const daily = "public, max-age=86400"
@@ -318,7 +321,10 @@ function log(request: Request, response: Response) {
   const agent = request.headers.get("user-agent") ?? ""
   const segments = url.pathname.slice(1).split("/")
   const provider =
-    segments[0] === "youtube" || segments[0] === "spotify" || segments[0] === "twitch"
+    segments[0] === "youtube" ||
+    segments[0] === "spotify" ||
+    segments[0] === "apple" ||
+    segments[0] === "twitch"
       ? segments[0]
       : undefined
   const subscribers = /(\d+)\s+(?:subscribers|readers)/i.exec(agent)?.[1]

@@ -50,7 +50,19 @@ interface RssOptions {
   readonly summary?: boolean
 }
 
+const Enclosure = Schema.Struct({
+  url: Schema.String,
+  type: Schema.optionalKey(Schema.String),
+  // RSS feeds give the length as text, other providers as a number.
+  length: Schema.optionalKey(Schema.Union([Schema.String, Schema.Finite])),
+})
+
+/** An audio enclosure a provider stores under `item.metadata.enclosure`. */
+const enclosure = (item: Item) =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Enclosure)(item.metadata.enclosure))
+
 function rssItem(item: Item, options: RssOptions) {
+  const audio = enclosure(item)
   return {
     title: cdata(item.title),
     link: text(item.url),
@@ -59,6 +71,14 @@ function rssItem(item: Item, options: RssOptions) {
     description: cdata(html(options.summary ? summary(item.description) : item.description)),
     "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
     "itunes:duration": knownDuration(item.duration) ? clock(item.duration) : undefined,
+    enclosure:
+      audio === undefined
+        ? undefined
+        : {
+            "@_url": text(audio.url),
+            ...(audio.type === undefined ? {} : { "@_type": text(audio.type) }),
+            ...(audio.length === undefined ? {} : { "@_length": text(String(audio.length)) }),
+          },
   }
 }
 
@@ -363,16 +383,6 @@ export const ical = (options: FormatOptions = {}) =>
 
 const iso = (value: number) => DateTime.formatIso(DateTime.makeUnsafe(value))
 
-const Enclosure = Schema.Struct({
-  url: Schema.String,
-  type: Schema.optionalKey(Schema.String),
-  length: Schema.optionalKey(Schema.Finite),
-})
-
-/** An audio enclosure a provider stores under `item.metadata.enclosure`. */
-const enclosure = (item: Item) =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(Enclosure)(item.metadata.enclosure))
-
 function atomEntry(item: Item) {
   const audio = enclosure(item)
   const links = [
@@ -384,7 +394,7 @@ function atomEntry(item: Item) {
             "@_rel": "enclosure",
             "@_type": text(audio.type ?? "audio/mpeg"),
             "@_href": text(audio.url),
-            ...(audio.length === undefined ? {} : { "@_length": String(audio.length) }),
+            ...(audio.length === undefined ? {} : { "@_length": text(String(audio.length)) }),
           },
         ]),
   ]

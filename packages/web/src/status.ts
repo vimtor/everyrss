@@ -281,9 +281,7 @@ export function statusPage(status: Status) {
     </style>
   </head>
   <body>
-    <pre><a class="home" href="/"><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span></a> <span class="dim">/status</span>
-
-unlisted, not indexed. rebuilt at most once a minute from the live database.</pre>
+    <pre><a class="home" href="/"><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span></a> <span class="dim">/status</span></pre>
 
     <section>
       <pre>${signal}  <span class="dim">last refresh ${last === null ? "never" : `${age(last, now)}, ${clock(last)}`}</span></pre>

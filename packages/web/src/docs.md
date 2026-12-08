@@ -152,6 +152,9 @@ the oldest is the oldest of those, not a source's first ever. unknown parameters
 `min`, `max` or `since` that isn't a duration, an `order` other than `newest` or `oldest`, or a
 `limit` that isn't a positive whole number, is an `InvalidInput` (`400`).
 
+if you cache feeds by address yourself, key them with `Server.filterQuery(url.searchParams)`: the
+filters in a fixed order and nothing else, so `?x=1` can't skip your cache.
+
 ## feed
 
 `Feed.define({ id, title, sources, steps, limit, description, link, image })` merges sources into one

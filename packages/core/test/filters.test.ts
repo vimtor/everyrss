@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { InvalidInput } from "../src/errors.ts"
-import { read } from "../src/filters.ts"
+import { filterQuery, read } from "../src/filters.ts"
 import type { Feed, Item } from "../src/schema.ts"
 import { item } from "./fixtures.ts"
 
@@ -121,4 +121,13 @@ test("Unknown parameters are ignored and the known ones round-trip for the self 
   )
   expect(query.search).toBe("?include=a%2Cb&min=90&max=1h&since=7d&order=oldest&limit=2")
   expect((await Effect.runPromise(read(new URLSearchParams("")))).search).toBe("")
+})
+
+test("filterQuery writes the filters in a fixed order and drops other parameters", () => {
+  expect(filterQuery(new URLSearchParams("limit=5&v=123&include=a,b"))).toBe(
+    "?include=a%2Cb&limit=5",
+  )
+  expect(filterQuery(new URLSearchParams("include=a%2Cb&limit=5"))).toBe("?include=a%2Cb&limit=5")
+  expect(filterQuery(new URLSearchParams("v=123&utm_source=x"))).toBe("")
+  expect(filterQuery(new URLSearchParams(""))).toBe("")
 })

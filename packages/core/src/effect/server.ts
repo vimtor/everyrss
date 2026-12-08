@@ -6,6 +6,7 @@ import { mcpHandler } from "../mcp.ts"
 import type { McpOptions } from "../mcp.ts"
 
 export type { HandlerOptions as Options } from "../handler.ts"
+export { filterQuery } from "../filters.ts"
 export type { McpOptions } from "../mcp.ts"
 
 /**

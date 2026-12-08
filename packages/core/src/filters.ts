@@ -161,6 +161,20 @@ const limit: Filter = {
  */
 export const filters: readonly Filter[] = [include, exclude, min, max, since, order, limit]
 
+/**
+ * The filters in a query string, in a fixed order and without parameters no filter reads, such as
+ * `?include=a,b&limit=10`, or "" for none. The same feed gets the same address, for cache keys.
+ */
+export const filterQuery = (search: URLSearchParams) => {
+  const canonical = new URLSearchParams()
+  for (const filter of filters) {
+    const value = search.get(filter.name)
+    if (value !== null) canonical.set(filter.name, value)
+  }
+  const text = canonical.toString()
+  return text === "" ? "" : `?${text}`
+}
+
 /** A request's filters, ready to apply, and how to write them back into a feed's address. */
 export interface Query {
   readonly apply: Apply
@@ -172,15 +186,12 @@ export interface Query {
 export const read = (search: URLSearchParams): Effect.Effect<Query, InvalidInput> =>
   Effect.gen(function* () {
     const applied: Apply[] = []
-    const canonical = new URLSearchParams()
     for (const filter of filters) {
       const value = search.get(filter.name)
-      if (value === null) continue
-      applied.push(yield* filter.parse(value))
-      canonical.set(filter.name, value)
+      if (value !== null) applied.push(yield* filter.parse(value))
     }
     return {
       apply: (feed: Feed) => applied.reduce((current, next) => next(current), feed),
-      search: applied.length === 0 ? "" : `?${canonical.toString()}`,
+      search: filterQuery(search),
     }
   })

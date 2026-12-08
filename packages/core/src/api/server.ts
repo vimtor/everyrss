@@ -6,6 +6,7 @@ import type { McpOptions as EffectMcpOptions } from "../mcp.ts"
 import type { Engine } from "../promise-engine.ts"
 
 export type { HandlerOptions as Options } from "../handler.ts"
+export { filterQuery } from "../filters.ts"
 
 /**
  * A Fetch handler serving an engine's feeds, for Bun, Deno, Node, Cloudflare Workers, Hono and

@@ -84,7 +84,7 @@ https://everyrss.com/youtube/3blue1brown?order=oldest&limit=10
 
 - Feeds refresh about once an hour and may be cached for 15 minutes.
 - Adding a channel, playlist or show nobody has used yet is limited per IP address. Reading feeds
-  that exist isn't.
+  is only limited against abuse, at 1,000 uncached requests a minute per IP address.
 - Feeds nobody reads for 30 days are removed, and come back the next time someone opens them.
 - Errors: `404` unknown channel, playlist or show, `429` too many new feeds (see `Retry-After`),
   `503` new feeds paused or at capacity. Feeds that already exist keep working.
@@ -238,7 +238,8 @@ It serves `/{provider}/{ref}` (`/youtube/3blue1brown`, `/youtube/3blue1brown/fee
 to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching, and `filters`, which lets
 readers add [the filters](#filters), such as `?include=` and `?limit=`, to feed addresses (off by
-default).
+default). If you cache feeds by address yourself, key them with `Server.filterQuery(url.searchParams)`:
+the filters in a fixed order and nothing else, so `?x=1` can't skip your cache.
 
 `Server.mcp(engine)` is a Fetch handler for MCP clients, the one behind everyrss.com/mcp: MCP's
 Streamable HTTP transport without sessions, with the `find_feed` and `read_feed` tools. Mount it at a

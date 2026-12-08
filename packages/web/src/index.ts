@@ -203,8 +203,9 @@ async function feed(
   segments: readonly string[],
 ) {
   const url = new URL(request.url)
-  // Each query string is its own variant, so filtered feeds don't overwrite each other.
-  const cacheKey = new Request(url.origin + url.pathname + url.search)
+  // Each set of filters is its own variant, so filtered feeds don't overwrite each other. Other
+  // parameters change nothing, so they can't skip the cache.
+  const cacheKey = new Request(url.origin + url.pathname + Server.filterQuery(url.searchParams))
   const [provider = "", ref = "", file] = segments.map((segment) => decodeURIComponent(segment))
   const { database, engine } = instance(env)
   const live = engine.live(file)

@@ -15,7 +15,7 @@ import {
   playlistRef,
   playlistUrl,
   videoId,
-  videoUrl,
+  videoItem,
   youtubeLinks,
 } from "./youtube-shared.ts"
 import type { YouTubeList } from "./youtube-shared.ts"
@@ -139,7 +139,7 @@ const statusOf = (video: Video) =>
       ? video.snippet.liveBroadcastContent
       : "none"
 
-const videoItem = (video: Video, kind: string): Item => {
+const toItem = (video: Video, kind: string): Item => {
   const status = statusOf(video)
   const language = video.snippet.defaultAudioLanguage ?? video.snippet.defaultLanguage
   // Upcoming premieres and streams start when they were scheduled, not when their page was made.
@@ -147,28 +147,20 @@ const videoItem = (video: Video, kind: string): Item => {
     status === "live" || status === "upcoming"
       ? video.liveStreamingDetails?.scheduledStartTime
       : undefined
-  return {
-    key: `youtube:${video.id}`,
-    url: videoUrl(video.id, kind === "short" ? "shorts" : "videos"),
+  return videoItem({
+    id: video.id,
     title: video.snippet.title,
     description: video.snippet.description ?? "",
     author: video.snippet.channelTitle,
     publishedAt: DateTime.toEpochMillis(video.snippet.publishedAt),
     duration:
       status === "live" || status === "upcoming" ? null : duration(video.contentDetails?.duration),
-    image: image(video.snippet.thumbnails) ?? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg`,
+    image: image(video.snippet.thumbnails),
     kind,
-    metadata: {
-      youtube: {
-        videoId: video.id,
-        liveStatus: status,
-        ...(scheduled === undefined
-          ? {}
-          : { scheduledStartTime: DateTime.toEpochMillis(scheduled) }),
-      },
-    },
+    liveStatus: status,
+    ...(scheduled === undefined ? {} : { scheduledStartTime: DateTime.toEpochMillis(scheduled) }),
     ...(language === undefined ? {} : { language }),
-  }
+  })
 }
 
 /** Playlists don't sit in a Shorts list, so Shorts are the videos of three minutes or less. */
@@ -364,7 +356,7 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
     const found = yield* details(ids, context)
     const items = ids.flatMap((id): Item[] => {
       const video = found.get(id)
-      return video ? [videoItem(video, playlistKind(video))] : []
+      return video ? [toItem(video, playlistKind(video))] : []
     })
     const removed = ids.filter((id) => !found.has(id)).map((id) => `youtube:${id}`)
     return { items, removed }
@@ -392,7 +384,7 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
         if (!video) return []
         const list = listed.get(id)
         const kind = list ? kinds[list] : (previous.get(`youtube:${id}`)?.kind ?? "video")
-        return [videoItem(video, kind)]
+        return [toItem(video, kind)]
       })
       const removed = ids.filter((id) => !found.has(id)).map((id) => `youtube:${id}`)
       return items[0] ? { items, removed, name: items[0].author } : { items, removed }

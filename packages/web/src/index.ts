@@ -70,12 +70,17 @@ function setup(env: Bindings) {
     store: database.store,
     plugins: [
       // Public feeds first; the API only when YouTube refuses them, such as with its captcha.
+      // YouTube's own pages last: servers get its captcha there first, and they're unofficial.
       env.YOUTUBE_API_KEY
         ? Backend.fallback([
             YouTube.rss({ lists: ["videos"] }),
             YouTube.dataAPI({ apiKey: env.YOUTUBE_API_KEY, lists: ["videos"] }),
+            YouTube.page({ lists: ["videos"] }),
           ])
-        : YouTube.rss({ lists: ["videos"] }),
+        : Backend.fallback([
+            YouTube.rss({ lists: ["videos"] }),
+            YouTube.page({ lists: ["videos"] }),
+          ]),
       // The Web API first; the embed page, with only each show's newest episode, when it fails.
       env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
         ? Backend.fallback([

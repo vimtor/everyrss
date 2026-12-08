@@ -48,23 +48,23 @@ await engine.render(science, "feed.json", selfUrl)
 everything comes from `everyrss` as a namespace per concept. methods return promises, and failures
 reject with [everyrss errors](#errors) you can check with `instanceof`.
 
-| Namespace       | What's there                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| `Engine`        | `create`                                                                                          |
-| `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http         |
-| `Feed`          | `define`, for your own feeds of several sources                                                   |
-| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`     |
-| `Spotify`       | `api`, `embed`                                                                                    |
-| `ApplePodcasts` | `api`, `page`                                                                                     |
-| `Twitch`        | `api`, `gql`                                                                                      |
-| `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                     |
-| `Filter`        | `items`, `duration`, `language`, `duplicates`                                                     |
-| `Transform`     | `items`, `feed`, `chapters`                                                                       |
-| `Step`          | `define`, for a step of your own                                                                  |
-| `Backend`       | `fallback`, `loadBalancer`                                                                        |
-| `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
-| `Provider`      | `define`, for a source of your own                                                                |
-| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                            |
+| Namespace       | What's there                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| `Engine`        | `create`                                                                                              |
+| `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http             |
+| `Feed`          | `define`, for your own feeds of several sources                                                       |
+| `YouTube`       | `rss`, `dataAPI`, `page`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts` |
+| `Spotify`       | `api`, `embed`                                                                                        |
+| `ApplePodcasts` | `api`, `page`                                                                                         |
+| `Twitch`        | `api`, `gql`                                                                                          |
+| `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                         |
+| `Filter`        | `items`, `duration`, `language`, `duplicates`                                                         |
+| `Transform`     | `items`, `feed`, `chapters`                                                                           |
+| `Step`          | `define`, for a step of your own                                                                      |
+| `Backend`       | `fallback`, `loadBalancer`                                                                            |
+| `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`     |
+| `Provider`      | `define`, for a source of your own                                                                    |
+| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                                |
 
 [`everyrss/ai`](#ai) has steps that ask an ai model about each item,
 [`everyrss/testing`](#everyrss-testing) has fake http for plugin tests, and
@@ -182,23 +182,48 @@ when the same episode is in several sources, add `Filter.duplicates()` to `steps
 
 ## youtube
 
-two providers, so you choose how to reach youtube. both serve the same `/youtube/…` feeds.
+three providers, so you choose how to reach youtube. all serve the same `/youtube/…` feeds.
 
 ```ts
 YouTube.rss() // public feeds, no key, the latest 15 videos per list
 YouTube.dataAPI({ apiKey }) // the data api, 50 per list, with durations and live status
+YouTube.page() // youtube's own pages, no key, with durations and live status; best as a fallback
 YouTube.rss({ lists: ["videos"] }) // long-form videos only, in fewer requests
 ```
 
-playlists work with both: `/youtube/{playlist ID}` serves a playlist's videos. `YouTube.rss()`
+playlists work with all three: `/youtube/{playlist ID}` serves a playlist's videos. `YouTube.rss()`
 tells shorts by their `/shorts/` links, `YouTube.dataAPI()` by a duration of three minutes or
-less; only the data api knows which items are livestreams.
+less and `YouTube.page()` by what youtube says about each video; the data api and the pages know
+which items are livestreams.
+
+`YouTube.page()` reads a channel's videos, shorts and live tabs, or a playlist's page. the tabs show
+lengths and live badges but no dates ("3 days ago"), so each video a feed doesn't have yet is looked
+up once on the player endpoint youtube's own pages use, for its publication time to the second, its
+description and live status: one request per new video, up to 15 per refresh, from as far down each
+list as a public feed goes. a new feed starts with up to 15 of the newest videos and gains each new
+video from then on; older videos aren't added after the fact. videos a feed already has keep what
+another backend said about them, apart from a length they didn't have and a stream that started or
+ended. members-only videos are left out, as the feeds and the data api leave them out. it isn't an
+official api, so youtube can change it, and servers may get a consent page or a captcha instead,
+which fail upstream so a fallback moves on. it works best as a fallback:
+
+```ts
+import { Backend, YouTube } from "everyrss"
+
+Backend.fallback([YouTube.rss(), YouTube.dataAPI({ apiKey }), YouTube.page()])
+```
+
+items are the same whichever backend made them: key, link, title, description, author, kind and date
+match to the second. the feeds have no durations, and the backends point at different thumbnail
+sizes or hosts. everyrss.com falls back to the pages after the data api, and right after the feeds
+where it has no key.
 
 `YouTube.hideShorts()` drops shorts; `{ unknown: "drop" }` also drops youtube items it can't
 classify. `YouTube.hideUpcoming()` drops premieres and streams that haven't started, until they do.
 `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
 `{ replays: "keep" }` keeps the recordings. both need to know an item's live status: the data api
-says it, and with `YouTube.rss()`, so does `YouTube.durations()` installed before them.
+and `YouTube.page()` say it, and with `YouTube.rss()`, so does `YouTube.durations()` installed
+before them.
 
 ```ts
 import { Engine, Format, Store, YouTube } from "everyrss"

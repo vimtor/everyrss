@@ -9,5 +9,6 @@ export const defineFeed = (step: FeedStep) => definePlugin({ id: step.id, feedSt
 
 export { language, type LanguageOptions } from "../language.ts"
 export { filter, transform, transformFeed } from "../promise-plugin.ts"
+export { durationStep as duration } from "../plugin-core.ts"
 export type { FeedStep, Step } from "../promise-plugin.ts"
-export type { StepOptions as Options } from "../plugin-core.ts"
+export type { DurationOptions, StepOptions as Options } from "../plugin-core.ts"

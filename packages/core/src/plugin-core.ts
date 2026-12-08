@@ -1,4 +1,5 @@
 import { Effect } from "effect"
+import { InvalidInput } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
 import type { Http } from "./http.ts"
 import type { Feed, Item, Source, StoredSource } from "./schema.ts"
@@ -146,3 +147,63 @@ export const feedStepPlugin = (
 /** A filter with a synchronous predicate, for built-in plugins such as `hideShorts()`. */
 export const keepIf = (id: string, keep: (item: Item, source: Source) => boolean): Plugin =>
   stepPlugin("filter", { id }, (item, source) => Effect.succeed(keep(item, source) ? item : null))
+
+/** Seconds, or a string such as `"90s"`, `"10m"` or `"1h30m"`. */
+export type DurationSpan = number | string
+
+export interface DurationOptions {
+  /** Shortest duration to keep, inclusive. */
+  readonly min?: DurationSpan
+  /** Longest duration to keep, inclusive. */
+  readonly max?: DurationSpan
+  /** Defaults to `duration`. */
+  readonly id?: string
+  /** Only run for some sources. */
+  readonly appliesTo?: (source: Source) => boolean
+}
+
+const seconds = { s: 1, m: 60, h: 3_600 } as const
+
+const spanSeconds = (value: DurationSpan, name: string) => {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0)
+      throw new InvalidInput({ message: `duration() needs a ${name} of 0 or more` })
+    return value
+  }
+  const trimmed = value.trim().toLowerCase()
+  const parts = [...trimmed.matchAll(/(\d+)([hms])/g)]
+  if (parts.length === 0 || parts.map((part) => part[0]).join("") !== trimmed)
+    throw new InvalidInput({ message: `duration() doesn't understand ${value} as a ${name}` })
+  return parts.reduce(
+    (total, [, amount, unit]) => total + Number(amount) * seconds[unit as keyof typeof seconds],
+    0,
+  )
+}
+
+/** Providers say "unknown" with null, but a plugin that leaves the field out must keep it too. */
+const knownDuration = (duration: Item["duration"]): duration is number =>
+  typeof duration === "number" && Number.isFinite(duration)
+
+const withinDuration = (item: Item, min: number | undefined, max: number | undefined) =>
+  !knownDuration(item.duration) ||
+  ((min === undefined || item.duration >= min * 1000) &&
+    (max === undefined || item.duration <= max * 1000))
+
+/**
+ * Keeps items whose duration is between `min` and `max`, such as episodes of 10 to 60 minutes.
+ * Items with no known duration are kept. Both bounds are in seconds or strings like `"10m"`.
+ */
+export function durationStep(options: DurationOptions = {}): Plugin {
+  const min = options.min === undefined ? undefined : spanSeconds(options.min, "min")
+  const max = options.max === undefined ? undefined : spanSeconds(options.max, "max")
+  if (min === undefined && max === undefined)
+    throw new InvalidInput({ message: "duration() needs a min or a max" })
+  if (min !== undefined && max !== undefined && min > max)
+    throw new InvalidInput({ message: "duration() needs a min no longer than its max" })
+  const id = options.id ?? "duration"
+  const settings: StepOptions =
+    options.appliesTo === undefined ? { id } : { id, appliesTo: options.appliesTo }
+  return stepPlugin("duration", settings, (item) =>
+    Effect.succeed(withinDuration(item, min, max) ? item : null),
+  )
+}

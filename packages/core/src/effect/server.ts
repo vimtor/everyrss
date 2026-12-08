@@ -2,8 +2,11 @@ import type { Effect } from "effect"
 import type { Engine } from "../engine.ts"
 import { handler as effectHandler } from "../handler.ts"
 import type { HandlerOptions } from "../handler.ts"
+import { mcpHandler } from "../mcp.ts"
+import type { McpOptions } from "../mcp.ts"
 
 export type { HandlerOptions as Options } from "../handler.ts"
+export type { McpOptions } from "../mcp.ts"
 
 /**
  * Serves an Effect engine's feeds: give it a `Request`, get an Effect of the `Response`.
@@ -19,3 +22,13 @@ export const handler = (
   engine: Engine,
   options: HandlerOptions = {},
 ): ((request: Request) => Effect.Effect<Response>) => effectHandler(engine, options)
+
+/**
+ * Serves MCP clients, such as at `/mcp`: MCP's Streamable HTTP transport, without sessions. Its
+ * tools are `find_feed` and `read_feed`. `beforeCall` and `beforeCreate` get each request, for
+ * limits.
+ */
+export const mcp = (
+  engine: Engine,
+  options: McpOptions = {},
+): ((request: Request) => Effect.Effect<Response>) => mcpHandler(engine, options)

@@ -127,6 +127,7 @@ test("The CLI takes exactly one link", async () => {
     const result = await main([flag], {}, fetch)
     expect(result.code).toBe(0)
     expect(result.output).toStartWith("Usage: everyrss <link> [options]\n")
+    expect(result.output).not.toContain("mcp")
   }
   const unknown = await main(["youtube.com/@a", "--shorts"], {}, fetch)
   expect(unknown.code).toBe(1)

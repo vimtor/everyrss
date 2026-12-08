@@ -84,6 +84,44 @@ https://everyrss.com/youtube/3blue1brown?include=math,ai&limit=20
 
 To report abuse or ask for a feed to be taken down, open an issue.
 
+### MCP server
+
+Add `https://everyrss.com/mcp` as a remote MCP server, so an assistant can find and read feeds:
+
+| Tool        | What it does                                                                     |
+| ----------- | -------------------------------------------------------------------------------- |
+| `find_feed` | Finds a link's feed path and its everyrss.com URL in every format                |
+| `read_feed` | Returns a feed's latest items as compact JSON, with the same [filters](#filters) |
+
+Claude Code:
+
+```sh
+claude mcp add --transport http everyrss https://everyrss.com/mcp
+```
+
+Or in `.mcp.json` at the project root:
+
+```json
+{
+  "mcpServers": {
+    "everyrss": { "type": "http", "url": "https://everyrss.com/mcp" }
+  }
+}
+```
+
+OpenCode, in `opencode.json`:
+
+```json
+{
+  "mcp": {
+    "everyrss": { "type": "remote", "url": "https://everyrss.com/mcp" }
+  }
+}
+```
+
+Tool calls count toward the same [limits](#limits) as feeds. To serve your own, mount
+`Server.mcp(engine)` at a path such as `/mcp`.
+
 ## CLI
 
 ```sh
@@ -93,10 +131,10 @@ npx everyrss "youtube.com/playlist?list=PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab"   # 
 npx everyrss open.spotify.com/show/2IqXAVFR4e0Bmyjsdc8QzF --include ai,startups
 ```
 
-`bunx everyrss` and `deno run -A npm:everyrss` work too. The CLI asks everyrss.com for a link's feed and prints it, so it
-needs no keys. It takes one link, `--format` with any format the site serves (`rss.xml` by
-default), and the [filters](#filters) as flags: `--include`, `--exclude`, `--min`, `--max` and
-`--limit`. Errors print the server's message and exit non-zero. To use your own instance, pass
+`bunx everyrss` and `deno run -A npm:everyrss` work too. The CLI asks everyrss.com for a link's
+feed and prints it, so it needs no keys. It takes one link, `--format` with any format the site
+serves (`rss.xml` by default), and the [filters](#filters) as flags: `--include`, `--exclude`,
+`--min`, `--max` and `--limit`. Errors print the server's message and exit non-zero. To use your own instance, pass
 `--server https://feeds.example.com` or set `EVERYRSS_URL`.
 
 ## Build your own feeds
@@ -156,7 +194,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | Namespace       | What's there                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------- |
 | `Engine`        | `create`                                                                                          |
-| `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono                                         |
+| `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono; `mcp`: an MCP server over HTTP         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
 | `YouTube`       | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`, `transcripts`                                  |
 | `Spotify`       | `api`                                                                                             |
@@ -193,6 +231,17 @@ to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minu
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching, and `filters`, which lets
 readers add [the filters](#filters), such as `?include=` and `?limit=`, to feed addresses (off by
 default).
+
+`Server.mcp(engine)` is a Fetch handler for MCP clients, the one behind everyrss.com/mcp: MCP's
+Streamable HTTP transport without sessions, with the `find_feed` and `read_feed` tools. Mount it at a
+path such as `/mcp`. `find_feed` returns URLs on the request's origin, or on `baseUrl`. Requests
+from browsers need their `Origin` in `origins`. `beforeCall` and `beforeCreate` get each request,
+so you can throw to limit tool calls and new sources.
+
+```ts
+const mcp = Server.mcp(engine)
+app.all("/mcp", (c) => mcp(c.req.raw)) // Hono
+```
 
 Complete servers, each a few dozen lines:
 
@@ -532,7 +581,7 @@ import { Engine, Server, Step, Store, YouTube } from "everyrss/effect"
 ```
 
 - `Engine.create()` returns an engine whose methods return Effects with typed errors.
-- `Server.handler()` takes a `Request` and returns an Effect of the `Response`.
+- `Server.handler()` and `Server.mcp()` take a `Request` and return an Effect of the `Response`.
 - `Step`, `Provider` and `Plugin` take Effect callbacks; `Store` is the Effect store interface.
 - `Http.fetch()` builds the HTTP client an Effect engine can take.
 

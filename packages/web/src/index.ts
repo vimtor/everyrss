@@ -5,6 +5,7 @@ import {
   Engine,
   Format,
   RateLimited,
+  Server,
   Spotify,
   Twitch,
   Unavailable,
@@ -50,6 +51,8 @@ const usage = `everyrss turns YouTube channels and playlists, and podcasts, into
 Add ?include=word1,word2 to keep items, ?exclude=word1,word2 to drop them, or both.
 Add ?min=10m or ?max=1h30m to keep items by duration; items with no known duration stay.
 
+MCP server for assistants: https://everyrss.com/mcp
+
 Source and self-hosting: https://github.com/vimtor/everyrss
 `
 
@@ -93,7 +96,12 @@ function setup(env: Bindings) {
       Format.atom(),
     ],
   })
-  return { database, engine }
+  // Tool calls count as reads, and a read_feed that adds a channel or show is a new feed.
+  const mcp = Server.mcp(engine, {
+    beforeCall: (request) => limit(env.READS, ipOf(request), "requests"),
+    beforeCreate: (request) => beforeCreate(env, database, ipOf(request)),
+  })
+  return { database, engine, mcp }
 }
 
 // One engine per isolate. It holds configuration only, so requests share nothing else.
@@ -128,6 +136,8 @@ function failure(error: EveryRssError) {
       return text(error.message, 500)
   }
 }
+
+const ipOf = (request: Request) => request.headers.get("cf-connecting-ip") ?? "unknown"
 
 const respond = (effect: Effect.Effect<Response, EveryRssError>) =>
   Effect.runPromise(Effect.match(effect, { onFailure: failure, onSuccess: (response) => response }))
@@ -191,7 +201,7 @@ async function feed(
     restored.headers.set("cache-control", cached.status === 404 ? notFoundCache : cacheControl)
     return notModified(request, restored)
   }
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
+  const ip = ipOf(request)
   const response = await respond(
     Effect.gen(function* () {
       yield* limit(env.READS, ip, "requests")
@@ -254,7 +264,7 @@ async function status(request: Request, env: Bindings, context: ExecutionContext
 /** Redirects any link to its feed, or answers `{ path }` to clients that ask for JSON, like the home page. */
 async function locate(request: Request, env: Bindings, link: string) {
   const { engine } = instance(env)
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown"
+  const ip = ipOf(request)
   const json = request.headers.get("accept")?.includes("application/json") === true
   // Finding a link's feed adds nothing, so it counts as a read; opening the feed may add a source.
   const response = await respond(
@@ -368,7 +378,7 @@ const refresh = (env: Bindings) =>
 const Cf = Schema.Struct({ country: Schema.String })
 
 interface RequestLog {
-  readonly event: "home" | "feed" | "locate" | "other"
+  readonly event: "home" | "feed" | "locate" | "mcp" | "other"
   readonly path: string
   readonly provider: string | undefined
   readonly format: string | undefined
@@ -394,6 +404,7 @@ const write = (line: RequestLog | RefreshLog) => {
 
 function kind(url: URL, provider: string | undefined): RequestLog["event"] {
   if (provider) return "feed"
+  if (url.pathname === "/mcp") return "mcp"
   if (prefixed.test(url.pathname) || url.searchParams.has("url")) return "locate"
   return url.pathname === "/" ? "home" : "other"
 }
@@ -427,8 +438,10 @@ function log(request: Request, response: Response) {
 }
 
 async function route(request: Request, env: Bindings, context: ExecutionContext) {
-  if (request.method !== "GET" && request.method !== "HEAD") return text("Method not allowed", 405)
   const url = new URL(request.url)
+  // MCP clients POST here, and it answers other methods itself. Its answers are never cached.
+  if (url.pathname === "/mcp") return Effect.runPromise(instance(env).mcp(request))
+  if (request.method !== "GET" && request.method !== "HEAD") return text("Method not allowed", 405)
   if (url.pathname === "/health") return text("ok", 200)
   if (url.pathname === "/docs/" || url.pathname === "/status/")
     return new Response(null, {

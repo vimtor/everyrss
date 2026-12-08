@@ -51,7 +51,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | Namespace       | What's there                                                                                      |
 | --------------- | ------------------------------------------------------------------------------------------------- |
 | `Engine`        | `create`                                                                                          |
-| `Server`        | `handler`, a fetch handler for bun, workers, node or hono                                         |
+| `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
 | `YouTube`       | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`, `transcripts`                                  |
 | `Spotify`       | `api`                                                                                             |
@@ -475,6 +475,37 @@ link, `--format` with any format the site serves (`rss.xml` by default), and the
 npx everyrss youtube.com/@3blue1brown --format feed.json --limit 10
 ```
 
+## mcp
+
+add `https://everyrss.com/mcp` as a remote mcp server, so an assistant can find and read feeds. it
+has two tools: `find_feed` (a link's feed path and its everyrss.com url in every format) and
+`read_feed` (a feed's latest items as compact json, with the same [filters](#filters) as feed
+addresses).
+
+claude code:
+
+```sh
+claude mcp add --transport http everyrss https://everyrss.com/mcp
+```
+
+or in `.mcp.json`:
+
+```json
+{ "mcpServers": { "everyrss": { "type": "http", "url": "https://everyrss.com/mcp" } } }
+```
+
+opencode, in `opencode.json`:
+
+```json
+{ "mcp": { "everyrss": { "type": "remote", "url": "https://everyrss.com/mcp" } } }
+```
+
+to serve your own, mount `Server.mcp(engine, { baseUrl, origins, refreshAfter, beforeCall, beforeCreate })`
+at a path such as `/mcp`: a fetch handler for mcp's streamable http transport, without sessions.
+`find_feed` returns urls on the request's origin, or on `baseUrl`; browsers need their `Origin` in
+`origins`; `beforeCall` and `beforeCreate` get each request, so you can throw to limit tool calls
+and new sources.
+
 ## everyrss/effect
 
 everything above uses promises, so you don't need effect to use everyrss. the engine is written with
@@ -491,7 +522,7 @@ export default { fetch: (request: Request) => Effect.runPromise(serve(request)) 
 ```
 
 - `Engine.create()` returns an engine whose methods return effects with typed errors.
-- `Server.handler()` takes a `Request` and returns an effect of the `Response`.
+- `Server.handler()` and `Server.mcp()` take a `Request` and return an effect of the `Response`.
 - `Step`, `Provider` and `Plugin` take effect callbacks; `Store` is the effect store interface.
 - `Http.fetch()` builds the http client an effect engine can take.
 

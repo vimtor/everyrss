@@ -109,7 +109,7 @@ const languageOf = (item: Item) => {
 export const language = (options: LanguageOptions) => {
   const allowed = new Set(options.allow.map(primary).filter((code) => code.length > 0))
   if (allowed.size === 0)
-    throw new InvalidInput({ message: "language() needs at least one language" })
+    throw new InvalidInput({ message: "Filter.language() needs at least one language" })
   return keepIf("language", (item) => {
     const found = languageOf(item)
     return found === undefined || allowed.has(primary(found))

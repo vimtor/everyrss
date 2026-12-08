@@ -118,7 +118,9 @@ const providerOf = (item: Item) => {
 export const dedupe = (options: DuplicatesOptions = {}): Plugin => {
   const window = options.window ?? 3 * day
   if (!Number.isFinite(window) || window < 0)
-    throw new InvalidInput({ message: "dedupe() needs a window of 0 or more milliseconds" })
+    throw new InvalidInput({
+      message: "Filter.duplicates() needs a window of 0 or more milliseconds",
+    })
   const prefer = options.prefer ?? []
   const rank = (item: Item) => {
     const index = prefer.indexOf(providerOf(item))

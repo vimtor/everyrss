@@ -79,6 +79,9 @@ const promiseContext = (context: EffectContext): PluginContext => ({
 
 const call = fromPromise
 
+/** What a failed callback's error names: its step's id, or the function that made it. */
+const named = (made: string, id: string | undefined) => (id === undefined ? made : `Step ${id}`)
+
 const provider = (definition: Provider): EffectProvider => ({
   ...definition,
   resolve: (url, context) =>
@@ -115,7 +118,7 @@ export const filter = (
   options: StepOptions = {},
 ) =>
   stepPlugin("filter", options, (item, source) =>
-    call(`Step ${options.id ?? "filter"}`, () => predicate(item, source)).pipe(
+    call(named("Filter.items()", options.id), () => predicate(item, source)).pipe(
       Effect.map((keep) => (keep ? item : null)),
     ),
   )
@@ -126,7 +129,7 @@ export const transform = (
   options: StepOptions = {},
 ) =>
   stepPlugin("transform", options, (item, source) =>
-    call(`Step ${options.id ?? "transform"}`, () => callback(item, source)),
+    call(named("Transform.items()", options.id), () => callback(item, source)),
   )
 
 /**
@@ -142,7 +145,7 @@ export const transformFeed = (
   options: { readonly id?: string } = {},
 ) =>
   feedStepPlugin(options, (items, sources, context) =>
-    call(`Step ${options.id ?? "transform-feed"}`, () =>
+    call(named("Transform.feed()", options.id), () =>
       callback(items, sources, promiseContext(context)),
     ),
   )

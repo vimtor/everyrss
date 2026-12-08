@@ -324,6 +324,25 @@ test("Feed steps get the plugin context, for the engine's HTTP client and clock"
   expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
 })
 
+test("A callback that throws names the function that made its step, or the step's id", async () => {
+  const broken = () => {
+    throw new Error("boom")
+  }
+  for (const [plugin, message] of [
+    [filter(broken), "Filter.items() failed"],
+    [transform(broken), "Transform.items() failed"],
+    [transformFeed(broken), "Transform.feed() failed"],
+    [filter(broken, { id: "mine" }), "Step mine failed"],
+  ] as const) {
+    const { state, engine } = engineWith(plugin)
+    state.upstream = [item("a", 1)]
+    expect(await Effect.runPromise(Effect.flip(engine.open("test", "one")))).toMatchObject({
+      _tag: "UpstreamError",
+      message,
+    })
+  }
+})
+
 test("A custom feed merges its sources newest first, with steps of its own", async () => {
   const { state, plugin } = testProvider()
   const engine = createEngine({

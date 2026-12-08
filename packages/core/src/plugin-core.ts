@@ -203,12 +203,14 @@ export const parseSpan = (value: string): number | undefined => {
 const spanSeconds = (value: DurationSpan, name: string) => {
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value < 0)
-      throw new InvalidInput({ message: `duration() needs a ${name} of 0 or more` })
+      throw new InvalidInput({ message: `Filter.duration() needs a ${name} of 0 or more` })
     return value
   }
   const parsed = parseSpan(value)
   if (parsed === undefined)
-    throw new InvalidInput({ message: `duration() doesn't understand ${value} as a ${name}` })
+    throw new InvalidInput({
+      message: `Filter.duration() doesn't understand ${value} as a ${name}`,
+    })
   return parsed
 }
 
@@ -230,9 +232,9 @@ export function durationStep(options: DurationOptions = {}): Plugin {
   const min = options.min === undefined ? undefined : spanSeconds(options.min, "min")
   const max = options.max === undefined ? undefined : spanSeconds(options.max, "max")
   if (min === undefined && max === undefined)
-    throw new InvalidInput({ message: "duration() needs a min or a max" })
+    throw new InvalidInput({ message: "Filter.duration() needs a min or a max" })
   if (min !== undefined && max !== undefined && min > max)
-    throw new InvalidInput({ message: "duration() needs a min no longer than its max" })
+    throw new InvalidInput({ message: "Filter.duration() needs a min no longer than its max" })
   const id = options.id ?? "duration"
   const settings: StepOptions =
     options.appliesTo === undefined ? { id } : { id, appliesTo: options.appliesTo }

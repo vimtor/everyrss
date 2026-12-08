@@ -363,8 +363,13 @@ its items. The first format installed is the default, served when a feed address
   which podcast apps show, and a list in `feed.md`. A chapters file a podcast links, in
   `podcastChapters` as `{ url, type? }`, becomes a `podcast:chapters` tag in RSS. JSON Feed has both
   under `_everyrss`, with the rest of an item's metadata.
+- Thumbnails and artwork go everywhere a format has a place for them: an item's `image` as
+  `media:thumbnail` and `itunes:image` (which podcast apps read) in RSS, `media:thumbnail` in Atom,
+  `image` in JSON Feed, an image in `feed.md` and an [RFC 7986](https://www.rfc-editor.org/rfc/rfc7986#section-5.10)
+  `IMAGE` in `calendar.ics`. The feed's own image is the RSS `<image>` and `itunes:image`, the Atom
+  and JSON Feed `icon`, and the same in Markdown and iCalendar.
 - `feed.md` is compact Markdown for LLMs and agents: each item becomes a heading with its date, link
-  and duration, and descriptions are plain text.
+  and duration, then its image and chapters, and descriptions are plain text.
 - `calendar.ics` is a calendar to subscribe to: each item is an event that starts when it was
   published and lasts its duration, or an hour when that's unknown. YouTube premieres and upcoming
   livestreams start at their scheduled time, through the Data API.

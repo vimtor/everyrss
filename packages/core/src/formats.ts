@@ -99,6 +99,8 @@ function rssItem(item: Item, options: RssOptions) {
     pubDate: date(item.publishedAt),
     description: cdata(html(options.summary ? summary(item.description) : item.description)),
     "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
+    // Podcast apps read an episode's artwork from here, not from media:thumbnail.
+    "itunes:image": item.image === null ? undefined : { "@_href": text(item.image) },
     "itunes:duration": knownDuration(item.duration) ? clock(item.duration) : undefined,
     enclosure:
       audio === undefined
@@ -135,6 +137,7 @@ function renderRss(feed: Feed, options: RssOptions = {}) {
           feed.image === null
             ? undefined
             : { url: text(feed.image), title: text(feed.title), link },
+        "itunes:image": feed.image === null ? undefined : { "@_href": text(feed.image) },
         generator: "everyrss",
         lastBuildDate: date(buildDate),
         "atom:link": {
@@ -246,6 +249,9 @@ const duration = (value: number) => {
 const autolink = (value: string) =>
   `<${value.replace(/[\s<>]/g, (char) => encodeURIComponent(char))}>`
 
+const picture = (url: string | null, alt: string) =>
+  url === null ? "" : `![${alt.replace(/[[\]\\]/g, "\\$&")}](${autolink(url)})`
+
 const chapterList = (item: Item) =>
   chaptersOf(item)
     // A chapter starts within its first second, so its start rounds down.
@@ -262,6 +268,7 @@ function markdownItem(item: Item) {
   return [
     title === "" ? "" : `## ${title}`,
     meta.join(" · "),
+    picture(item.image, title),
     chapters === "" ? "" : `Chapters:\n\n${chapters}`,
     plain(item.description),
   ]
@@ -274,7 +281,7 @@ function renderMarkdown(feed: Feed) {
   const about = [feed.link === "" ? "" : autolink(feed.link), inline(feed.description)]
     .filter((part) => part !== "")
     .join(" · ")
-  const header = [title === "" ? "" : `# ${title}`, about]
+  const header = [title === "" ? "" : `# ${title}`, about, picture(feed.image, title)]
   const blocks = [...header, ...feed.items.map(markdownItem)].filter((block) => block !== "")
   return blocks.length === 0 ? "" : `${blocks.join("\n\n")}\n`
 }
@@ -356,6 +363,8 @@ function icalEvent(item: Item, stamp: number) {
     `SUMMARY:${escapeText(item.title)}`,
     `URL:${uri(item.url)}`,
     `DESCRIPTION:${escapeText(item.description)}`,
+    // RFC 7986's IMAGE, which calendars that show artwork read.
+    ...(item.image === null ? [] : [`IMAGE;VALUE=URI;DISPLAY=THUMBNAIL:${uri(item.image)}`]),
     "END:VEVENT",
   ]
 }
@@ -371,6 +380,7 @@ function renderIcal(feed: Feed) {
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeText(feed.title)}`,
     `X-WR-CALDESC:${escapeText(feed.description)}`,
+    ...(feed.image === null ? [] : [`IMAGE;VALUE=URI;DISPLAY=BADGE:${uri(feed.image)}`]),
     ...feed.items.flatMap((item) => icalEvent(item, stamp)),
     "END:VCALENDAR",
   ]

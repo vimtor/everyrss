@@ -97,6 +97,31 @@ const withPrefix = (body: string, prefix: string) =>
     .filter((line) => line.startsWith(prefix))
     .map((line) => line.slice(prefix.length))
 
+test("Every format carries item and feed images where it has a place for them", () => {
+  const pictured: Feed = { ...feed, image: "https://example.com/channel.jpg" }
+  const channel = parse(renderRss(pictured))
+  expect(channel["itunes:image"]).toEqual({ "@_href": "https://example.com/channel.jpg" })
+  expect(channel.image.url).toBe("https://example.com/channel.jpg")
+  expect(channel.item[0]["itunes:image"]).toEqual({ "@_href": "https://example.com/thumb.jpg" })
+  expect(channel.item[0]["media:thumbnail"]).toEqual({ "@_url": "https://example.com/thumb.jpg" })
+  expect(channel.item[1]["itunes:image"]).toBeUndefined()
+  expect(parse(matter().formats[0].render(pictured)).item[0]["itunes:image"]).toEqual({
+    "@_href": "https://example.com/thumb.jpg",
+  })
+  expect(parse(renderRss(feed))["itunes:image"]).toBeUndefined()
+
+  const text = markdown().formats[0].render(pictured)
+  expect(text).toContain("![A & B](<https://example.com/channel.jpg>)")
+  // Brackets in the alt text are escaped, and HTML in it stripped like in headings.
+  expect(text).toContain("![Ends with \\]\\]> &](<https://example.com/thumb.jpg>)")
+  expect(text.match(/!\[/g)).toHaveLength(2)
+
+  const body = calendar(pictured)
+  expect(lines(body)).toContain("IMAGE;VALUE=URI;DISPLAY=BADGE:https://example.com/channel.jpg")
+  expect(lines(body)).toContain("IMAGE;VALUE=URI;DISPLAY=THUMBNAIL:https://example.com/thumb.jpg")
+  expect(lines(calendar(feed)).filter((line) => line.startsWith("IMAGE"))).toHaveLength(1)
+})
+
 test("calendar.ics gives every item an event that starts when it published", () => {
   const [format] = ical().formats
   expect(format).toMatchObject({

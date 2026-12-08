@@ -256,7 +256,10 @@ Twitch.api({
 ## format
 
 each format takes `{ limit }` to cap its items. the first format installed is the default, served
-when a feed address has no file name.
+when a feed address has no file name. every format carries each item's `image` and the feed's own
+where it has a place for them: `media:thumbnail` and `itunes:image` in rss, `media:thumbnail` and
+`icon` in atom, `image` and `icon` in json feed, an image in markdown and rfc 7986's `IMAGE` in
+icalendar.
 
 - `Format.rss()`, `rss.xml`: rss 2.0, with `itunes:duration` and an `<enclosure>` for items with
   `metadata.enclosure` (`{ url, type?, length? }`). `metadata.chapters` become

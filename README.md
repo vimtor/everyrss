@@ -227,7 +227,8 @@ readers add `?include=`, `?exclude=` and `?limit=` to feed addresses (off by def
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
 with Hono. [`examples/node`](examples/node) serves those channels, one feed each, from plain
 Node.js with no framework. [`examples/vercel`](examples/vercel) runs the handler on Vercel
-Functions, through one function and a rewrite. [`examples/deno`](examples/deno) is the shortest:
+Functions, through one function and a rewrite. [`examples/nextjs`](examples/nextjs) serves the same
+feeds from a Next.js App Router route handler. [`examples/deno`](examples/deno) is the shortest:
 `Deno.serve(Server.handler(engine))`, with `npm:everyrss`.
 
 ### YouTube
@@ -546,6 +547,7 @@ bun run test
 bun run cli https://www.youtube.com/@3blue1brown
 bun --cwd examples/custom-feed start
 bun --cwd examples/node start
+bun run --cwd examples/nextjs dev
 ```
 
 The SDK docs are unlisted at `/docs`, served from `packages/web/src/docs.md`.

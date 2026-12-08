@@ -524,8 +524,10 @@ import { Engine, Server, Step, Store, YouTube } from "everyrss/effect"
 
 [`packages/web`](packages/web) is everyrss.com: a Cloudflare Worker with D1 built on the package.
 On top of it, it adds what a public instance needs: the landing page, per-IP limits, a cap on
-sources, an hourly cron refresh, an edge cache, takedowns and removing feeds nobody reads. It's a
-fuller example than `examples/custom-feed`, not something you need to run.
+sources, an hourly cron refresh, an edge cache, takedowns and removing feeds nobody reads. It also
+serves an unlisted `/status` page, with `/status.json` beside it, counting sources by provider,
+how many refreshed in the last hour and day, and the feeds that are stale or failing. It's a fuller
+example than `examples/custom-feed`, not something you need to run.
 
 ```sh
 cp packages/web/.dev.vars.example packages/web/.dev.vars   # optional credentials

@@ -18,6 +18,7 @@ import openMonoBold from "../assets/OpenMono-Bold.woff2"
 import openMonoRegular from "../assets/OpenMono-Regular.woff2"
 import { hosting } from "./hosting.ts"
 import landing from "./landing.html"
+import { statusJSON, statusPage } from "./status.ts"
 
 type Bindings = Env & {
   readonly SPOTIFY_CLIENT_ID?: string
@@ -215,6 +216,39 @@ async function feed(
   return notModified(request, response)
 }
 
+const statusCache = "public, max-age=60"
+
+/** /status and /status.json: unlisted and noindex, cached for a minute so a refresh doesn't cost D1 reads. */
+async function status(request: Request, env: Bindings, context: ExecutionContext, json: boolean) {
+  const url = new URL(request.url)
+  const key = new Request(url.origin + (json ? "/status.json" : "/status"))
+  const headers = { "cache-control": statusCache, "x-robots-tag": "noindex" }
+  const cached = await caches.default.match(key)
+  if (cached) {
+    // The zone's browser cache TTL rewrites max-age on cached responses; restore ours.
+    const restored = new Response(cached.body, cached)
+    restored.headers.set("cache-control", statusCache)
+    return restored
+  }
+  const { database } = instance(env)
+  const response = await respond(
+    Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis
+      const data = yield* database.status(now)
+      return json
+        ? new Response(statusJSON(data), {
+            headers: { ...headers, "content-type": "application/json; charset=utf-8" },
+          })
+        : new Response(statusPage(data), {
+            headers: { ...headers, "content-type": "text/html; charset=utf-8" },
+          })
+    }),
+  )
+  response.headers.set("x-robots-tag", "noindex")
+  if (response.ok) context.waitUntil(caches.default.put(key, response.clone()))
+  return response
+}
+
 /** Redirects any link to its feed, or answers `{ path }` to clients that ask for JSON, like the home page. */
 async function locate(request: Request, env: Bindings, link: string) {
   const { engine } = instance(env)
@@ -346,6 +380,8 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
   if (request.method !== "GET" && request.method !== "HEAD") return text("Method not allowed", 405)
   const url = new URL(request.url)
   if (url.pathname === "/health") return text("ok", 200)
+  if (url.pathname === "/status" || url.pathname === "/status.json")
+    return status(request, env, context, url.pathname === "/status.json")
   if (url.pathname === "/") {
     const link = url.searchParams.get("url")
     return link === null ? home(request) : locate(request, env, link)

@@ -3,7 +3,7 @@ import type { Engine } from "./engine.ts"
 import type { EveryRssError } from "./errors.ts"
 import { filters, read as readQuery } from "./filters.ts"
 import type { Feed, Item, StoredSource } from "./schema.ts"
-import { version } from "./version.ts"
+import manifest from "../package.json" with { type: "json" }
 
 // Newest first. A client asking for one of these gets it back; any other version gets the newest.
 const protocolVersions: readonly string[] = ["2025-06-18", "2025-03-26"]
@@ -201,7 +201,7 @@ const tools: readonly Tool[] = [
   },
 ]
 
-/** MCP's JSON-RPC methods over an engine, whatever carries the messages. */
+/** MCP's JSON-RPC methods over an engine, for one request's context. */
 export function protocol(engine: Engine, context: CallContext) {
   const findFeed = (args: Record<string, unknown>) =>
     Effect.gen(function* () {
@@ -270,7 +270,7 @@ export function protocol(engine: Engine, context: CallContext) {
         return Effect.succeed({
           protocolVersion: supported ?? latestProtocolVersion,
           capabilities: { tools: {} },
-          serverInfo: { name: "everyrss", version },
+          serverInfo: { name: "everyrss", version: manifest.version },
         })
       }
       case "ping":
@@ -327,7 +327,7 @@ export function protocol(engine: Engine, context: CallContext) {
     )
   }
 
-  return { tools, request }
+  return { request }
 }
 
 const headers = { "content-type": "application/json", "cache-control": "no-store" }

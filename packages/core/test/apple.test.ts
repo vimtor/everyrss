@@ -187,6 +187,18 @@ test("A feed with no episodes is an empty feed, not an error", async () => {
   expect(source.feed).toEqual([])
 })
 
+test("An episode whose guid changes keeps one item, by its audio file", async () => {
+  const { engine, state } = fixture()
+  const first = await Effect.runPromise(engine.open("apple", showId))
+  state.feed = podcast.replace('<guid isPermaLink="false">ep-1</guid>', "<guid>prx_ep-1</guid>")
+  const next = await Effect.runPromise(engine.refresh(first))
+  expect(next.items.map((item) => item.key)).toEqual([
+    "apple:prx_ep-1",
+    "apple:https://audio.example/0.mp3",
+  ])
+  expect(next.items[0]).toEqual({ ...first.items[0]!, key: "apple:prx_ep-1" })
+})
+
 test("Unchanged feeds come back as 304 through their ETag, and the feed stays as it was", async () => {
   const { engine, state, conditional } = fixture()
   state.etag = '"v1"'

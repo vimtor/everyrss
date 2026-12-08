@@ -169,6 +169,9 @@ interface Episode {
   readonly language: string | undefined
 }
 
+/** The audio file an item carries, which stays with its episode whatever its key. */
+const audioOf = (item: Item) => toEnclosure(item.metadata.enclosure)?.url
+
 /** Items alike from every backend, so the same episode keeps one key and one link. */
 const episodeItem = (show: string, episode: Episode): Item => ({
   key: `apple:${episode.id}`,
@@ -277,10 +280,19 @@ export function applePodcasts() {
           language: text(episode.language)?.trim() || showLanguage,
         })
       })
+      // The same audio under another key is the same episode: feeds sometimes change their guids,
+      // and Apple can know an episode by another guid than its feed does.
+      const keys = new Set(items.map((item) => item.key))
+      const audio = new Set(items.map(audioOf))
+      const removed = source.items
+        .filter((item) => !keys.has(item.key) && audioOf(item) !== undefined)
+        .filter((item) => audio.has(audioOf(item)))
+        .map((item) => item.key)
       const next = response.headers.etag
       return {
         items,
         validators: next === undefined ? {} : { [show.feedUrl]: next },
+        ...(removed.length === 0 ? {} : { removed }),
       }
     }),
   }

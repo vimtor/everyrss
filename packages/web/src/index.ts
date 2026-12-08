@@ -429,6 +429,11 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
   if (request.method !== "GET" && request.method !== "HEAD") return text("Method not allowed", 405)
   const url = new URL(request.url)
   if (url.pathname === "/health") return text("ok", 200)
+  if (url.pathname === "/docs/" || url.pathname === "/status/")
+    return new Response(null, {
+      status: 301,
+      headers: { location: url.pathname.slice(0, -1) + url.search },
+    })
   if (url.pathname === "/status" || url.pathname === "/status.json")
     return status(request, env, context, url.pathname === "/status.json")
   if (url.pathname === "/docs") return docs(request)

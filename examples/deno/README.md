@@ -11,5 +11,6 @@ adapter. `deno.json` points `everyrss` at npm, so the package installs on first 
 `deno task dev` restarts on changes.
 
 Feeds refresh when they're read and more than 15 minutes old. `Store.memory()` forgets them on
-restart; `Store.d1()` keeps them, given a database with D1's interface: Cloudflare D1 itself, or a
-small adapter around `node:sqlite`.
+restart; `Store.sqlite(new DatabaseSync("everyrss.db"))` keeps them in a file with Deno's
+`node:sqlite` (add `--allow-read --allow-write` to the tasks), and `Store.postgres()` in Postgres
+through `npm:postgres`.

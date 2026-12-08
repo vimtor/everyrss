@@ -12,5 +12,5 @@ every channel on its own, as RSS or JSON Feed. Feeds refresh when they're read a
 minutes old.
 
 To run it somewhere else, keep `app`: it's a Fetch handler, so Cloudflare Workers, Deno and Node
-(with `@hono/node-server`) all work. Swap `Store.memory()` for `Store.d1()` to keep feeds between
-restarts.
+(with `@hono/node-server`) all work. Swap `Store.memory()` for `Store.sqlite()`, or
+`Store.d1()` on Workers, to keep feeds between restarts.

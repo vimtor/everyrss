@@ -23,6 +23,15 @@ bun run feed /youtube/@3blue1brown/feed.json
 scales up, its feeds are fetched again; an instance that stays warm keeps them. That's fine for a
 demo, and it costs one upstream request per instance per refresh.
 
-For feeds that persist, swap it for a store backed by a database or KV. `Store.d1()` works with
-Cloudflare D1, libSQL and `bun:sqlite`; `Store.define()` adapts Postgres, Redis or any other KV
-through its six async functions.
+For feeds that persist, swap it for a store backed by a database: functions have no disk to keep
+a SQLite file on. `Store.postgres()` takes any Postgres driver, such as Neon's serverless one:
+
+```ts
+import { neon } from "@neondatabase/serverless"
+
+const sql = neon(process.env.DATABASE_URL!)
+const store = Store.postgres((text, values) => sql.query(text, values))
+```
+
+Create its tables once with `Store.postgresSchema`, split into one statement per query for Neon's
+HTTP driver. `Store.define()` adapts Redis or any other KV through its six async functions.

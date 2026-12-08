@@ -1,7 +1,7 @@
 # everyrss docs
 
-build rss and json feeds from youtube channels, spotify shows and anything else you write a plugin
-for. [everyrss.com](https://everyrss.com) is a free public instance built with this package, and
+build rss, atom and json feeds from youtube channels and playlists, spotify shows, apple podcasts,
+twitch channels and anything else you write a plugin for. [everyrss.com](https://everyrss.com) is a free public instance built with this package, and
 [its code](https://github.com/vimtor/everyrss/tree/main/packages/web) is one example of what you can
 make.
 
@@ -16,13 +16,14 @@ it ships as esm for node, bun, deno and cloudflare workers.
 ## quick start
 
 ```ts
-import { Engine, Feed, Format, Spotify, Step, Store, YouTube } from "everyrss"
+import { ApplePodcasts, Engine, Feed, Format, Spotify, Step, Store, YouTube } from "everyrss"
 
 const engine = Engine.create({
   store: Store.memory(),
   plugins: [
     YouTube.rss(),
     Spotify.api({ clientId, clientSecret }),
+    ApplePodcasts.api(),
     YouTube.hideShorts(),
     Step.filter((item) => !item.title.includes("#ad")),
     Feed.define({
@@ -47,19 +48,24 @@ await engine.render(science, "feed.json", selfUrl)
 everything comes from `everyrss` as a namespace per concept. methods return promises, and failures
 reject with [everyrss errors](#errors) you can check with `instanceof`.
 
-| Namespace  | What's there                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `Engine`   | `create`                                                               |
-| `Server`   | `handler`, a fetch handler for bun, workers, node or hono              |
-| `Feed`     | `define`, for your own feeds of several sources                        |
-| `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                      |
-| `Spotify`  | `api`                                                                  |
-| `Format`   | `rss`, `json`, `matter`, `define`                                      |
-| `Step`     | `filter`, `transform`, `transformFeed`, `define`, `defineFeed`         |
-| `Backend`  | `fallback`, `loadBalancer`                                             |
-| `Store`    | `memory`, `d1` and its `schema`, `define`                              |
-| `Provider` | `define`, for a source of your own                                     |
-| `Plugin`   | `define`, for a plugin with several providers, steps, formats or feeds |
+| Namespace       | What's there                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| `Engine`        | `create`                                                                                          |
+| `Server`        | `handler`, a fetch handler for bun, workers, node or hono                                         |
+| `Feed`          | `define`, for your own feeds of several sources                                                   |
+| `YouTube`       | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`, `transcripts`                                  |
+| `Spotify`       | `api`                                                                                             |
+| `ApplePodcasts` | `api`                                                                                             |
+| `Twitch`        | `api`                                                                                             |
+| `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                     |
+| `Step`          | `filter`, `transform`, `transformFeed`, `duration`, `language`, `dedupe`, `define`, `defineFeed`  |
+| `Backend`       | `fallback`, `loadBalancer`                                                                        |
+| `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
+| `Provider`      | `define`, for a source of your own                                                                |
+| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                            |
+
+[`everyrss/testing`](#everyrss-testing) has fake http for plugin tests, and
+[`everyrss/effect`](#everyrss-effect) the same namespaces for effect programs.
 
 ## engine
 
@@ -86,18 +92,19 @@ const { body, contentType, live } = await engine.render(source, "rss.xml", selfU
 | `locate(link)`                                  | the feed path for any supported link                  |
 | `refresh(source)`                               | fetches a source again and runs its steps             |
 | `feed(id, options)`                             | a custom feed from `Feed.define()`                    |
-| `render(target, file, selfUrl)`                 | one format's body and content type                    |
+| `render(target, file, selfUrl, { query })`      | one format's body and content type                    |
 | `providers`, `formats`, `feeds`                 | what the plugins registered                           |
 | `live(file)`                                    | whether a format renders differently on every request |
 | `effect`                                        | the same engine with Effect values                    |
 
 `maxAge` refreshes a source when its feed is older than that many milliseconds. `beforeCreate` runs
 right before a new source is saved, so you can throw to limit it. without `maxAge`, reads never
-fetch upstream unless a source has never been fetched.
+fetch upstream unless a source has never been fetched. `query` applies a request's
+[filters](#filters) when you serve feeds yourself.
 
 ## server
 
-`Server.handler(engine, { basePath, refreshAfter, maxAge })` turns an engine into a fetch handler, so
+`Server.handler(engine, { basePath, refreshAfter, maxAge, filters })` turns an engine into a fetch handler, so
 it runs on bun, deno, node, cloudflare workers or inside hono:
 
 ```ts
@@ -114,7 +121,25 @@ it serves `/{provider}/{ref}` and `/{provider}/{ref}/{format file}`, such as
 `/youtube/@3blue1brown/feed.json`, `/feeds/{id}` for feeds from `Feed.define()`, and `/?url={link}`,
 which redirects any supported link to its feed. responses carry etags and answer conditional
 requests with `304`. feeds older than `refreshAfter` (15 minutes) refresh when read; readers and
-cdns may cache responses for `maxAge` (900 seconds).
+cdns may cache responses for `maxAge` (900 seconds). `filters: true` lets readers add
+[filters](#filters) to feed addresses (off by default).
+
+examples: [custom-feed](https://github.com/vimtor/everyrss/tree/main/examples/custom-feed) (hono),
+[node](https://github.com/vimtor/everyrss/tree/main/examples/node),
+[deno](https://github.com/vimtor/everyrss/tree/main/examples/deno),
+[vercel](https://github.com/vimtor/everyrss/tree/main/examples/vercel) and
+[nextjs](https://github.com/vimtor/everyrss/tree/main/examples/nextjs).
+
+### filters
+
+| parameter              | what it does                                                         |
+| ---------------------- | -------------------------------------------------------------------- |
+| `?include=word1,word2` | keeps the items whose title or description contains any of the words |
+| `?exclude=word1,word2` | drops the items whose title or description contains any of the words |
+| `?limit=10`            | the newest 10 items, still capped by the format's own limit          |
+
+matching ignores case and is a plain substring. parameters combine in the order above, unknown ones
+are ignored, and a `limit` that isn't a positive whole number is an `InvalidInput` (`400`).
 
 ## feed
 
@@ -136,6 +161,9 @@ Feed.define({
 const feed = await engine.feed("science")
 ```
 
+when the same episode is in several sources, add `Step.dedupe()` to `steps`, such as
+`steps: [Step.dedupe({ prefer: ["spotify"] })]`.
+
 ## youtube
 
 two providers, so you choose how to reach youtube. both serve the same `/youtube/…` feeds.
@@ -145,6 +173,10 @@ YouTube.rss() // public feeds, no key, the latest 15 videos per list
 YouTube.dataAPI({ apiKey }) // the data api, 50 per list, with durations and live status
 YouTube.rss({ lists: ["videos"] }) // long-form videos only, in fewer requests
 ```
+
+playlists work with both: `/youtube/{playlist ID}` serves a playlist's videos. `YouTube.rss()`
+tells shorts by their `/shorts/` links, `YouTube.dataAPI()` by a duration of three minutes or
+less; only the data api knows which items are livestreams.
 
 `YouTube.hideShorts()` drops shorts; `{ unknown: "drop" }` also drops youtube items it can't
 classify. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
@@ -158,6 +190,10 @@ const engine = Engine.create({
   plugins: [YouTube.rss(), YouTube.hideShorts(), YouTube.hideLiveStreams(), Format.rss()],
 })
 ```
+
+`YouTube.transcripts({ freshFor })` appends each video's transcript to its content, from its own
+captions or auto-generated ones. it needs no key, saves each transcript so a video is fetched once,
+and leaves videos without captions as they were. it takes one or two requests per video.
 
 ## spotify
 
@@ -176,14 +212,41 @@ Spotify.api({
 })
 ```
 
+## apple podcasts
+
+`ApplePodcasts.api()` reads a show through apple's public lookup api, then its own public rss feed:
+no key, and both show and episode links work. episodes keep their audio enclosure, duration and the
+feed's language, so feeds play in podcast apps. shows without a public feed are not found.
+
+## twitch
+
+`Twitch.api({ clientId, clientSecret, include })` reads channels through the twitch helix api, with
+an app's client credentials. it lists a channel's past broadcasts; `include: ["highlights", "clips"]`
+fetches those too. `twitch.tv/{login}` and `twitch.tv/{login}/videos` both work.
+
+```ts
+import { Twitch } from "everyrss"
+
+Twitch.api({
+  clientId: process.env.TWITCH_CLIENT_ID!,
+  clientSecret: process.env.TWITCH_CLIENT_SECRET!,
+})
+```
+
 ## format
 
-`Format.rss()`, `Format.json()` and `Format.matter()` each take `{ limit }` to cap their items. the
-first format installed is the default, served when a feed address has no file name.
+each format takes `{ limit }` to cap its items. the first format installed is the default, served
+when a feed address has no file name.
 
-- `rss.xml`: rss 2.0
-- `feed.json`: json feed 1.1, with each item's kind and duration under `_everyrss`
-- `matter.xml`: rss for matter, which only picks up new items when the build date changes
+- `Format.rss()`, `rss.xml`: rss 2.0, with `itunes:duration` and an `<enclosure>` for items with
+  `metadata.enclosure` (`{ url, type?, length? }`)
+- `Format.json()`, `feed.json`: json feed 1.1, with each item's kind and duration under `_everyrss`
+- `Format.atom()`, `atom.xml`: atom 1.0, with enclosures as `rel="enclosure"` links
+- `Format.markdown()`, `feed.md`: compact markdown for llms and agents, with html stripped
+- `Format.ical()`, `calendar.ics`: icalendar, one event per item from its publish date for its
+  duration (an hour when unknown); youtube premieres start at their scheduled time
+- `Format.matter()`, `matter.xml`: rss for matter, which only picks up new items when the build
+  date changes
 
 ```ts
 import { Format } from "everyrss"
@@ -206,7 +269,16 @@ import { Step } from "everyrss"
 Step.filter((item) => item.duration === null || item.duration > 10 * 60_000)
 Step.transform((item) => ({ ...item, title: item.title.trim() }))
 Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
+Step.duration({ min: "10m", max: "2h" }) // seconds, or "90s", "10m", "1h30m"; inclusive
+Step.language({ allow: ["en", "es"] })
+Step.dedupe({ prefer: ["youtube"] }) // the same item from several sources, kept once
 ```
+
+`Step.duration()` keeps items whose provider doesn't report a duration. `Step.language()` uses the
+language a provider reports, or detects it from the title and description; items it can't tell are
+kept. `Step.dedupe()` drops copies with the same link, enclosure or title (published within
+`window`, 3 days by default), keeping the earliest unless `prefer` lists provider ids; use it in a
+custom feed's `steps`.
 
 a version saves each item's result, so expensive checks run once per item. `freshFor` recomputes it
 after that many milliseconds, and `appliesTo` limits a step to some sources.
@@ -244,22 +316,39 @@ and `budget` for the chain (20s).
 
 ## store
 
-`Store.memory()` keeps everything in memory, for scripts and tests. `Store.d1(db)` keeps sources and
-saved step results in sqlite through d1's interface: pass cloudflare d1 directly, or wrap
-`bun:sqlite` or libsql in `prepare`, `bind`, `all`, `run` and `batch`. create its tables with
-`Store.schema`.
+the store keeps sources and saved step results between restarts.
+
+- `Store.memory()`: in memory, for scripts and tests
+- `Store.sqlite(db)`: a `bun:sqlite`, `better-sqlite3` or `node:sqlite` database; creates its
+  tables if they're missing
+- `Store.d1(db)`: cloudflare d1, or anything with `prepare`, `bind`, `all`, `run` and `batch`;
+  create its tables with `Store.schema`
+- `Store.durableObject(ctx.storage.sql)`: a sqlite-backed durable object's storage; run
+  `ctx.storage.sql.exec(Store.schema)` in its constructor
+- `Store.kv(namespace)`: workers kv, or anything with `get`, `put`, `delete` and `list`;
+  eventually consistent
+- `Store.postgres(query)`: postgres through your driver, given a function that runs one
+  parameterized query and returns its rows; create its tables with `Store.postgresSchema`
 
 ```ts
+import { Database } from "bun:sqlite"
+import postgres from "postgres"
 import { Store } from "everyrss"
 
-const store = Store.d1(env.DB, {
+Store.sqlite(new Database("everyrss.db"))
+
+const sql = postgres(process.env.DATABASE_URL!)
+Store.postgres((text, values) => sql.unsafe(text, values))
+
+Store.d1(env.DB, {
   // Extra columns of your own, and a condition for rows still available.
   columns: (source) => ({ insert: { reads: 0 }, update: { reads: 0 } }),
   available: "removed_at IS NULL",
 })
 ```
 
-for anything else, `Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`,
+`Store.sqlite` and `Store.postgres` take the same `{ columns, available }` as `Store.d1`. for anything
+else, `Store.define()` takes six async functions: `getAlias`, `putAlias`, `getSource`,
 `putSource`, `getResults` and `putResults`.
 
 ```ts
@@ -338,13 +427,49 @@ try {
 ```
 
 - `InvalidInput`: the call was wrong, such as a missing option
-- `NotFound`: an unknown provider, format, channel or show
+- `NotFound`: an unknown provider, format, channel, playlist or show
 - `RateLimited`: upstream asked us to wait, with `retryAfter` in milliseconds
 - `Unavailable`: upstream is down or paused
 - `UpstreamError`: upstream answered with something unexpected
 - `StorageError`: the store failed
 
 `retryAfter(header, now)` turns a `Retry-After` header into milliseconds.
+
+## everyrss/testing
+
+`everyrss/testing` answers a provider's http from routes, so tests run without the network:
+
+```ts
+import { Format } from "everyrss"
+import { reply, testEngine } from "everyrss/testing"
+
+const engine = testEngine({
+  plugins: [articles, Format.rss()],
+  routes: [
+    [/example\.com\/news$/, reply("<html>…</html>")],
+    [/example\.com\/missing$/, reply("", 404)],
+  ],
+})
+
+const source = await engine.open("articles", "news")
+expect(engine.requests).toEqual(["GET https://example.com/news"])
+```
+
+a route is a url prefix or regexp and what it answers, or a function that returns a reply or
+`undefined` to try the next one; unanswered requests get a 404. `testEngine()` returns the promise
+engine with `requests`, `store`, `http` and `fetch` added. `fakeHttp(routes)` returns
+`{ http, fetch, requests }`, for an effect engine's `http` or a promise engine's `fetch`.
+
+## mcp
+
+`npx everyrss mcp` serves a local engine to mcp clients over stdio, with three tools: `find_feed`
+(a link's feed path and urls), `read_feed` (a feed's latest items as compact json) and `merge`
+(several feeds' items, newest first). spotify and twitch read their credentials from the server's
+environment.
+
+```json
+{ "mcpServers": { "everyrss": { "command": "npx", "args": ["-y", "everyrss", "mcp"] } } }
+```
 
 ## everyrss/effect
 
@@ -366,7 +491,7 @@ export default { fetch: (request: Request) => Effect.runPromise(serve(request)) 
 - `Step`, `Provider` and `Plugin` take effect callbacks; `Store` is the effect store interface.
 - `Http.fetch()` builds the http client an effect engine can take.
 
-`YouTube`, `Spotify`, `Format`, `Feed` and `Backend` are the same in both.
+`YouTube`, `Spotify`, `ApplePodcasts`, `Twitch`, `Format`, `Feed` and `Backend` are the same in both.
 
 ---
 

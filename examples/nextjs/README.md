@@ -17,5 +17,5 @@ Set `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`, in the environment or in `.
 starting to serve `/spotify/{show ID}` too. Feeds refresh when they're read and more than 15
 minutes old.
 
-`bun run build` and `bun start` run the production server. Swap `Store.memory()` for `Store.d1()`
-to keep feeds between restarts.
+`bun run build` and `bun start` run the production server. Swap `Store.memory()` for `Store.sqlite()`
+or `Store.postgres()` to keep feeds between restarts.

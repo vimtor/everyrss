@@ -129,8 +129,7 @@ OpenCode, in `opencode.json`:
 }
 ```
 
-Spotify needs `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` in the server's environment, and Twitch
-needs `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`.
+Spotify and Twitch need the same credentials as the CLI, in the server's environment.
 `find_feed` returns everyrss.com URLs for each format.
 
 ## Build your own feeds
@@ -203,6 +202,9 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Provider`      | `define`, for a source of your own                                                                |
 | `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                            |
 
+[`everyrss/testing`](#testing-a-provider) has fake HTTP for plugin tests, and
+[`everyrss/effect`](#effect) the same namespaces for Effect programs.
+
 ### Serve them
 
 `Server.handler()` turns an engine into a Fetch handler, so it runs on Bun, Deno, Node, Cloudflare
@@ -224,12 +226,19 @@ to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minu
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching, and `filters`, which lets
 readers add `?include=`, `?exclude=` and `?limit=` to feed addresses (off by default).
 
-[`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
-with Hono. [`examples/node`](examples/node) serves those channels, one feed each, from plain
-Node.js with no framework. [`examples/vercel`](examples/vercel) runs the handler on Vercel
-Functions, through one function and a rewrite. [`examples/nextjs`](examples/nextjs) serves the same
-feeds from a Next.js App Router route handler. [`examples/deno`](examples/deno) is the shortest:
-`Deno.serve(Server.handler(engine))`, with `npm:everyrss`.
+Complete servers, each a few dozen lines:
+
+- [`examples/custom-feed`](examples/custom-feed): three channels in one feed, with Hono.
+- [`examples/node`](examples/node): every channel as its own feed, from plain Node.js with no
+  framework.
+- [`examples/deno`](examples/deno): the shortest, `Deno.serve(Server.handler(engine))` with
+  `npm:everyrss`.
+- [`examples/vercel`](examples/vercel): the handler on Vercel Functions, through one function and a
+  rewrite.
+- [`examples/nextjs`](examples/nextjs): the same feeds from a Next.js App Router route handler.
+
+They keep feeds in `Store.memory()`; swap in a [persistent store](#stores) to keep them between
+restarts.
 
 ### YouTube
 
@@ -285,7 +294,8 @@ with `304 Not Modified` by ETag.
 
 `ApplePodcasts.api()` reads a show through Apple's public lookup API, then its own public RSS feed:
 no key, and both show and episode links work. Episodes keep their audio enclosure, duration and the
-feed's language, so feeds from everyrss play in podcast apps. Shows Apple streams itself, without a public feed, are not found.
+feed's language, so feeds from everyrss play in podcast apps. Shows Apple streams itself, without a
+public feed, are not found.
 
 ### Twitch
 
@@ -297,22 +307,22 @@ and `TWITCH_CLIENT_SECRET` are set.
 
 ### Formats
 
-`Format.rss()`, `Format.json()`, `Format.markdown()`, `Format.matter()`, `Format.ical()` and
-`Format.atom()` each take `{ limit }` to cap their items. `feed.md` is compact Markdown for LLMs and
-agents: each item becomes a heading with its date, link and duration, and descriptions are plain
-text. The first format installed is the default. RSS also writes each item's duration as
-`itunes:duration` when a provider knows it, which podcast apps read, and an item whose metadata has
-an `enclosure` gets an RSS `<enclosure>`, so podcast feeds play. An enclosure is the `Enclosure`
-type: `{ url, type?, length? }`, with `length` in bytes as a number or a string of digits. Add your own with
-`Format.define({ file, contentType, render })`; `file` is the last part of its address, such as
-`podcast.xml`, and `render` gets the feed and returns the body.
+`Format.rss()`, `Format.json()`, `Format.atom()`, `Format.markdown()`, `Format.ical()` and
+`Format.matter()` serve the files in [the table above](#feeds), and each takes `{ limit }` to cap
+its items. The first format installed is the default, served when a feed address has no file name.
 
-`Format.ical()` makes `calendar.ics`, which calendars can subscribe to: each item is an event that
-starts when it was published and lasts its duration, or an hour when that's unknown. YouTube
-premieres and upcoming livestreams start at their scheduled time, through the Data API.
+- RSS writes each item's duration as `itunes:duration` when a provider knows it, which podcast apps
+  read. An item with an `enclosure` in its metadata gets an RSS `<enclosure>`, and an Atom
+  `rel="enclosure"` link, so podcast feeds play. An enclosure is the `Enclosure` type:
+  `{ url, type?, length? }`, with `length` in bytes as a number or a string of digits.
+- `feed.md` is compact Markdown for LLMs and agents: each item becomes a heading with its date, link
+  and duration, and descriptions are plain text.
+- `calendar.ics` is a calendar to subscribe to: each item is an event that starts when it was
+  published and lasts its duration, or an hour when that's unknown. YouTube premieres and upcoming
+  livestreams start at their scheduled time, through the Data API.
 
-`Format.atom()` serves Atom 1.0 at `atom.xml`; items with an audio enclosure under
-`item.metadata.enclosure` become `rel="enclosure"` links.
+Add your own with `Format.define({ file, contentType, render })`; `file` is the last part of its
+address, such as `podcast.xml`, and `render` gets the feed and returns the body.
 
 ### Custom feeds
 
@@ -337,17 +347,18 @@ Feed.define({
 Steps run after every refresh, in order. Return `null` from `Step.transform()` to drop an item.
 
 ```ts
-Step.duration({ min: "10m", max: "2h" }) // items with no duration stay
 Step.filter((item) => item.duration === null || item.duration > 10 * 60_000)
 Step.transform((item) => ({ ...item, title: item.title.trim() }))
 Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
+Step.duration({ min: "10m", max: "2h" })
+Step.language({ allow: ["en", "es"] })
 Step.dedupe({ prefer: ["youtube"] }) // the same item from several sources, kept once
+```
 
-// min and max are in seconds, or strings such as "90s", "10m" or "1h30m", and inclusive.
-// Items whose provider doesn't report a duration are kept.
+A version saves each item's result, so expensive checks run once per item. `freshFor` recomputes it
+after that many milliseconds, and `appliesTo` limits a step to some sources:
 
-// A version saves each item's result, so expensive checks run once per item.
-// freshFor recomputes it after that many milliseconds; appliesTo limits it to some sources.
+```ts
 Step.filter(async (item) => isAboutProgramming(item.title), {
   id: "programming",
   version: "1",
@@ -356,16 +367,24 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
 })
 ```
 
-`Step.language({ allow: ["en", "es"] })` keeps only items in those languages. Items carry a language
-when the provider says it, such as Spotify episodes and YouTube videos from the Data API; otherwise
-everyrss detects it from the title and description, from their writing system and common words. The
-detector only knows a handful of languages, so items whose language it can't tell are kept.
+`Step.duration({ min, max })` keeps items within those durations, inclusive, in seconds or as
+strings such as `"90s"`, `"10m"` or `"1h30m"`. Items whose provider doesn't report a duration
+are kept.
+
+`Step.language({ allow })` keeps only items in those languages. Items carry a language when the
+provider says it, such as Spotify episodes, Apple Podcasts feeds and YouTube videos from the Data
+API; otherwise everyrss detects it from the title and description, from their writing system and
+common words. The detector only knows a handful of languages, so items whose language it can't tell
+are kept.
 
 `Step.dedupe({ window, prefer })` drops items that look like the same one from another source: the
 same link or enclosure (`metadata.enclosure`), or the same title (ignoring case, accents,
 punctuation and suffixes such as `| Podcast`) published within `window` (3 days by default). It
 keeps the earliest published copy, unless `prefer` lists provider ids, most preferred first. Use it
 in a custom feed's `steps`.
+
+`Step.define(step)` and `Step.defineFeed(step)` wrap a step of your own, per item or per feed,
+into a plugin.
 
 ### Fallbacks and load balancing
 
@@ -388,12 +407,22 @@ YouTube.dataAPI(...)])`.
 
 ### Stores
 
-`Store.memory()` keeps everything in memory. `Store.d1(db)` keeps sources and saved step results in
-SQLite through D1's interface: pass Cloudflare D1 directly, or wrap `bun:sqlite` or libSQL in
-`prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`.
+The store keeps sources, their items and saved step results between restarts:
 
-`Store.sqlite(db)` is the same store for self-hosting, with no Cloudflare: pass a `bun:sqlite` or
-`better-sqlite3` database, and it creates its tables if they're missing.
+| Store                      | Where it keeps them                                                   |
+| -------------------------- | --------------------------------------------------------------------- |
+| `Store.memory()`           | In memory, for scripts, tests and demos                               |
+| `Store.sqlite(db)`         | A SQLite file through `bun:sqlite`, `better-sqlite3` or `node:sqlite` |
+| `Store.d1(db)`             | Cloudflare D1, or anything with D1's interface                        |
+| `Store.durableObject(sql)` | A Durable Object's SQLite storage                                     |
+| `Store.kv(namespace)`      | Workers KV, or anything shaped like it                                |
+| `Store.postgres(query)`    | Postgres, through the driver you already use                          |
+| `Store.define(...)`        | Anything else, through six async functions                            |
+
+#### SQLite
+
+`Store.sqlite(db)` is for self-hosting: pass a `bun:sqlite`, `better-sqlite3` or `node:sqlite`
+database, and it creates its tables if they're missing.
 
 ```ts
 import { Database } from "bun:sqlite"
@@ -405,9 +434,15 @@ const engine = Engine.create({
 })
 ```
 
+`Store.d1(db)` is the same store through D1's interface: pass Cloudflare D1 directly, or anything
+with `prepare`, `bind`, `all`, `run` and `batch`. Create its tables with `Store.schema`, in a
+migration.
+
 `Store.d1(db, { columns, available })` and `Store.sqlite(db, { columns, available })` save extra
 columns of your own and hide rows, which is how everyrss.com keeps refresh schedules and takedowns
 in the same table.
+
+#### Durable Objects
 
 `Store.durableObject(sql)` keeps them in a Durable Object's SQLite storage instead, for one object
 per feed or per instance. Pass `ctx.storage.sql` as it is:
@@ -429,18 +464,18 @@ export class Feed extends DurableObject<Env> {
 Only SQLite-backed Durable Objects have `ctx.storage.sql`, so list the class under
 `new_sqlite_classes` in its migration in your Wrangler config, not `new_classes`.
 
+#### KV
+
 `Store.kv(namespace)` keeps the same data in a key-value namespace shaped like Cloudflare KV's: pass
 a Workers KV binding, or anything with `get`, `put`, `delete` and `list`. Its keys start with
 `source/`, `alias/` or `result/`, so a namespace can hold other keys too. KV is eventually
 consistent, so a source can be added again after its alias appears, and a versioned step can run
 once more.
 
+#### Postgres
+
 `Store.postgres(query)` keeps the same tables in Postgres, through a function that runs one
-parameterized query and returns its rows, so the package doesn't depend on a driver. Create the
-tables with `Store.postgresSchema`, copied into your migrations or sent as one query without
-parameters (`await sql.unsafe(Store.postgresSchema)` with postgres.js,
-`await pool.query(Store.postgresSchema)` with pg); drivers that send one statement per query, such
-as Neon's HTTP one, need it split. Pass `{ columns, available }` like the SQLite stores' options.
+parameterized query and returns its rows, so the package doesn't depend on a driver:
 
 ```ts
 import postgres from "postgres"
@@ -454,6 +489,13 @@ const store = Store.postgres((text, values) => sql.unsafe(text, values))
 | [postgres.js](https://github.com/porsager/postgres)                    | `(text, values) => sql.unsafe(text, values)`                     |
 | [pg](https://node-postgres.com)                                        | `(text, values) => pool.query(text, values).then((r) => r.rows)` |
 | [Neon serverless](https://neon.tech/docs/serverless/serverless-driver) | `(text, values) => sql.query(text, values)`                      |
+
+Create the tables with `Store.postgresSchema`, copied into your migrations or sent as one query
+without parameters (`await sql.unsafe(Store.postgresSchema)` with postgres.js,
+`await pool.query(Store.postgresSchema)` with pg); drivers that send one statement per query, such
+as Neon's HTTP one, need it split. Pass `{ columns, available }` like the SQLite stores' options.
+
+#### Your own store
 
 For anything else, `Store.define()` takes six async functions: `getAlias`, `putAlias`,
 `getSource`, `putSource`, `getResults` and `putResults`.
@@ -526,7 +568,8 @@ import { Engine, Server, Step, Store, YouTube } from "everyrss/effect"
 - `Step`, `Provider` and `Plugin` take Effect callbacks; `Store` is the Effect store interface.
 - `Http.fetch()` builds the HTTP client an Effect engine can take.
 
-`YouTube`, `Spotify`, `ApplePodcasts`, `Twitch`, `Format`, `Feed` and `Backend` are the same in both.
+`YouTube`, `Spotify`, `ApplePodcasts`, `Twitch`, `Format`, `Feed` and `Backend` are the same in both,
+and plugins, formats and stores work with either engine.
 
 ## everyrss.com's code
 
@@ -552,9 +595,11 @@ bun run cli https://www.youtube.com/@3blue1brown
 bun --cwd examples/custom-feed start
 bun --cwd examples/node start
 bun run --cwd examples/nextjs dev
+(cd examples/deno && deno task start)
 ```
 
-The SDK docs are unlisted at `/docs`, served from `packages/web/src/docs.md`.
+The SDK docs are unlisted at `/docs` (and `/docs.md`), served from `packages/web/src/docs.md`. Keep
+them in step with this README.
 
 Releases: bump the version in `packages/core/package.json` and push to `main`. GitHub Actions publishes it
 to npm with trusted publishing.

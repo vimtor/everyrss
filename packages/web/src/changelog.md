@@ -2,6 +2,16 @@
 
 what's new in the [everyrss](https://www.npmjs.com/package/everyrss) package and on everyrss.com.
 
+## 0.9.0 · 2026-12-08 13:33 utc
+
+- `?since=7d` keeps the items from the last 7 days, and `?order=oldest` puts the oldest first.
+- chapters: `Step.chapters()` turns "0:00 intro" lines in descriptions and show notes into chapters that podcast apps show. apple podcasts' own chapters come through too.
+- `YouTube.hideUpcoming()` hides premieres until they start. `YouTube.durations()` now also records whether a video is upcoming or live.
+- thumbnails in every format: `itunes:image` in rss, and images in markdown and icalendar.
+- steps can leave a result unsaved with `save`, so it runs again on the next refresh.
+- a guide to writing a plugin in /docs.
+- everyrss.com has /changelog, /llms.txt and /llms-full.txt, and search engines can index it.
+
 ## 0.8.0 · 2026-12-08 10:47 utc
 
 - an mcp server at everyrss.com/mcp, with `find_feed` and `read_feed`. `Server.mcp(engine)` serves your own.

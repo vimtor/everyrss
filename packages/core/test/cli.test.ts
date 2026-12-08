@@ -1,56 +1,134 @@
 import { expect, test } from "bun:test"
 import { main } from "../src/cli.ts"
-import { Engine, Store } from "../src/index.ts"
-import { localPlugins } from "../src/local.ts"
 
-test("everyrss mcp --help prints its usage", async () => {
-  for (const flag of ["--help", "-h"]) {
-    const result = await main(["mcp", flag], {})
-    expect(result.code).toBe(0)
-    expect(result.output).toStartWith("Usage: everyrss mcp\n")
+/** A fetch that answers from routes by URL and records what it was asked for. */
+function server(routes: Record<string, () => Response>) {
+  const requests: string[] = []
+  const fetch = (input: string, init?: RequestInit) => {
+    requests.push(`${new Headers(init?.headers).get("accept") ?? "*/*"} ${input}`)
+    const route = routes[input]
+    return route ? Promise.resolve(route()) : Promise.resolve(new Response("", { status: 404 }))
   }
-  expect((await main(["mcp", "--port", "3000"], {})).code).toBe(1)
-})
+  return { fetch, requests }
+}
 
-test("A local run reads every built-in provider and format", async () => {
-  const engine = Engine.create({
-    store: Store.memory(),
-    plugins: localPlugins({
-      SPOTIFY_CLIENT_ID: "id",
-      SPOTIFY_CLIENT_SECRET: "secret",
-      TWITCH_CLIENT_ID: "id",
-      TWITCH_CLIENT_SECRET: "secret",
-    }),
-    fetch: () => Promise.reject(new Error("No network in tests")),
+const rss = '<?xml version="1.0"?><rss version="2.0"></rss>'
+
+test("A link prints its feed from everyrss.com", async () => {
+  const { fetch, requests } = server({
+    "https://everyrss.com/?url=https%3A%2F%2Fyoutube.com%2F%40mkbhd": () =>
+      Response.json({ path: "youtube/mkbhd" }),
+    "https://everyrss.com/youtube/mkbhd/rss.xml": () => new Response(rss),
   })
-  expect([...engine.formats].sort()).toEqual(
-    ["atom.xml", "calendar.ics", "feed.json", "feed.md", "matter.xml", "rss.xml"].sort(),
-  )
-  const paths = await Promise.all(
-    [
-      "https://www.youtube.com/@3blue1brown",
-      "https://www.youtube.com/playlist?list=PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab",
-      "https://open.spotify.com/show/2IqXAVFR4e0Bmyjsdc8QzF",
-      "https://podcasts.apple.com/us/podcast/the-daily/id1200361736",
-      "https://www.twitch.tv/shroud",
-    ].map((link) => engine.locate(link)),
-  )
-  expect(paths).toEqual([
-    "youtube/3blue1brown",
-    "youtube/PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab",
-    "spotify/2IqXAVFR4e0Bmyjsdc8QzF",
-    "apple/1200361736",
-    "twitch/shroud",
+  expect(await main(["youtube.com/@mkbhd"], {}, fetch)).toEqual({ output: `${rss}\n`, code: 0 })
+  expect(requests).toEqual([
+    "application/json https://everyrss.com/?url=https%3A%2F%2Fyoutube.com%2F%40mkbhd",
+    "*/* https://everyrss.com/youtube/mkbhd/rss.xml",
   ])
 })
 
-test("Twitch is left out without its credentials", async () => {
-  const engine = Engine.create({
-    store: Store.memory(),
-    plugins: localPlugins({}),
-    fetch: () => Promise.reject(new Error("No network in tests")),
+test("The format and filters go to the feed's URL", async () => {
+  const { fetch, requests } = server({
+    "https://feeds.example/?url=https%3A%2F%2Fopen.spotify.com%2Fshow%2Fabc": () =>
+      Response.json({ path: "spotify/abc" }),
+    "https://feeds.example/spotify/abc/feed.json?include=ai%2Cmath&exclude=ads&min=10m&max=1h&limit=3":
+      () => new Response("{}\n"),
   })
-  await expect(engine.locate("https://www.twitch.tv/shroud")).rejects.toThrow(
-    "No provider supports this URL",
+  const result = await main(
+    [
+      "https://open.spotify.com/show/abc",
+      "--format",
+      "feed.json",
+      "--include",
+      "ai,math",
+      "--exclude",
+      "ads",
+      "--min",
+      "10m",
+      "--max",
+      "1h",
+      "--limit",
+      "3",
+    ],
+    { EVERYRSS_URL: "https://feeds.example/" },
+    fetch,
   )
+  expect(result).toEqual({ output: "{}\n", code: 0 })
+  expect(requests).toHaveLength(2)
+})
+
+test("--server wins over EVERYRSS_URL, and a redirect gives the feed's path", async () => {
+  const { fetch } = server({
+    "https://mine.example/feeds/?url=https%3A%2F%2Fyoutube.com%2F%40mkbhd": () =>
+      new Response(null, { status: 302, headers: { location: "/feeds/youtube/mkbhd" } }),
+    "https://mine.example/feeds/youtube/mkbhd/atom.xml": () => new Response("<feed/>"),
+  })
+  const result = await main(
+    ["youtube.com/@mkbhd", "--format", "atom.xml", "--server", "https://mine.example/feeds"],
+    { EVERYRSS_URL: "https://everyrss.com" },
+    fetch,
+  )
+  expect(result).toEqual({ output: "<feed/>\n", code: 0 })
+})
+
+test("Errors print the server's message", async () => {
+  const locate = "https://everyrss.com/?url=https%3A%2F%2Fexample.com%2Fx"
+  const unsupported = server({
+    [locate]: () => Response.json({ error: "No provider supports this URL" }, { status: 404 }),
+  })
+  expect(await main(["example.com/x"], {}, unsupported.fetch)).toEqual({
+    output: "everyrss: No provider supports this URL\n",
+    code: 1,
+  })
+  const missing = server({
+    [locate]: () => Response.json({ path: "youtube/x" }),
+    "https://everyrss.com/youtube/x/rss.xml": () =>
+      new Response("Channel not found on YouTube", { status: 404 }),
+  })
+  expect((await main(["example.com/x"], {}, missing.fetch)).output).toBe(
+    "everyrss: Channel not found on YouTube\n",
+  )
+  const limited = server({
+    [locate]: () => Response.json({ path: "youtube/x" }),
+    "https://everyrss.com/youtube/x/rss.xml": () =>
+      new Response("Too many new feeds; try again in a minute", {
+        status: 429,
+        headers: { "retry-after": "60" },
+      }),
+  })
+  expect((await main(["example.com/x"], {}, limited.fetch)).output).toBe(
+    "everyrss: Too many new feeds; try again in a minute (retry in 60 seconds)\n",
+  )
+  const paused = server({
+    [locate]: () => Response.json({ error: "New feeds are paused." }, { status: 503 }),
+  })
+  expect(await main(["example.com/x"], {}, paused.fetch)).toEqual({
+    output: "everyrss: New feeds are paused.\n",
+    code: 1,
+  })
+})
+
+test("A network error says which server it couldn't reach", async () => {
+  const result = await main(["youtube.com/@mkbhd"], {}, () =>
+    Promise.reject(new TypeError("fetch failed")),
+  )
+  expect(result.code).toBe(1)
+  expect(result.output).toStartWith("everyrss: couldn't reach https://everyrss.com (fetch failed).")
+})
+
+test("The CLI takes exactly one link", async () => {
+  const fetch = () => Promise.reject(new Error("No network in tests"))
+  expect(await main(["youtube.com/@a", "youtube.com/@b"], {}, fetch)).toEqual({
+    output: "everyrss: give one link at a time, not 2\n",
+    code: 1,
+  })
+  expect((await main([], {}, fetch)).code).toBe(1)
+  for (const flag of ["--help", "-h"]) {
+    const result = await main([flag], {}, fetch)
+    expect(result.code).toBe(0)
+    expect(result.output).toStartWith("Usage: everyrss <link> [options]\n")
+  }
+  const unknown = await main(["youtube.com/@a", "--shorts"], {}, fetch)
+  expect(unknown.code).toBe(1)
+  expect(unknown.output).toContain("--shorts")
 })

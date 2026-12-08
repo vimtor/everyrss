@@ -84,53 +84,16 @@ To report abuse or ask for a feed to be taken down, open an issue.
 
 ```sh
 npx everyrss youtube.com/@3blue1brown
-npx everyrss https://youtu.be/aircAruvnKk --format feed.json --shorts
+npx everyrss https://youtu.be/aircAruvnKk --format feed.json --limit 10
 npx everyrss "youtube.com/playlist?list=PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab"   # a playlist
-npx everyrss youtube.com/@veritasium youtube.com/@3blue1brown --title Science   # one merged feed
+npx everyrss open.spotify.com/show/2IqXAVFR4e0Bmyjsdc8QzF --include ai,startups
 ```
 
-`bunx everyrss` works too. It runs everything locally and prints the feed. Spotify needs `SPOTIFY_CLIENT_ID`
-and `SPOTIFY_CLIENT_SECRET` from a [Spotify app](https://developer.spotify.com/dashboard). Twitch needs
-`TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` from a [Twitch app](https://dev.twitch.tv/console/apps).
-With `YOUTUBE_API_KEY` set, YouTube falls back to its API when the public feeds fail.
-
-### MCP server
-
-`npx everyrss mcp` serves the same local engine to MCP clients over stdio, so an assistant can
-find and read feeds:
-
-| Tool        | What it does                                                |
-| ----------- | ----------------------------------------------------------- |
-| `find_feed` | Finds a feed's path and its URL in every format from a link |
-| `read_feed` | Returns a feed's latest items as compact JSON, newest first |
-| `merge`     | Merges several feeds' items, newest first                   |
-
-Claude Code, in `.mcp.json` at the project root:
-
-```json
-{
-  "mcpServers": {
-    "everyrss": { "command": "npx", "args": ["-y", "everyrss", "mcp"] }
-  }
-}
-```
-
-OpenCode, in `opencode.json`:
-
-```json
-{
-  "mcp": {
-    "everyrss": {
-      "type": "local",
-      "command": ["npx", "-y", "everyrss", "mcp"],
-      "enabled": true
-    }
-  }
-}
-```
-
-Spotify and Twitch need the same credentials as the CLI, in the server's environment.
-`find_feed` returns everyrss.com URLs for each format.
+`bunx everyrss` and `deno run -A npm:everyrss` work too. The CLI asks everyrss.com for a link's feed and prints it, so it
+needs no keys. It takes one link, `--format` with any format the site serves (`rss.xml` by
+default), and the [filters](#filters) as flags: `--include`, `--exclude`, `--min`, `--max` and
+`--limit`. Errors print the server's message and exit non-zero. To use your own instance, pass
+`--server https://feeds.example.com` or set `EVERYRSS_URL`.
 
 ## Build your own feeds
 

@@ -16,7 +16,7 @@ it ships as esm for node, bun, deno and cloudflare workers.
 ## quick start
 
 ```ts
-import { ApplePodcasts, Engine, Feed, Format, Spotify, Step, Store, YouTube } from "everyrss"
+import { ApplePodcasts, Engine, Feed, Filter, Format, Spotify, Store, YouTube } from "everyrss"
 
 const engine = Engine.create({
   store: Store.memory(),
@@ -25,7 +25,7 @@ const engine = Engine.create({
     Spotify.api({ clientId, clientSecret }),
     ApplePodcasts.api(),
     YouTube.hideShorts(),
-    Step.filter((item) => !item.title.includes("#ad")),
+    Filter.items((item) => !item.title.includes("#ad")),
     Feed.define({
       id: "science",
       title: "Science",
@@ -48,21 +48,23 @@ await engine.render(science, "feed.json", selfUrl)
 everything comes from `everyrss` as a namespace per concept. methods return promises, and failures
 reject with [everyrss errors](#errors) you can check with `instanceof`.
 
-| Namespace       | What's there                                                                                                 |
-| --------------- | ------------------------------------------------------------------------------------------------------------ |
-| `Engine`        | `create`                                                                                                     |
-| `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http                    |
-| `Feed`          | `define`, for your own feeds of several sources                                                              |
-| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`                |
-| `Spotify`       | `api`, `embed`                                                                                               |
-| `ApplePodcasts` | `api`                                                                                                        |
-| `Twitch`        | `api`                                                                                                        |
-| `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                                |
-| `Step`          | `filter`, `transform`, `transformFeed`, `duration`, `language`, `dedupe`, `chapters`, `define`, `defineFeed` |
-| `Backend`       | `fallback`, `loadBalancer`                                                                                   |
-| `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`            |
-| `Provider`      | `define`, for a source of your own                                                                           |
-| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                                       |
+| Namespace       | What's there                                                                                      |
+| --------------- | ------------------------------------------------------------------------------------------------- |
+| `Engine`        | `create`                                                                                          |
+| `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http         |
+| `Feed`          | `define`, for your own feeds of several sources                                                   |
+| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`     |
+| `Spotify`       | `api`, `embed`                                                                                    |
+| `ApplePodcasts` | `api`                                                                                             |
+| `Twitch`        | `api`                                                                                             |
+| `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                     |
+| `Filter`        | `items`, `duration`, `language`, `duplicates`                                                     |
+| `Transform`     | `items`, `feed`, `chapters`                                                                       |
+| `Step`          | `define`, for a step of your own                                                                  |
+| `Backend`       | `fallback`, `loadBalancer`                                                                        |
+| `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
+| `Provider`      | `define`, for a source of your own                                                                |
+| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                            |
 
 [`everyrss/ai`](#ai) has steps that ask an ai model about each item,
 [`everyrss/testing`](#everyrss-testing) has fake http for plugin tests, and
@@ -175,8 +177,8 @@ Feed.define({
 const feed = await engine.feed("science")
 ```
 
-when the same episode is in several sources, add `Step.dedupe()` to `steps`, such as
-`steps: [Step.dedupe({ prefer: ["spotify"] })]`.
+when the same episode is in several sources, add `Filter.duplicates()` to `steps`, such as
+`steps: [Filter.duplicates({ prefer: ["spotify"] })]`.
 
 ## youtube
 
@@ -199,7 +201,7 @@ classify. `YouTube.hideUpcoming()` drops premieres and streams that haven't star
 says it, and with `YouTube.rss()`, so does `YouTube.durations()` installed before them.
 
 ```ts
-import { Engine, Format, Step, Store, YouTube } from "everyrss"
+import { Engine, Format, Store, YouTube } from "everyrss"
 
 const engine = Engine.create({
   store: Store.memory(),
@@ -306,40 +308,59 @@ Format.define({
 })
 ```
 
-## step
+## filter
 
-steps run after every refresh, in order. return `null` from `Step.transform()` to drop an item.
+filters drop items. they run after every refresh, in the order plugins are installed, along with
+[transforms](#transform).
 
 ```ts
-import { Step } from "everyrss"
+import { Filter } from "everyrss"
 
-Step.filter((item) => item.duration === null || item.duration > 10 * 60_000)
-Step.transform((item) => ({ ...item, title: item.title.trim() }))
-Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
-Step.duration({ min: "10m", max: "2h" }) // seconds, or "90s", "10m", "1h30m"; inclusive
-Step.language({ allow: ["en", "es"] })
-Step.dedupe({ prefer: ["youtube"] }) // the same item from several sources, kept once
-Step.chapters() // "0:00 Intro" lines in descriptions become chapters
+Filter.items((item) => item.duration === null || item.duration > 10 * 60_000)
+Filter.duration({ min: "10m", max: "2h" }) // seconds, or "90s", "10m", "1h30m"; inclusive
+Filter.language({ allow: ["en", "es"] })
+Filter.duplicates({ prefer: ["youtube"] }) // the same item from several sources, kept once
 ```
 
-`Step.duration()` keeps items whose provider doesn't report a duration. `Step.language()` uses the
-language a provider reports, or detects it from the title and description; items it can't tell are
-kept. `Step.dedupe()` drops copies with the same link, enclosure or title (published within
-`window`, 3 days by default), keeping the earliest unless `prefer` lists provider ids; use it in a
-custom feed's `steps`.
+`Filter.items()` keeps the items its callback returns true for, and takes the
+[step options](#step). `Filter.duration()` keeps items whose provider doesn't report a duration.
+`Filter.language()` uses the language a provider reports, or detects it from the title and
+description; items it can't tell are kept. `Filter.duplicates()` drops copies with the same link,
+enclosure or title (published within `window`, 3 days by default), keeping the earliest unless
+`prefer` lists provider ids. it runs on the whole feed, so use it in a custom feed's `steps`.
 
-`Step.chapters()` reads chapters from descriptions the way youtube does: lines that start with a
-timestamp (`0:00 Intro`, `12:34 Topic`, `1:02:03 Outro`), the first at 0:00, at least three, each
-later than the last. they go in `item.metadata.chapters` as `[{ start, title }]`, with `start` in
-milliseconds, unless the item already has chapters. `Chapter` is their type.
+## transform
 
-a version saves each item's result, so expensive checks run once per item. `freshFor` recomputes it
-after that many milliseconds, and `appliesTo` limits a step to some sources. a step from
-`Step.define()` can also take `save(result, item)`, returning false for results that should apply now
-but run again next refresh, such as a video's before it premieres.
+transforms change items. return `null` from `Transform.items()` to drop an item.
 
 ```ts
-Step.filter(async (item) => isAboutProgramming(item.title), {
+import { Transform } from "everyrss"
+
+Transform.items((item) => ({ ...item, title: item.title.trim() }))
+Transform.feed((items) => items.slice(0, 20)) // the whole feed at once
+Transform.chapters() // "0:00 Intro" lines in descriptions become chapters
+```
+
+`Transform.items()` takes the [step options](#step). `Transform.feed()` runs after the item steps,
+on each source's feed, or on a custom feed's merged items when it's in that feed's `steps`. its
+callback gets the items, their sources and the engine's http client and clock, the way providers
+do: `(items, sources, { get, now })`.
+
+`Transform.chapters()` reads chapters from descriptions the way youtube does: lines that start with
+a timestamp (`0:00 Intro`, `12:34 Topic`, `1:02:03 Outro`), the first at 0:00, at least three,
+each later than the last. they go in `item.metadata.chapters` as `[{ start, title }]`, with `start`
+in milliseconds, unless the item already has chapters. `Chapter` is their type.
+
+## step
+
+filters and transforms are steps. a version saves each item's result, so expensive checks run once
+per item. `freshFor` recomputes it after that many milliseconds, and `appliesTo` limits a step to
+some sources. `Filter.items()` and `Transform.items()` take them, with an `id`:
+
+```ts
+import { Filter } from "everyrss"
+
+Filter.items(async (item) => isAboutProgramming(item.title), {
   id: "programming",
   version: "1",
   freshFor: 7 * 86_400_000,
@@ -347,7 +368,10 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
 })
 ```
 
-`Step.define(step)` and `Step.defineFeed(step)` wrap a step of your own into a plugin.
+`Step.define(step)` wraps a step of your own into a plugin: an `id` and
+`apply(item, source, context)`, with the same options. it can also take `save(result, item)`,
+returning false for results that should apply now but run again next refresh, such as a video's
+before it premieres. [a step](#a-step) writes one.
 
 ## ai
 
@@ -603,7 +627,7 @@ milliseconds. `save(result)` returning false applies a result without saving it,
 on the next refresh.
 
 ```ts
-import { Step } from "everyrss"
+import { Filter, Step } from "everyrss"
 
 const fullText: Step.Step = {
   id: "full-text",
@@ -622,12 +646,12 @@ const fullText: Step.Step = {
 }
 
 // Cheap checks need no version: they run on every refresh, in memory.
-const noSponsored = Step.filter((item) => !item.title.startsWith("Sponsored:"))
+const noSponsored = Filter.items((item) => !item.title.startsWith("Sponsored:"))
 ```
 
-`Step.filter()`, `Step.transform()` and `Step.transformFeed()` make a plugin from one callback and
-take the same `{ id, version, freshFor, appliesTo }`; `Step.define(step)` wraps an object like
-`fullText`.
+`Filter.items()` and `Transform.items()` make a plugin from a callback on each item and take the
+same `{ id, version, freshFor, appliesTo }`, and `Transform.feed()` one from a callback on the whole
+feed; `Step.define(step)` wraps an object like `fullText`.
 
 ### a format
 
@@ -825,10 +849,12 @@ export default { fetch: (request: Request) => Effect.runPromise(serve(request)) 
 
 - `Engine.create()` returns an engine whose methods return effects with typed errors.
 - `Server.handler()` and `Server.mcp()` take a `Request` and return an effect of the `Response`.
-- `Step`, `Provider` and `Plugin` take effect callbacks; `Store` is the effect store interface.
+- `Filter.items()`, `Transform.items()`, `Transform.feed()`, `Step`, `Provider` and `Plugin` take
+  effect callbacks; `Store` is the effect store interface.
 - `Http.fetch()` builds the http client an effect engine can take.
 
-`YouTube`, `Spotify`, `ApplePodcasts`, `Twitch`, `Format`, `Feed` and `Backend` are the same in both.
+`YouTube`, `Spotify`, `ApplePodcasts`, `Twitch`, `Format`, `Feed` and `Backend` are the same in both,
+and so are the other filters and transforms.
 
 ---
 

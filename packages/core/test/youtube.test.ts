@@ -6,7 +6,15 @@ import { spotifyAPI } from "../src/spotify.ts"
 import { memoryStore } from "../src/store-core.ts"
 import { fallback } from "../src/utils.ts"
 import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "../src/youtube.ts"
-import { channelId, channelPage, fakeHttp, playlist, reply } from "./fixtures.ts"
+import {
+  channelId,
+  channelPage,
+  fakeHttp,
+  playlist,
+  playlistId,
+  playlistPage,
+  reply,
+} from "./fixtures.ts"
 
 const provider = youtubeRSS().providers[0]
 
@@ -19,6 +27,94 @@ test("YouTube links map to feed paths without network access when they name the 
   expect(ref("https://www.youtube.com/watch?v=aircAruvnKk")).toBeUndefined()
   expect(provider.url("@3blue1brown")?.href).toBe("https://www.youtube.com/@3blue1brown")
   expect(provider.url("not a channel")).toBeUndefined()
+})
+
+test("YouTube playlist links map to playlist feed paths", () => {
+  const ref = (link: string) => provider.ref(new URL(link))
+  expect(ref(`https://www.youtube.com/playlist?list=${playlistId}`)).toBe(playlistId)
+  expect(ref(`https://www.youtube.com/playlist/?list=${playlistId}`)).toBe(playlistId)
+  expect(ref(`https://www.youtube.com/watch?v=aircAruvnKk&list=${playlistId}&index=3`)).toBe(
+    playlistId,
+  )
+  expect(ref(`https://youtu.be/aircAruvnKk?list=${playlistId}`)).toBe(playlistId)
+  expect(ref(`https://music.youtube.com/playlist?list=${playlistId}`)).toBe(playlistId)
+  expect(ref(`https://www.youtube.com/feeds/videos.xml?playlist_id=${playlistId}`)).toBe(playlistId)
+  expect(provider.url(playlistId)?.href).toBe(`https://www.youtube.com/playlist?list=${playlistId}`)
+  expect(provider.url("PL")).toBeUndefined()
+  // A video's list can be a mix or someone's likes, which have no public feed: the video still
+  // names a channel, so only a playlist page maps them to a playlist.
+  expect(ref(`https://www.youtube.com/watch?v=aircAruvnKk&list=RD${playlistId}`)).toBeUndefined()
+  expect(ref(`https://www.youtube.com/watch?v=aircAruvnKk&list=LL${playlistId}`)).toBeUndefined()
+  expect(ref(`https://www.youtube.com/playlist?list=RD${playlistId}`)).toBe(`RD${playlistId}`)
+})
+
+test("A playlist feed takes its name and image from the playlist, and its item kinds from links", async () => {
+  const { http, requests } = fakeHttp((url) => {
+    if (url.pathname === "/playlist") return reply(playlistPage("Essence of linear algebra"))
+    if (url.searchParams.get("playlist_id") === playlistId)
+      return reply(
+        playlist(
+          [
+            { id: "first", day: 1 },
+            { id: "clip", day: 2, kind: "short" },
+            { id: "stream", day: 3, kind: "live" },
+          ],
+          "Essence of linear algebra",
+        ),
+      )
+    return undefined
+  })
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
+  expect(
+    await Effect.runPromise(
+      engine.locate(`https://www.youtube.com/watch?v=aircAruvnKk&list=${playlistId}&index=2`),
+    ),
+  ).toBe(`youtube/${playlistId}`)
+  expect(
+    await Effect.runPromise(engine.locate(`https://www.youtube.com/playlist?list=${playlistId}`)),
+  ).toBe(`youtube/${playlistId}`)
+  const source = await Effect.runPromise(engine.open("youtube", playlistId))
+  expect(source).toMatchObject({
+    key: playlistId,
+    url: `https://www.youtube.com/playlist?list=${playlistId}`,
+    name: "Essence of linear algebra",
+    image: `https://i9.ytimg.com/s_p/${playlistId}/landscape_sddefault.jpg?sig=abc&rs=xyz`,
+  })
+  expect(source.feed?.map((entry) => [entry.kind, entry.url])).toEqual([
+    ["live", "https://www.youtube.com/live/stream"],
+    ["short", "https://www.youtube.com/shorts/clip"],
+    ["video", "https://www.youtube.com/watch?v=first"],
+  ])
+  // The playlist's page once, then its one feed: no per-list requests.
+  expect(requests).toHaveLength(2)
+
+  const filtered = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeRSS(), hideShorts(), hideLiveStreams(), rss()],
+  })
+  const filteredSource = await Effect.runPromise(filtered.open("youtube", playlistId))
+  expect(filteredSource.feed?.map((entry) => entry.key)).toEqual(["youtube:first"])
+})
+
+test("A playlist whose page YouTube refuses still resolves through its feed", async () => {
+  const { http } = fakeHttp((url) => {
+    if (url.pathname === "/playlist") return reply("", 429)
+    if (url.searchParams.get("playlist_id") === playlistId)
+      return reply(playlist([{ id: "first", day: 1 }], "Essence of linear algebra"))
+    return undefined
+  })
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
+  const source = await Effect.runPromise(engine.open("youtube", playlistId))
+  expect(source).toMatchObject({ name: "Essence of linear algebra", image: null })
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:first"])
+})
+
+test("A playlist that doesn't exist is not found", async () => {
+  const { http } = fakeHttp(() => undefined)
+  const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
+  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", playlistId)))
+  expect(error._tag).toBe("NotFound")
 })
 
 test("A video link resolves to its uploader's channel through oEmbed", async () => {
@@ -166,7 +262,7 @@ const apiVideo = (id: string, options: VideoOptions = {}) => ({
 })
 type ApiVideo = ReturnType<typeof apiVideo>
 
-/** The Data API: channels, playlists by prefix and video details, answering only for known IDs. */
+/** The Data API: channels, playlists and video details, answering only for known IDs. */
 const api = (
   url: URL,
   playlists: ReadonlyMap<string, readonly string[]>,
@@ -187,8 +283,27 @@ const api = (
         ],
       }),
     )
+  if (url.pathname.endsWith("/playlists"))
+    return reply(
+      JSON.stringify(
+        url.searchParams.get("id") === playlistId
+          ? {
+              items: [
+                {
+                  id: playlistId,
+                  snippet: {
+                    title: "Essence of linear algebra",
+                    thumbnails: { high: { url: "https://yt3.example/playlist.jpg" } },
+                  },
+                },
+              ],
+            }
+          : { items: [] },
+      ),
+    )
   if (url.pathname.endsWith("/playlistItems")) {
-    const ids = playlists.get(url.searchParams.get("playlistId")?.slice(0, 4) ?? "")
+    const id = url.searchParams.get("playlistId") ?? ""
+    const ids = playlists.get(id) ?? playlists.get(id.slice(0, 4))
     return ids
       ? reply(JSON.stringify({ items: ids.map((videoId) => ({ contentDetails: { videoId } })) }))
       : reply("", 404)
@@ -339,6 +454,80 @@ test("hideShorts can drop unclassified YouTube items, and hideLiveStreams can ke
     "youtube:replay",
   ])
   expect(await keys(hideShorts({ unknown: "drop" }))).toHaveLength(3)
+})
+
+test("The Data API serves a playlist with its name, image and item kinds", async () => {
+  const videos = new Map([
+    ["one", apiVideo("one", { duration: "PT10M" })],
+    ["clip", apiVideo("clip", { duration: "PT45S" })],
+    ["stream", apiVideo("stream", { live: "upcoming", duration: "P0D" })],
+    ["replay", apiVideo("replay", { endedAt: "2026-11-01T00:00:00Z" })],
+  ])
+  const playlists = new Map([[playlistId, ["one", "clip", "stream", "replay"]]])
+  const { http, requests } = fakeHttp((url) => api(url, playlists, videos))
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeAPI({ apiKey: "key" }), json()],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", playlistId))
+  expect(source).toMatchObject({
+    key: playlistId,
+    name: "Essence of linear algebra",
+    image: "https://yt3.example/playlist.jpg",
+  })
+  const byKey = new Map(source.items.map((entry) => [entry.key, entry]))
+  expect(byKey.get("youtube:one")).toMatchObject({ kind: "video", duration: 600_000 })
+  expect(byKey.get("youtube:clip")).toMatchObject({
+    kind: "short",
+    url: "https://www.youtube.com/shorts/clip",
+  })
+  expect(byKey.get("youtube:stream")).toMatchObject({
+    kind: "live",
+    duration: null,
+    metadata: { youtube: { videoId: "stream", liveStatus: "upcoming" } },
+  })
+  expect(byKey.get("youtube:replay")?.metadata).toEqual({
+    youtube: { videoId: "replay", liveStatus: "ended" },
+  })
+  expect(requests.some((request) => request.includes("UULF"))).toBe(false)
+
+  const filtered = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeAPI({ apiKey: "key" }), hideShorts(), hideLiveStreams(), rss()],
+  })
+  const kept = await Effect.runPromise(filtered.open("youtube", playlistId))
+  expect(kept.feed?.map((entry) => entry.key)).toEqual(["youtube:one"])
+  const replays = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [
+      youtubeAPI({ apiKey: "key" }),
+      hideShorts(),
+      hideLiveStreams({ replays: "keep" }),
+      rss(),
+    ],
+  })
+  const withReplays = await Effect.runPromise(replays.open("youtube", playlistId))
+  expect(withReplays.feed?.map((entry) => entry.key).sort()).toEqual([
+    "youtube:one",
+    "youtube:replay",
+  ])
+})
+
+test("In a fallback, a playlist's captcha switches to the Data API", async () => {
+  const videos = new Map([["one", apiVideo("one")]])
+  const playlists = new Map([[playlistId, ["one"]]])
+  const { http } = fakeHttp((url) => api(url, playlists, videos) ?? reply("", 429))
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [fallback([youtubeRSS(), youtubeAPI({ apiKey: "key" })]), rss()],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", playlistId))
+  expect(source.name).toBe("Essence of linear algebra")
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:one"])
 })
 
 test("A channel ID still resolves through its feed when YouTube answers with a captcha", async () => {

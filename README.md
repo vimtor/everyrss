@@ -1,14 +1,15 @@
 # everyrss
 
-Build RSS, Atom and JSON feeds from YouTube channels, Spotify shows, Twitch channels and anything
-else you write a plugin for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com)
-is a free public instance built with it, and [its code](packages/web) is one example of what you can
-make.
+Build RSS, Atom and JSON feeds from YouTube channels and playlists, Spotify shows, Twitch channels
+and anything else you write a plugin for: one source per feed, or your own mix.
+[everyrss.com](https://everyrss.com) is a free public instance built with it, and
+[its code](packages/web) is one example of what you can make.
 
 ## everyrss.com
 
 ```
 https://everyrss.com/youtube/@3blue1brown
+https://everyrss.com/youtube/PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab
 https://everyrss.com/spotify/2IqXAVFR4e0Bmyjsdc8QzF
 ```
 
@@ -16,12 +17,13 @@ Free, with no accounts. Paste the address into any feed reader, podcast app or r
 
 ### Feeds
 
-| Address                            | What it is                                                                                                       |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                                      |
-| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                                     |
-| `/twitch/{login}`                  | A streamer's past broadcasts, when the instance has Twitch credentials                                           |
-| `/{link}` or `/?url={link}`        | Redirects any YouTube, Spotify or Twitch link to its feed: videos, `youtu.be`, episodes, `/c/` and `/user/` URLs |
+| Address                            | What it is                                                                                                                  |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                                                 |
+| `/youtube/{playlist ID}`           | A playlist's videos, newest first                                                                                           |
+| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                                                |
+| `/twitch/{login}`                  | A streamer's past broadcasts, when the instance has Twitch credentials                                                      |
+| `/{link}` or `/?url={link}`        | Redirects any YouTube, Spotify or Twitch link to its feed: videos, playlists, `youtu.be`, episodes, `/c/` and `/user/` URLs |
 
 Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
 
@@ -68,10 +70,11 @@ https://everyrss.com/youtube/@3blue1brown?include=math,ai&limit=20
 ### Limits
 
 - Feeds refresh about once an hour and may be cached for 15 minutes.
-- Adding a channel or show nobody has used yet is limited per IP address. Reading feeds that exist isn't.
+- Adding a channel, playlist or show nobody has used yet is limited per IP address. Reading feeds
+  that exist isn't.
 - Feeds nobody reads for 30 days are removed, and come back the next time someone opens them.
-- Errors: `404` unknown channel or show, `429` too many new feeds (see `Retry-After`), `503` new feeds paused
-  or at capacity. Feeds that already exist keep working.
+- Errors: `404` unknown channel, playlist or show, `429` too many new feeds (see `Retry-After`),
+  `503` new feeds paused or at capacity. Feeds that already exist keep working.
 
 To report abuse or ask for a feed to be taken down, open an issue.
 
@@ -80,6 +83,7 @@ To report abuse or ask for a feed to be taken down, open an issue.
 ```sh
 npx everyrss youtube.com/@3blue1brown
 npx everyrss https://youtu.be/aircAruvnKk --format feed.json --shorts
+npx everyrss "youtube.com/playlist?list=PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab"   # a playlist
 npx everyrss youtube.com/@veritasium youtube.com/@3blue1brown --title Science   # one merged feed
 ```
 
@@ -181,17 +185,23 @@ Two providers, so you choose how to reach YouTube. Both serve the same `/youtube
 | Videos per list           | 15                                                            | 50                                                                                             |
 | Durations and live status | No                                                            | Yes                                                                                            |
 | Deleted videos            | Stay in the feed                                              | Leave the feed                                                                                 |
-| Cost                      | Free                                                          | 1 quota unit to find a channel; per refresh, 1 per list plus 1 or 2                            |
+| Cost                      | Free                                                          | 1 quota unit to find a channel or playlist; per refresh, 1 per list or playlist plus 1 or 2    |
 
 Both fetch a channel's long-form videos, Shorts and livestreams. Pass `lists: ["videos"]` for only
 long-form videos, in fewer requests.
+
+Playlists work with both too: `/youtube/{playlist ID}` serves a playlist's videos, named and
+pictured by the playlist. YouTube's playlist feeds link Shorts as `/shorts/`, so `YouTube.rss()`
+goes by each item's link, while `YouTube.dataAPI()` has durations and treats videos of three
+minutes or less as Shorts. Only the Data API knows which items are livestreams or their recordings,
+so an RSS playlist shows a livestream as a video.
 
 #### Hiding Shorts and livestreams
 
 `YouTube.hideShorts()` drops Shorts; `{ unknown: "drop" }` also drops YouTube items it can't
 classify. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
-`{ replays: "keep" }` keeps the recordings. everyrss.com uses both, so its feeds are long-form
-videos only.
+`{ replays: "keep" }` keeps the recordings. everyrss.com uses both, so its channel feeds are
+long-form videos only.
 
 #### Transcripts
 

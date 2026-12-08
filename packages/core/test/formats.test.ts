@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
-import { json, matter, rss } from "../src/formats.ts"
+import { json, markdown, matter, rss } from "../src/formats.ts"
 import type { Feed } from "../src/schema.ts"
 import { item } from "./fixtures.ts"
 
@@ -87,4 +87,65 @@ test("JSON Feed carries items with their kind and duration", () => {
       { id: "youtube:old", _everyrss: { duration: null } },
     ],
   })
+})
+
+test("feed.md is compact Markdown for LLMs, with HTML stripped", () => {
+  const [format] = markdown().formats
+  expect([format.file, format.contentType]).toEqual(["feed.md", "text/markdown; charset=utf-8"])
+  const input: Feed = {
+    ...feed,
+    items: [
+      item("youtube:new", Date.UTC(2026, 10, 2), {
+        title: "Ends with ]]> & [b]",
+        description: '<p>One &amp; <b>two</b>.</p><p>See <a href="https://x">more</a>.</p>',
+        duration: 3_723_000,
+      }),
+      item("youtube:old", Date.UTC(2026, 10, 1), { description: "First<br>second" }),
+    ],
+  }
+  expect(format.render(input)).toBe(`# A & B
+
+<https://www.youtube.com/channel/UC1> · A & B on YouTube, via everyrss
+
+## Ends with ]]> & [b]
+
+2026-11-02 · <https://example.com/youtube:new> · 1h 2m 3s
+
+One & two.
+
+See more.
+
+## youtube:old
+
+2026-11-01 · <https://example.com/youtube:old>
+
+First second
+`)
+})
+
+test("Markdown respects the limit option", () => {
+  const [format] = markdown({ limit: 1 }).formats
+  const rendered = format.render(feed)
+  expect(rendered).toContain("## Ends with")
+  expect(rendered).not.toContain("## youtube:old")
+})
+
+test("feed.md decodes entities and keeps text that only looks like markup", () => {
+  const [format] = markdown().formats
+  const rendered = format.render({
+    ...feed,
+    items: [
+      item("youtube:new", Date.UTC(2026, 10, 2), {
+        description: "It&#8217;s 2 < 3 &amp; 5 > 4, not &#60;b&#62;.",
+      }),
+    ],
+  })
+  expect(rendered).toContain("It\u2019s 2 < 3 & 5 > 4, not <b>.")
+})
+
+test("feed.md leaves no dangling separators when the feed has no description", () => {
+  const [format] = markdown().formats
+  expect(format.render({ ...feed, description: "", items: [] })).toBe(
+    "# A & B\n\n<https://www.youtube.com/channel/UC1>\n",
+  )
 })

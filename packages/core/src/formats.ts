@@ -163,3 +163,102 @@ export const json = (options: FormatOptions = {}) =>
       },
     ],
   })
+
+const entities: Readonly<Record<string, string>> = {
+  amp: "&",
+  apos: "'",
+  gt: ">",
+  hellip: "\u2026",
+  ldquo: "\u201C",
+  lsquo: "\u2018",
+  lt: "<",
+  mdash: "\u2014",
+  nbsp: " ",
+  ndash: "\u2013",
+  quot: '"',
+  rdquo: "\u201D",
+  rsquo: "\u2019",
+}
+
+const entity = (value: string, name: string) => {
+  if (name.startsWith("#")) {
+    const hex = name[1] === "x" || name[1] === "X"
+    const point = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10)
+    const valid = Number.isInteger(point) && point > 0 && point <= 0x10ffff
+    return valid && (point < 0xd800 || point > 0xdfff) ? String.fromCodePoint(point) : value
+  }
+  return entities[name.toLowerCase()] ?? value
+}
+
+const decode = (value: string) =>
+  value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => entity(whole, name))
+
+// A tag, not just any angle brackets: descriptions also hold text like "2 < 3".
+const tag = /<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\s*\/?>/gi
+
+/** Plain text from a description that may hold HTML, with paragraphs kept. */
+const plain = (value: string) =>
+  decode(
+    value
+      .replace(/<!--[\s\S]*?-->/g, "")
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(?:p|div|h[1-6]|li)>/gi, "\n\n")
+      .replace(tag, ""),
+  )
+    .replace(/\r\n?/g, "\n")
+    .split(/\n\s*\n/)
+    .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
+    .filter((paragraph) => paragraph !== "")
+    .join("\n\n")
+
+/** One line of text, for headings and headings' metadata. */
+const inline = (value: string) => plain(value).replace(/\s+/g, " ").trim()
+
+const day = (value: number) => DateTime.formatIso(DateTime.makeUnsafe(value)).slice(0, 10)
+
+const duration = (value: number) => {
+  const seconds = Math.round(value / 1000)
+  const hours = Math.floor(seconds / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const rest = seconds % 60
+  return (
+    [hours > 0 ? `${hours}h` : "", minutes > 0 ? `${minutes}m` : "", rest > 0 ? `${rest}s` : ""]
+      .filter((part) => part !== "")
+      .join(" ") || "0s"
+  )
+}
+
+const autolink = (value: string) =>
+  `<${value.replace(/[\s<>]/g, (char) => encodeURIComponent(char))}>`
+
+function markdownItem(item: Item) {
+  const meta = [day(item.publishedAt), autolink(item.url)]
+  if (item.duration !== null) meta.push(duration(item.duration))
+  const title = inline(item.title)
+  return [title === "" ? "" : `## ${title}`, meta.join(" · "), plain(item.description)]
+    .filter((block) => block !== "")
+    .join("\n\n")
+}
+
+function renderMarkdown(feed: Feed) {
+  const title = inline(feed.title)
+  const about = [feed.link === "" ? "" : autolink(feed.link), inline(feed.description)]
+    .filter((part) => part !== "")
+    .join(" · ")
+  const header = [title === "" ? "" : `# ${title}`, about]
+  const blocks = [...header, ...feed.items.map(markdownItem)].filter((block) => block !== "")
+  return blocks.length === 0 ? "" : `${blocks.join("\n\n")}\n`
+}
+
+/** Markdown at `feed.md`, for LLMs and agents: plain text items, HTML stripped. */
+export const markdown = (options: FormatOptions = {}) =>
+  definePlugin({
+    id: "markdown",
+    formats: [
+      {
+        file: "feed.md",
+        contentType: "text/markdown; charset=utf-8",
+        render: (feed) => renderMarkdown(capped(feed, options)),
+      },
+    ],
+  })

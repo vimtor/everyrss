@@ -226,7 +226,8 @@ readers add `?include=`, `?exclude=` and `?limit=` to feed addresses (off by def
 
 [`examples/custom-feed`](examples/custom-feed) is a complete server: three channels in one feed,
 with Hono. [`examples/node`](examples/node) serves those channels, one feed each, from plain
-Node.js with no framework.
+Node.js with no framework. [`examples/vercel`](examples/vercel) runs the handler on Vercel
+Functions, through one function and a rewrite.
 
 ### YouTube
 

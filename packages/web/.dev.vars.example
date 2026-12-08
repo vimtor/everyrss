@@ -1,4 +1,5 @@
-# Spotify Web API app credentials. Without them, Spotify feeds return 404.
+# Spotify Web API app credentials. Without them, Spotify feeds have only each show's newest
+# episodes, from Spotify's embed page.
 # SPOTIFY_CLIENT_ID=your-client-id
 # SPOTIFY_CLIENT_SECRET=your-client-secret
 

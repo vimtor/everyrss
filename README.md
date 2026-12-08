@@ -204,7 +204,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono; `mcp`: an MCP server over HTTP         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
 | `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `transcripts`                     |
-| `Spotify`       | `api`                                                                                             |
+| `Spotify`       | `api`, `embed`                                                                                    |
 | `ApplePodcasts` | `api`                                                                                             |
 | `Twitch`        | `api`                                                                                             |
 | `Format`        | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                     |
@@ -333,6 +333,19 @@ milliseconds, to read a saved transcript again after that long.
 app's client credentials. `market` is a two-letter country code for catalog availability, `US` by
 default. Show and episode links both work. Unchanged shows cost nothing to refresh: Spotify answers
 with `304 Not Modified` by ETag.
+
+`Spotify.embed()` needs no key: it reads a show's public embed page, the player sites put on their
+pages. That page has only the newest episode, without its description or language, and it isn't an
+official API, so Spotify can change it. Its 30-second preview isn't added as an enclosure. It works
+best as a fallback behind the API: the engine keeps episodes between refreshes, so feeds keep
+growing while the API fails, and episodes a feed already has keep what the API said about them.
+
+```ts
+Backend.fallback([Spotify.api({ clientId, clientSecret }), Spotify.embed()])
+```
+
+On its own, a new feed starts with one episode and gains each new one from then on. everyrss.com
+uses the fallback, and `Spotify.embed()` alone where it has no credentials.
 
 ### Apple Podcasts
 
@@ -532,7 +545,7 @@ move on when a backend is down, rate limited or failing upstream, and stop when 
 exist or the input is wrong. A rate-limited backend is skipped until it asked to come back. Options:
 `retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)
 and `budget` for the whole chain (20s). everyrss.com uses `Backend.fallback([YouTube.rss(),
-YouTube.dataAPI(...)])`.
+YouTube.dataAPI(...)])` and `Backend.fallback([Spotify.api(...), Spotify.embed()])`.
 
 ### Stores
 

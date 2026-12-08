@@ -54,7 +54,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http                    |
 | `Feed`          | `define`, for your own feeds of several sources                                                              |
 | `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`                |
-| `Spotify`       | `api`                                                                                                        |
+| `Spotify`       | `api`, `embed`                                                                                               |
 | `ApplePodcasts` | `api`                                                                                                        |
 | `Twitch`        | `api`                                                                                                        |
 | `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                                |
@@ -234,6 +234,21 @@ Spotify.api({
   market: "US",
 })
 ```
+
+`Spotify.embed()` needs no key: it reads a show's public embed page, the player sites put on their
+pages. that page has only the newest episode, without its description or language, and it isn't an
+official api, so spotify can change it. its 30-second preview isn't added as an enclosure. it works
+best as a fallback behind the api: the engine keeps episodes between refreshes, so feeds keep
+growing while the api fails, and episodes a feed already has keep what the api said about them.
+
+```ts
+import { Backend, Spotify } from "everyrss"
+
+Backend.fallback([Spotify.api({ clientId, clientSecret }), Spotify.embed()])
+```
+
+on its own, a new feed starts with one episode and gains each new one from then on. everyrss.com
+uses the fallback, and `Spotify.embed()` alone where it has no credentials.
 
 ## apple podcasts
 

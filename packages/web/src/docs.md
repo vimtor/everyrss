@@ -29,7 +29,7 @@ const engine = Engine.create({
     Feed.define({
       id: "science",
       title: "Science",
-      sources: ["youtube/@veritasium", "https://www.youtube.com/@3blue1brown"],
+      sources: ["youtube/veritasium", "https://www.youtube.com/@3blue1brown"],
     }),
     Format.rss(),
     Format.json(),
@@ -37,7 +37,7 @@ const engine = Engine.create({
 })
 
 // One source's feed, added and fetched on first use:
-const source = await engine.open("youtube", "@3blue1brown")
+const source = await engine.open("youtube", "3blue1brown")
 const { body } = await engine.render(source, "rss.xml", selfUrl)
 
 // Your own feed of several sources:
@@ -81,7 +81,7 @@ const engine = Engine.create({
   plugins: [YouTube.rss(), Format.rss()],
 })
 
-const source = await engine.open("youtube", "@3blue1brown")
+const source = await engine.open("youtube", "3blue1brown")
 const { body, contentType, live } = await engine.render(source, "rss.xml", selfUrl)
 ```
 
@@ -118,7 +118,7 @@ app.all("*", (context) => feeds(context.req.raw)) // hono
 ```
 
 it serves `/{provider}/{ref}` and `/{provider}/{ref}/{format file}`, such as
-`/youtube/@3blue1brown/feed.json`, `/feeds/{id}` for feeds from `Feed.define()`, and `/?url={link}`,
+`/youtube/3blue1brown/feed.json`, `/feeds/{id}` for feeds from `Feed.define()`, and `/?url={link}`,
 which redirects any supported link to its feed. responses carry etags and answer conditional
 requests with `304`. feeds older than `refreshAfter` (15 minutes) refresh when read; readers and
 cdns may cache responses for `maxAge` (900 seconds). `filters: true` lets readers add
@@ -144,7 +144,7 @@ are ignored, and a `limit` that isn't a positive whole number is an `InvalidInpu
 ## feed
 
 `Feed.define({ id, title, sources, steps, limit, description, link, image })` merges sources into one
-feed, newest first. `sources` takes feed paths such as `youtube/@3blue1brown` or any link a provider
+feed, newest first. `sources` takes feed paths such as `youtube/3blue1brown` or any link a provider
 supports. `steps` run on this feed only, after each source's own steps.
 
 ```ts
@@ -154,7 +154,7 @@ Feed.define({
   id: "science",
   title: "Science",
   description: "Channels worth watching",
-  sources: ["youtube/@veritasium", "https://www.youtube.com/@3blue1brown"],
+  sources: ["youtube/veritasium", "https://www.youtube.com/@3blue1brown"],
   limit: 20,
 })
 

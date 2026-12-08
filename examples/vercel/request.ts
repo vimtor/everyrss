@@ -1,6 +1,6 @@
 import { feeds } from "./feeds.ts"
 
-const path = process.argv[2] ?? "/youtube/@3blue1brown"
+const path = process.argv[2] ?? "/youtube/3blue1brown"
 const url = new URL(path, "https://example.com")
 
 let response = await feeds(new Request(url))

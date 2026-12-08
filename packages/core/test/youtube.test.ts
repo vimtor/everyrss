@@ -20,13 +20,19 @@ const provider = youtubeRSS().providers[0]
 
 test("YouTube links map to feed paths without network access when they name the channel", () => {
   const ref = (link: string) => provider.ref(new URL(link))
-  expect(ref("https://www.youtube.com/@3Blue1Brown/videos")).toBe("@3blue1brown")
+  expect(ref("https://www.youtube.com/@3Blue1Brown/videos")).toBe("3blue1brown")
+  expect(ref("https://www.youtube.com/@%E3%83%86%E3%82%B9%E3%83%88")).toBe("テスト")
   expect(ref(`https://m.youtube.com/channel/${channelId}`)).toBe(channelId)
   expect(ref(`https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`)).toBe(channelId)
   expect(ref("https://youtu.be/aircAruvnKk")).toBeUndefined()
   expect(ref("https://www.youtube.com/watch?v=aircAruvnKk")).toBeUndefined()
+  expect(provider.url("3blue1brown")?.href).toBe("https://www.youtube.com/@3blue1brown")
   expect(provider.url("@3blue1brown")?.href).toBe("https://www.youtube.com/@3blue1brown")
   expect(provider.url("not a channel")).toBeUndefined()
+  expect(provider.url("a/b")).toBeUndefined()
+  // A bare handle that looks like an ID is that ID; its `@` form is the handle.
+  expect(provider.url(channelId)?.href).toBe(`https://www.youtube.com/channel/${channelId}`)
+  expect(provider.url(`@${channelId}`)?.href).toBe(`https://www.youtube.com/@${channelId}`)
 })
 
 test("YouTube playlist links map to playlist feed paths", () => {
@@ -40,7 +46,7 @@ test("YouTube playlist links map to playlist feed paths", () => {
   expect(ref(`https://music.youtube.com/playlist?list=${playlistId}`)).toBe(playlistId)
   expect(ref(`https://www.youtube.com/feeds/videos.xml?playlist_id=${playlistId}`)).toBe(playlistId)
   expect(provider.url(playlistId)?.href).toBe(`https://www.youtube.com/playlist?list=${playlistId}`)
-  expect(provider.url("PL")).toBeUndefined()
+  expect(provider.url("PL")?.href).toBe("https://www.youtube.com/@PL")
   // A video's list can be a mix or someone's likes, which have no public feed: the video still
   // names a channel, so only a playlist page maps them to a playlist.
   expect(ref(`https://www.youtube.com/watch?v=aircAruvnKk&list=RD${playlistId}`)).toBeUndefined()
@@ -117,6 +123,53 @@ test("A playlist that doesn't exist is not found", async () => {
   expect(error._tag).toBe("NotFound")
 })
 
+test("A handle opens the same source with or without its @, and links locate to the bare handle", async () => {
+  const { http, requests } = fakeHttp((url) =>
+    url.pathname === "/@3blue1brown"
+      ? reply(channelPage)
+      : reply(playlist([{ id: "long", day: 1 }])),
+  )
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeRSS({ lists: ["videos"] }), rss()],
+  })
+  let checks = 0
+  const counted = { beforeCreate: Effect.sync(() => void checks++) }
+  expect(await Effect.runPromise(engine.locate("https://www.youtube.com/@3Blue1Brown"))).toBe(
+    "youtube/3blue1brown",
+  )
+  const bare = await Effect.runPromise(engine.open("youtube", "3blue1brown", counted))
+  const prefixed = await Effect.runPromise(engine.open("youtube", "@3blue1brown", counted))
+  const linked = await Effect.runPromise(
+    engine.openPath("https://www.youtube.com/@3blue1brown", counted),
+  )
+  expect(prefixed.id).toBe(bare.id)
+  expect(linked.id).toBe(bare.id)
+  expect(checks).toBe(1)
+  // The second form is an alias of the first, so it isn't looked up again.
+  expect(requests.filter((request) => request.endsWith("/@3blue1brown"))).toHaveLength(1)
+  const rendered = await Effect.runPromise(engine.render(prefixed, "rss.xml", ""))
+  expect(rendered.body).toContain("https://www.youtube.com/watch?v=long")
+})
+
+test("An @ form of a channel already known by its ID isn't a new source", async () => {
+  const { http } = fakeHttp((url) =>
+    url.pathname === "/@3blue1brown" || url.pathname === `/channel/${channelId}`
+      ? reply(channelPage)
+      : reply(playlist([{ id: "long", day: 1 }])),
+  )
+  const store = memoryStore()
+  const plugins = [youtubeRSS({ lists: ["videos"] }), rss()]
+  await Effect.runPromise(createEngine({ store, http, plugins }).open("youtube", channelId))
+  let checks = 0
+  const counted = { beforeCreate: Effect.sync(() => void checks++) }
+  const engine = createEngine({ store, http, plugins })
+  const source = await Effect.runPromise(engine.open("youtube", "@3blue1brown", counted))
+  expect(source.key).toBe(channelId)
+  expect(checks).toBe(0)
+})
+
 test("A video link resolves to its uploader's channel through oEmbed", async () => {
   const { http, requests } = fakeHttp((url) => {
     if (url.pathname === "/oembed")
@@ -141,7 +194,7 @@ test("Feeds fetch each selected list, tag items by list and let filters drop Sho
     return undefined
   })
   const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
-  const all = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
+  const all = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
   // The page names the channel; later refreshes follow what its videos say.
   expect(all.name).toBe("3Blue1Brown")
   expect(all.image).toBe("https://yt3.example/logo.jpg")
@@ -156,7 +209,7 @@ test("Feeds fetch each selected list, tag items by list and let filters drop Sho
     http,
     plugins: [youtubeRSS(), hideShorts(), hideLiveStreams(), rss()],
   })
-  const source = await Effect.runPromise(filtered.open("youtube", "@3blue1brown"))
+  const source = await Effect.runPromise(filtered.open("youtube", "3blue1brown"))
   expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
   expect(source.items).toHaveLength(2)
 })
@@ -172,7 +225,7 @@ test("Fetching only long-form videos makes one request per refresh", async () =>
     http,
     plugins: [youtubeRSS({ lists: ["videos"] }), rss()],
   })
-  await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
+  await Effect.runPromise(engine.open("youtube", "3blue1brown"))
   expect(requests.filter((request) => request.includes("playlist_id"))).toEqual([
     `GET https://www.youtube.com/feeds/videos.xml?playlist_id=UULF${channelId.slice(2)}`,
   ])
@@ -185,7 +238,7 @@ test("YouTube refusing requests is a rate limit with its retry delay", async () 
       : reply("", 429, { "retry-after": "120" }),
   )
   const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
-  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "@3blue1brown")))
+  const error = await Effect.runPromise(Effect.flip(engine.open("youtube", "3blue1brown")))
   expect(error).toMatchObject({ _tag: "RateLimited", retryAfter: 120_000 })
 })
 
@@ -204,7 +257,7 @@ test("A channel's links point to its feeds elsewhere, like its podcast on Spotif
       json(),
     ],
   })
-  const source = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
+  const source = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
   expect(source.links).toEqual([
     "https://www.3blue1brown.com/",
     "https://open.spotify.com/show/4JH4tybY1zX6e5hjCwU6gF?si=abc",
@@ -213,7 +266,7 @@ test("A channel's links point to its feeds elsewhere, like its podcast on Spotif
   const rendered = await Effect.runPromise(engine.render(source, "feed.json", ""))
   expect(JSON.parse(rendered.body)._everyrss.related).toEqual([
     "spotify/4JH4tybY1zX6e5hjCwU6gF",
-    "youtube/@3b1bclips",
+    "youtube/3b1bclips",
   ])
 })
 
@@ -226,7 +279,7 @@ test("Channel links are read whether the page embeds them as JSON or as an escap
       url.pathname === "/@3blue1brown" ? reply(page) : reply(playlist([])),
     )
     const engine = createEngine({ store: memoryStore(), http, plugins: [youtubeRSS(), rss()] })
-    return (await Effect.runPromise(engine.open("youtube", "@3blue1brown"))).links
+    return (await Effect.runPromise(engine.open("youtube", "3blue1brown"))).links
   }
   expect(await links(escaped)).toEqual(["https://open.spotify.com/show/4JH4tybY1zX6e5hjCwU6gF"])
   expect(await links(channelPage)).toContain("https://www.youtube.com/@3b1bclips")
@@ -334,7 +387,7 @@ test("In a fallback, YouTube's captcha switches to the Data API until YouTube's 
       rss(),
     ],
   })
-  const source = await Effect.runPromise(engine.open("youtube", "@3blue1brown"))
+  const source = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
   expect(source).toMatchObject({
     key: channelId,
     name: "3Blue1Brown",
@@ -342,6 +395,7 @@ test("In a fallback, YouTube's captcha switches to the Data API until YouTube's 
   })
   expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
   expect(requests.some((request) => request.includes("playlist_id"))).toBe(false)
+  expect(requests.some((request) => request.includes("forHandle=%403blue1brown"))).toBe(true)
 })
 
 test("The Data API gives 50-item pages with durations and live status, and drops deleted videos", async () => {

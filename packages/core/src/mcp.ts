@@ -82,10 +82,10 @@ const stringArgument = (args: Record<string, unknown>, name: string) => {
 // Schemes are case-insensitive, and links from some pages arrive uppercased.
 const hasScheme = (value: string) => /^https?:\/\//i.test(value)
 
-// A host's first segment has a dot; a feed path like youtube/@3blue1brown doesn't.
+// A host's first segment has a dot; a feed path like youtube/3blue1brown doesn't.
 const isHost = (value: string) => /^[^/\s?#]+\.[^/\s?#]+(?:\/|$)/.test(value)
 
-/** Drops a trailing format file, so `youtube/@3blue1brown/rss.xml` reads as that channel. */
+/** Drops a trailing format file, so `youtube/3blue1brown/rss.xml` reads as that channel. */
 const withoutFormat = (path: string, formats: readonly string[]) => {
   const trimmed = path.replace(/\/+$/, "")
   const file = formats.find((format) => trimmed.endsWith(`/${format}`))
@@ -159,7 +159,7 @@ const tools: readonly Tool[] = [
         link_or_path: {
           type: "string",
           description:
-            "A YouTube, Spotify, Apple Podcasts or Twitch link, a feed path such as youtube/@3blue1brown or spotify/2IqXAVFR4e0Bmyjsdc8QzF, or a feed URL that find_feed returned.",
+            "A YouTube, Spotify, Apple Podcasts or Twitch link, a feed path such as youtube/3blue1brown or spotify/2IqXAVFR4e0Bmyjsdc8QzF, or a feed URL that find_feed returned.",
         },
         limit: {
           type: "number",

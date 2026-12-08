@@ -8,7 +8,7 @@ export type { HandlerOptions as Options } from "../handler.ts"
 /**
  * Serves an Effect engine's feeds: give it a `Request`, get an Effect of the `Response`.
  *
- * - `/{provider}/{ref}` and `/{provider}/{ref}/{format file}`: a source's feed, such as `/youtube/@3blue1brown/feed.json`
+ * - `/{provider}/{ref}` and `/{provider}/{ref}/{format file}`: a source's feed, such as `/youtube/3blue1brown/feed.json`
  * - `/feeds/{id}` and `/feeds/{id}/{format file}`: a custom feed from `Feed.define()`
  * - `/?url={link}`: redirects any supported link to its feed
  *

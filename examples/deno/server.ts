@@ -5,5 +5,5 @@ const engine = Engine.create({
   plugins: [YouTube.rss({ lists: ["videos"] }), YouTube.hideShorts(), Format.rss(), Format.json()],
 })
 
-// /youtube/@3blue1brown, /youtube/@3blue1brown/feed.json
+// /youtube/3blue1brown, /youtube/3blue1brown/feed.json
 Deno.serve(Server.handler(engine))

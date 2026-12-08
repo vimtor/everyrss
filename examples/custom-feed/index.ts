@@ -10,11 +10,7 @@ const engine = Engine.create({
       id: "science",
       title: "Science",
       description: "Veritasium, 3Blue1Brown and Kurzgesagt in one feed",
-      sources: [
-        "youtube/@veritasium",
-        "youtube/@3blue1brown",
-        "https://www.youtube.com/@kurzgesagt",
-      ],
+      sources: ["youtube/veritasium", "youtube/3blue1brown", "https://www.youtube.com/@kurzgesagt"],
       // Steps for this feed only, after each channel's own.
       steps: [Step.filter((item) => !/\b(live|premiere)\b/i.test(item.title))],
       limit: 30,
@@ -24,7 +20,7 @@ const engine = Engine.create({
   ],
 })
 
-// Serves /feeds/science, /feeds/science/feed.json and any channel, such as /youtube/@veritasium.
+// Serves /feeds/science, /feeds/science/feed.json and any channel, such as /youtube/veritasium.
 const feeds = Server.handler(engine)
 
 const app = new Hono()

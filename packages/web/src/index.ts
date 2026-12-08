@@ -35,17 +35,17 @@ const notFoundCache = "public, max-age=300"
 
 const usage = `everyrss turns YouTube channels and playlists, and podcasts, into feeds.
 
-  https://everyrss.com/youtube/@3blue1brown              RSS, long-form videos only
-  https://everyrss.com/youtube/@3blue1brown/feed.json    JSON Feed
-  https://everyrss.com/youtube/@3blue1brown/feed.md      Markdown, for LLMs and agents
-  https://everyrss.com/youtube/@3blue1brown/calendar.ics iCalendar
-  https://everyrss.com/youtube/@3blue1brown/matter.xml   RSS for Matter
-  https://everyrss.com/youtube/@3blue1brown/atom.xml     Atom
-  https://everyrss.com/youtube/@3blue1brown?limit=10     the newest 10 items
-  https://everyrss.com/youtube/{playlist ID}             a playlist's videos
-  https://everyrss.com/spotify/{show ID}                 a show's latest episodes
-  https://everyrss.com/apple/{show ID}                   a podcast's latest episodes
-  https://everyrss.com/{any supported link}              redirects to its feed
+  https://everyrss.com/youtube/3blue1brown              RSS, long-form videos only
+  https://everyrss.com/youtube/3blue1brown/feed.json    JSON Feed
+  https://everyrss.com/youtube/3blue1brown/feed.md      Markdown, for LLMs and agents
+  https://everyrss.com/youtube/3blue1brown/calendar.ics iCalendar
+  https://everyrss.com/youtube/3blue1brown/matter.xml   RSS for Matter
+  https://everyrss.com/youtube/3blue1brown/atom.xml     Atom
+  https://everyrss.com/youtube/3blue1brown?limit=10     the newest 10 items
+  https://everyrss.com/youtube/{playlist ID}            a playlist's videos
+  https://everyrss.com/spotify/{show ID}                a show's latest episodes
+  https://everyrss.com/apple/{show ID}                  a podcast's latest episodes
+  https://everyrss.com/{any supported link}             redirects to its feed
 
 Add ?include=word1,word2 to keep items, ?exclude=word1,word2 to drop them, or both.
 

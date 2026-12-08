@@ -4,17 +4,17 @@ everyrss feeds on [Vercel Functions](https://vercel.com/docs/functions), without
 
 ```sh
 bun install
-npx vercel dev   # http://localhost:3000/youtube/@3blue1brown
+npx vercel dev   # http://localhost:3000/youtube/3blue1brown
 ```
 
 `api/index.ts` exports the handler from `Server.handler()` as a Fetch handler, and
 `vercel.json` rewrites every path to it, so feeds live at the root:
-`/youtube/@3blue1brown`, `/youtube/@3blue1brown/feed.json`, `/?url={link}`.
+`/youtube/3blue1brown`, `/youtube/3blue1brown/feed.json`, `/?url={link}`.
 
 To request a feed without the Vercel CLI:
 
 ```sh
-bun run feed /youtube/@3blue1brown/feed.json
+bun run feed /youtube/3blue1brown/feed.json
 ```
 
 ## Memory resets

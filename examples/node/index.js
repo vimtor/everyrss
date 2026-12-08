@@ -36,5 +36,5 @@ const server = createServer(async (incoming, outgoing) => {
 
 const port = Number(process.env.PORT ?? 3000)
 server.listen(port, () => {
-  console.log(`Feeds on http://localhost:${port}/youtube/@3blue1brown`)
+  console.log(`Feeds on http://localhost:${port}/youtube/3blue1brown`)
 })

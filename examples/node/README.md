@@ -4,7 +4,7 @@ A plain Node.js server for everyrss feeds, with `node:http` and no framework.
 
 ```sh
 bun install
-bun start   # http://localhost:3000/youtube/@3blue1brown
+bun start   # http://localhost:3000/youtube/3blue1brown
 ```
 
 `index.js` turns each `IncomingMessage` into a `Request`, passes it to `Server.handler()` and

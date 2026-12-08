@@ -262,7 +262,7 @@ export function createEngine(options: EngineOptions) {
     return stale ? yield* refresh(current).pipe(Effect.orElseSucceed(() => current)) : current
   })
 
-  /** The feed path for any supported URL, such as `youtube/@3blue1brown`. */
+  /** The feed path for any supported URL, such as `youtube/3blue1brown`. */
   const locate = Effect.fn("engine.locate")(function* (input: string) {
     const url = yield* parse(input)
     const upstream = yield* providerFor(url)
@@ -272,7 +272,7 @@ export function createEngine(options: EngineOptions) {
     return `${upstream.id}/${resolved.key}`
   })
 
-  /** Opens a feed path like `youtube/@3blue1brown`, or any supported link. */
+  /** Opens a feed path like `youtube/3blue1brown`, or any supported link. */
   const openPath = Effect.fn("engine.openPath")(function* (
     input: string,
     openOptions: OpenOptions = {},

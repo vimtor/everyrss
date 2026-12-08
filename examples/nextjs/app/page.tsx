@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation"
 import { engine } from "../lib/engine.ts"
 
-const links = ["/youtube/@3blue1brown", "/youtube/@3blue1brown/feed.json"]
+const links = ["/youtube/3blue1brown", "/youtube/3blue1brown/feed.json"]
 
 export default async function Page({
   searchParams,

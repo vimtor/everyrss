@@ -268,8 +268,10 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
       return yield* channel(`id=${owner}`, context)
     }
     const ref = youtubeLinks.ref(url)
-    if (ref?.startsWith("@")) return yield* channel(`forHandle=${encodeURIComponent(ref)}`, context)
-    if (ref !== undefined) return yield* channel(`id=${ref}`, context)
+    if (ref !== undefined && (channelPattern.test(ref) || isPlaylistRef(ref)))
+      return yield* channel(`id=${ref}`, context)
+    if (ref !== undefined)
+      return yield* channel(`forHandle=${encodeURIComponent(`@${ref.replace(/^@/, "")}`)}`, context)
     const user = /^\/user\/([^/]+)/.exec(url.pathname)?.[1]
     if (user !== undefined)
       return yield* channel(`forUsername=${encodeURIComponent(user)}`, context)

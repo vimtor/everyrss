@@ -300,11 +300,11 @@ free, no accounts. paste the address into any feed reader.</pre>
 
     <script type="module">
       const featured = [
-        { path: "youtube/@3blue1brown", name: "3Blue1Brown" },
-        { path: "youtube/@veritasium", name: "Veritasium" },
-        { path: "youtube/@dwarkeshpatel", name: "Dwarkesh Patel" },
-        { path: "youtube/@kurzgesagt", name: "Kurzgesagt" },
-        { path: "youtube/@fireship", name: "Fireship" },
+        { path: "youtube/3blue1brown", name: "3Blue1Brown" },
+        { path: "youtube/veritasium", name: "Veritasium" },
+        { path: "youtube/dwarkeshpatel", name: "Dwarkesh Patel" },
+        { path: "youtube/kurzgesagt", name: "Kurzgesagt" },
+        { path: "youtube/fireship", name: "Fireship" },
         { path: "spotify/2IqXAVFR4e0Bmyjsdc8QzF", name: "All-In" },
         { path: "spotify/4rOoJ6Egrf8K2IrywzwOMk", name: "Joe Rogan" },
       ]
@@ -322,7 +322,7 @@ free, no accounts. paste the address into any feed reader.</pre>
         if (!URL.canParse(link)) return { error: "That doesn't look like a link" }
         const url = new URL(link)
         const youtube = /(^|\.)youtube\.com$/.test(url.hostname)
-        const handle = /^\/(@[^/]+)/.exec(url.pathname)?.[1]
+        const handle = /^\/@([^/]+)/.exec(url.pathname)?.[1]
         if (youtube && handle)
           return { path: "youtube/" + decodeURIComponent(handle).toLowerCase() }
         const channel = /^\/channel\/(UC[\w-]{22})/.exec(url.pathname)?.[1]
@@ -360,8 +360,8 @@ free, no accounts. paste the address into any feed reader.</pre>
       const glyph = () => glyphs[Math.floor(Math.random() * 3)]
 
       const nicknames = {
-        "youtube/@3blue1brown": "3b1b",
-        "youtube/@dwarkeshpatel": "dwarkesh",
+        "youtube/3blue1brown": "3b1b",
+        "youtube/dwarkeshpatel": "dwarkesh",
         "spotify/4rOoJ6Egrf8K2IrywzwOMk": "rogan",
       }
       const stations = featured.map((s) => ({
@@ -389,7 +389,7 @@ free, no accounts. paste the address into any feed reader.</pre>
         lockedAt = 0
       // Shorter names for stations whose channel title carries a tagline.
       const titles = {
-        "youtube/@kurzgesagt": "Kurzgesagt",
+        "youtube/kurzgesagt": "Kurzgesagt",
         "spotify/2IqXAVFR4e0Bmyjsdc8QzF": "All-In Podcast",
       }
       const nameOf = (station) => titles[station.path] ?? station.data?.title ?? station.name

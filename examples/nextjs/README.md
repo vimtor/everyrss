@@ -5,7 +5,7 @@ Every YouTube channel, and every Spotify show once it has credentials, as a feed
 
 ```sh
 bun install
-bun dev     # http://localhost:3000/youtube/@3blue1brown
+bun dev     # http://localhost:3000/youtube/3blue1brown
 ```
 
 `lib/engine.ts` builds an everyrss engine with `Store.memory()` and `YouTube.rss()`, then wraps it

@@ -36,7 +36,7 @@ test("A local run reads every built-in provider and format", async () => {
     ].map((link) => engine.locate(link)),
   )
   expect(paths).toEqual([
-    "youtube/@3blue1brown",
+    "youtube/3blue1brown",
     "youtube/PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab",
     "spotify/2IqXAVFR4e0Bmyjsdc8QzF",
     "apple/1200361736",

@@ -13,6 +13,11 @@ export const playlistPattern = /^(?:PL|UU|FL|LL|RD|OLAK5uy_)[\w-]+$/
 /** The playlists YouTube has a public feed for: saved ones, uploads and music albums. */
 export const feedPlaylistPattern = /^(?:PL|UU|OLAK5uy_)[\w-]+$/
 export const isPlaylistRef = (ref: string) => playlistPattern.test(ref)
+/**
+ * Channel handles, with or without their `@`. A bare handle that looks like a channel or playlist
+ * ID reads as that ID; the `@` form is always a handle.
+ */
+export const handlePattern = /^@?[\p{L}\p{M}\p{N}._·-]{1,100}$/u
 // Skips the cookie consent interstitial that some regions get instead of the page.
 export const pageHeaders = { cookie: "SOCS=CAI", "accept-language": "en" } as const
 const hosts = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com"]
@@ -58,8 +63,12 @@ export const youtubeLinks = {
     const playlist = playlistRef(url)
     if (playlist !== undefined) return playlist
     if (url.hostname === "youtu.be") return undefined
-    const handle = /^\/(@[^/]+)/.exec(url.pathname)?.[1]
-    if (handle !== undefined) return decodeURIComponent(handle).toLowerCase()
+    const handle = /^\/@([^/]+)/.exec(url.pathname)?.[1]
+    if (handle !== undefined) {
+      const name = decodeURIComponent(handle).toLowerCase()
+      if (!handlePattern.test(name)) return undefined
+      return channelPattern.test(name) || playlistPattern.test(name) ? `@${name}` : name
+    }
     const id =
       url.pathname === "/feeds/videos.xml"
         ? (url.searchParams.get("playlist_id") ?? url.searchParams.get("channel_id"))
@@ -71,8 +80,8 @@ export const youtubeLinks = {
   url: (ref: string) => {
     if (channelPattern.test(ref)) return new URL(channelUrl(ref))
     if (playlistPattern.test(ref)) return new URL(playlistUrl(ref))
-    if (/^@[^/?#\s]{1,100}$/.test(ref))
-      return new URL(`https://www.youtube.com/@${encodeURIComponent(ref.slice(1))}`)
+    if (handlePattern.test(ref))
+      return new URL(`https://www.youtube.com/@${encodeURIComponent(ref.replace(/^@/, ""))}`)
     return undefined
   },
 } as const

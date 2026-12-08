@@ -91,7 +91,7 @@ export interface FeedDefinition {
   readonly description?: string
   readonly link?: string
   readonly image?: string | null
-  /** Feed paths such as `youtube/@3blue1brown`, or any link a provider supports. */
+  /** Feed paths such as `youtube/3blue1brown`, or any link a provider supports. */
   readonly sources: readonly string[]
   /** Steps for this feed only, run after each source's own. */
   readonly steps?: readonly Plugin[]

@@ -15,5 +15,5 @@ export const engine = Engine.create({
   ],
 })
 
-// Serves /youtube/@3blue1brown, its /feed.json and /spotify/{show ID} when Spotify is set up.
+// Serves /youtube/3blue1brown, its /feed.json and /spotify/{show ID} when Spotify is set up.
 export const feeds = Server.handler(engine)

@@ -55,13 +55,13 @@ export function createEngine(options: EngineOptions) {
     feeds: engine.feeds,
     /** Whether a format renders differently on every request, so responses mustn't be cached. */
     live: engine.live,
-    /** A source's feed by path, such as `("youtube", "@3blue1brown")`, added and fetched on first use. */
+    /** A source's feed by path, such as `("youtube", "3blue1brown")`, added and fetched on first use. */
     open: (provider: string, ref: string, openOptions?: OpenOptions) =>
       run(engine.open(provider, ref, effectOptions(openOptions))),
-    /** A source's feed by path like `youtube/@3blue1brown`, or by any supported link. */
+    /** A source's feed by path like `youtube/3blue1brown`, or by any supported link. */
     openPath: (input: string, openOptions?: OpenOptions) =>
       run(engine.openPath(input, effectOptions(openOptions))),
-    /** The feed path for any supported link, such as `youtube/@3blue1brown`. */
+    /** The feed path for any supported link, such as `youtube/3blue1brown`. */
     locate: (link: string) => run(engine.locate(link)),
     /** Fetches a source again and runs its steps. Call it on your own schedule. */
     refresh: (source: StoredSource) => run(engine.refresh(source)),

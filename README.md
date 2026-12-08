@@ -8,7 +8,7 @@ Apple Podcasts and anything else you write a plugin for: one source per feed, or
 ## everyrss.com
 
 ```
-https://everyrss.com/youtube/@3blue1brown
+https://everyrss.com/youtube/3blue1brown
 https://everyrss.com/youtube/PLZHQObOWTQDPD3MizzM2xVFitgF8hE_ab
 https://everyrss.com/spotify/2IqXAVFR4e0Bmyjsdc8QzF
 https://everyrss.com/apple/1502871393
@@ -18,14 +18,14 @@ Free, with no accounts. Paste the address into any feed reader, podcast app or r
 
 ### Feeds
 
-| Address                            | What it is                                                                                                                                         |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                                                                        |
-| `/youtube/{playlist ID}`           | A playlist's videos, newest first                                                                                                                  |
-| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                                                                       |
-| `/apple/{show ID}`                 | A podcast's latest episodes, with their audio enclosures                                                                                           |
-| `/twitch/{login}`                  | A streamer's past broadcasts, when the instance has Twitch credentials                                                                             |
-| `/{link}` or `/?url={link}`        | Redirects any YouTube, Spotify, Apple Podcasts or Twitch link to its feed: videos, playlists, `youtu.be`, episodes, shows, `/c/` and `/user/` URLs |
+| Address                           | What it is                                                                                                                                         |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/youtube/{handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams. `/youtube/@{handle}` works too                                                        |
+| `/youtube/{playlist ID}`          | A playlist's videos, newest first                                                                                                                  |
+| `/spotify/{show ID}`              | A show's latest episodes, linking to Spotify                                                                                                       |
+| `/apple/{show ID}`                | A podcast's latest episodes, with their audio enclosures                                                                                           |
+| `/twitch/{login}`                 | A streamer's past broadcasts, when the instance has Twitch credentials                                                                             |
+| `/{link}` or `/?url={link}`       | Redirects any YouTube, Spotify, Apple Podcasts or Twitch link to its feed: videos, playlists, `youtu.be`, episodes, shows, `/c/` and `/user/` URLs |
 
 Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
 
@@ -41,11 +41,11 @@ Add a file name for another format:
 | `atom.xml`          | [Atom 1.0](https://www.rfc-editor.org/rfc/rfc4287)                                                 |
 
 ```
-https://everyrss.com/youtube/@3blue1brown/feed.json
-https://everyrss.com/youtube/@3blue1brown/feed.md
-https://everyrss.com/youtube/@3blue1brown/calendar.ics
-https://everyrss.com/youtube/@3blue1brown/matter.xml
-https://everyrss.com/youtube/@3blue1brown/atom.xml
+https://everyrss.com/youtube/3blue1brown/feed.json
+https://everyrss.com/youtube/3blue1brown/feed.md
+https://everyrss.com/youtube/3blue1brown/calendar.ics
+https://everyrss.com/youtube/3blue1brown/matter.xml
+https://everyrss.com/youtube/3blue1brown/atom.xml
 ```
 
 Feeds list the latest 50 items, newest first, and link to the original video or episode. everyrss
@@ -66,7 +66,7 @@ Parameters combine in the order above, unknown ones are ignored, and a `limit` t
 positive whole number is a `400`.
 
 ```
-https://everyrss.com/youtube/@3blue1brown?include=math,ai&limit=20
+https://everyrss.com/youtube/3blue1brown?include=math,ai&limit=20
 ```
 
 ### Limits
@@ -163,7 +163,7 @@ const engine = Engine.create({
     Feed.define({
       id: "science",
       title: "Science",
-      sources: ["youtube/@veritasium", "https://www.youtube.com/@3blue1brown"],
+      sources: ["youtube/veritasium", "https://www.youtube.com/@3blue1brown"],
     }),
     Format.rss(),
     Format.json(),
@@ -172,7 +172,7 @@ const engine = Engine.create({
 })
 
 // One source's feed, added and fetched on first use:
-const source = await engine.open("youtube", "@3blue1brown")
+const source = await engine.open("youtube", "3blue1brown")
 const { body } = await engine.render(source, "rss.xml", selfUrl)
 
 // Your own feed of several sources:
@@ -220,7 +220,7 @@ export default { fetch: feeds } // Cloudflare Workers
 app.all("*", (c) => feeds(c.req.raw)) // Hono
 ```
 
-It serves `/{provider}/{ref}` (`/youtube/@3blue1brown`, `/youtube/@3blue1brown/feed.json`),
+It serves `/{provider}/{ref}` (`/youtube/3blue1brown`, `/youtube/3blue1brown/feed.json`),
 `/feeds/{id}` for feeds from `Feed.define()`, and `/?url={link}`, which redirects any supported link
 to its feed. Responses carry ETags, and feeds older than `refreshAfter` (15 minutes) refresh when
 read. Options: `basePath`, `refreshAfter` and `maxAge` for caching, and `filters`, which lets
@@ -327,7 +327,7 @@ address, such as `podcast.xml`, and `render` gets the feed and returns the body.
 ### Custom feeds
 
 `Feed.define({ id, title, sources, steps, limit, description, link, image })` merges sources into one
-feed, newest first. `sources` takes feed paths such as `youtube/@3blue1brown` or any link a provider
+feed, newest first. `sources` takes feed paths such as `youtube/3blue1brown` or any link a provider
 supports. `steps` run on this feed only, after each source's own steps. Read it with
 `engine.feed(id)` and render it like any other.
 
@@ -337,7 +337,7 @@ When the same episode is in several sources, add `Step.dedupe()` to `steps`:
 Feed.define({
   id: "podcast",
   title: "Podcast",
-  sources: ["youtube/@theshow", "spotify/4JH4tybY1zX6e5hjCwU6gF"],
+  sources: ["youtube/theshow", "spotify/4JH4tybY1zX6e5hjCwU6gF"],
   steps: [Step.dedupe({ prefer: ["spotify"] })],
 })
 ```

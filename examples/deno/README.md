@@ -3,7 +3,7 @@
 A YouTube feed with nothing but [Deno](https://deno.com) and the published package.
 
 ```sh
-deno task start   # http://localhost:8000/youtube/@3blue1brown
+deno task start   # http://localhost:8000/youtube/3blue1brown
 ```
 
 `Deno.serve()` takes `Server.handler(engine)` as it is: any Fetch handler works, so there's no

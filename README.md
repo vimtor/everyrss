@@ -31,14 +31,14 @@ Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.
 
 Add a file name for another format:
 
-| File                | Format                                                                                             |
-| ------------------- | -------------------------------------------------------------------------------------------------- |
-| `rss.xml` (default) | RSS 2.0                                                                                            |
-| `feed.json`         | [JSON Feed 1.1](https://jsonfeed.org), with each item's kind and duration under `_everyrss`        |
-| `feed.md`           | Markdown for LLMs and agents, with HTML stripped from descriptions                                 |
-| `calendar.ics`      | [iCalendar](https://datatracker.ietf.org/doc/html/rfc5545), one event per item, to subscribe to    |
-| `matter.xml`        | RSS for [Matter](https://getmatter.com), which only picks up new items when the build date changes |
-| `atom.xml`          | [Atom 1.0](https://www.rfc-editor.org/rfc/rfc4287)                                                 |
+| File                | Format                                                                                                |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `rss.xml` (default) | RSS 2.0                                                                                               |
+| `feed.json`         | [JSON Feed 1.1](https://jsonfeed.org), with each item's kind, duration and chapters under `_everyrss` |
+| `feed.md`           | Markdown for LLMs and agents, with HTML stripped from descriptions                                    |
+| `calendar.ics`      | [iCalendar](https://datatracker.ietf.org/doc/html/rfc5545), one event per item, to subscribe to       |
+| `matter.xml`        | RSS for [Matter](https://getmatter.com), which only picks up new items when the build date changes    |
+| `atom.xml`          | [Atom 1.0](https://www.rfc-editor.org/rfc/rfc4287)                                                    |
 
 ```
 https://everyrss.com/youtube/3blue1brown/feed.json
@@ -335,8 +335,9 @@ with `304 Not Modified` by ETag.
 ### Apple Podcasts
 
 `ApplePodcasts.api()` reads a show through Apple's public lookup API, then its own public RSS feed:
-no key, and both show and episode links work. Episodes keep their audio enclosure, duration and the
-feed's language, so feeds from everyrss play in podcast apps. Shows Apple streams itself, without a
+no key, and both show and episode links work. Episodes keep their audio enclosure, duration, the
+feed's language and its chapters, inline (`psc:chapters`) or as a linked file (`podcast:chapters`),
+so feeds from everyrss play in podcast apps. Shows Apple streams itself, without a
 public feed, are not found.
 
 ### Twitch
@@ -357,6 +358,11 @@ its items. The first format installed is the default, served when a feed address
   read. An item with an `enclosure` in its metadata gets an RSS `<enclosure>`, and an Atom
   `rel="enclosure"` link, so podcast feeds play. An enclosure is the `Enclosure` type:
   `{ url, type?, length? }`, with `length` in bytes as a number or a string of digits.
+- Items with `chapters` in their metadata, `[{ start, title }]` with `start` in milliseconds, get
+  [Podlove Simple Chapters](https://podlove.org/simple-chapters/) (`psc:chapters`) in RSS and Atom,
+  which podcast apps show, and a list in `feed.md`. A chapters file a podcast links, in
+  `podcastChapters` as `{ url, type? }`, becomes a `podcast:chapters` tag in RSS. JSON Feed has both
+  under `_everyrss`, with the rest of an item's metadata.
 - `feed.md` is compact Markdown for LLMs and agents: each item becomes a heading with its date, link
   and duration, and descriptions are plain text.
 - `calendar.ics` is a calendar to subscribe to: each item is an event that starts when it was
@@ -395,6 +401,7 @@ Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
 Step.duration({ min: "10m", max: "2h" })
 Step.language({ allow: ["en", "es"] })
 Step.dedupe({ prefer: ["youtube"] }) // the same item from several sources, kept once
+Step.chapters() // "0:00 Intro" lines in descriptions become chapters
 ```
 
 A version saves each item's result, so expensive checks run once per item. `freshFor` recomputes it
@@ -424,6 +431,12 @@ same link or enclosure (`metadata.enclosure`), or the same title (ignoring case,
 punctuation and suffixes such as `| Podcast`) published within `window` (3 days by default). It
 keeps the earliest published copy, unless `prefer` lists provider ids, most preferred first. Use it
 in a custom feed's `steps`.
+
+`Step.chapters()` reads chapters from descriptions the way YouTube does: lines that start with a
+timestamp (`0:00 Intro`, `12:34 Topic`, `1:02:03 Outro`), the first at 0:00, at least three, each
+later than the last. They go in `item.metadata.chapters` as `[{ start, title }]`, with `start` in
+milliseconds, unless the item already has chapters, and the formats render them. everyrss.com uses
+it. `Chapter` is their type.
 
 `Step.define(step)` and `Step.defineFeed(step)` wrap a step of your own, per item or per feed,
 into a plugin. A versioned step can also take `save(result)`, returning false for results that

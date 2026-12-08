@@ -7,6 +7,7 @@ import {
   RateLimited,
   Server,
   Spotify,
+  Step,
   Twitch,
   Unavailable,
   YouTube,
@@ -97,6 +98,8 @@ function setup(env: Bindings) {
       // The videos list has no livestreams, only premieres: hide them until they start, and keep
       // them once they have, which hideLiveStreams() would hide as replays.
       YouTube.hideUpcoming(),
+      // "0:00 Intro" lines in descriptions and show notes become chapters podcast apps show.
+      Step.chapters(),
       Format.rss(),
       Format.json(),
       Format.markdown(),

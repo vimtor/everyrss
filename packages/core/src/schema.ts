@@ -59,6 +59,38 @@ export function toEnclosure(value: unknown): Enclosure | undefined {
   }
 }
 
+/** One chapter under `item.metadata.chapters`: where it starts, in milliseconds, and its title. */
+export const Chapter = Schema.Struct({
+  start: Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  title: Schema.NonEmptyString,
+})
+export type Chapter = typeof Chapter.Type
+
+/** An item's chapters, as `Step.chapters()` or a provider puts them under `item.metadata.chapters`,
+ * or none when there are none or they aren't chapters. */
+export function toChapters(value: unknown): readonly Chapter[] {
+  const found = Schema.decodeUnknownOption(Schema.Array(Chapter))(value)
+  return Option.getOrElse(found, () => [])
+}
+
+/** A chapters file a podcast links with `podcast:chapters`, under `item.metadata.podcastChapters`. */
+export const ChaptersFile = Schema.Struct({
+  url: Schema.NonEmptyString,
+  /** A MIME type, such as `application/json+chapters`. */
+  type: Schema.optionalKey(Schema.String),
+})
+export type ChaptersFile = typeof ChaptersFile.Type
+
+/** A chapters file from `item.metadata.podcastChapters` or a tag's attributes, if it has a URL. */
+export function toChaptersFile(value: unknown): ChaptersFile | undefined {
+  const found = Schema.decodeUnknownOption(
+    Schema.Struct({ url: Schema.NonEmptyString, type: Schema.optionalKey(Schema.Unknown) }),
+  )(value)
+  if (Option.isNone(found)) return undefined
+  const { url, type } = found.value
+  return typeof type === "string" && type !== "" ? { url, type } : { url }
+}
+
 export const Source = Schema.Struct({
   /** `provider:key`, such as `youtube:UCYO_jab_esuFRV4b17AJtAw`. */
   id: Schema.String,

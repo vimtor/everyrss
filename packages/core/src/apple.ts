@@ -1,12 +1,13 @@
-import { Effect, Schema } from "effect"
+import { Effect, Option, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 import { NotFound, RateLimited, retryAfter, UpstreamError } from "./errors.ts"
 import { htmlToText } from "./html.ts"
 import type { HttpReply } from "./http.ts"
 import { definePlugin } from "./plugin-core.ts"
 import type { PluginContext, Provider } from "./plugin-core.ts"
-import { toEnclosure } from "./schema.ts"
-import type { Item } from "./schema.ts"
+import { parseNormalPlayTime } from "./chapters.ts"
+import { toChaptersFile, toEnclosure } from "./schema.ts"
+import type { Chapter, Item } from "./schema.ts"
 
 const idPattern = /^\d{1,15}$/
 /** `/us/podcast/some-show/id1234567890`, also with an episode's `?i=` id or no country. */
@@ -63,6 +64,8 @@ const Episode = Schema.Struct({
   language: Schema.optionalKey(Text),
   enclosure: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   image: Schema.optionalKey(Schema.Array(Artwork)),
+  /** `podcast:chapters`, linking a chapters file, and `psc:chapters`, listing them inline. */
+  chapters: Schema.optionalKey(Schema.Array(Schema.Unknown)),
 })
 const Channel = Schema.Struct({
   title: Schema.optionalKey(Text),
@@ -85,8 +88,41 @@ const parser = new XMLParser({
     path === "rss.channel.item" ||
     path === "rss.channel.image" ||
     path === "rss.channel.item.image" ||
-    path === "rss.channel.item.enclosure",
+    path === "rss.channel.item.enclosure" ||
+    path === "rss.channel.item.chapters" ||
+    path === "rss.channel.item.chapters.chapter",
 })
+
+const SimpleChapters = Schema.Struct({
+  chapter: Schema.Array(
+    Schema.Struct({ start: Schema.String, title: Schema.optionalKey(Schema.String) }),
+  ),
+})
+
+/** Chapters a feed lists inline with Podlove Simple Chapters, in order, or none. */
+function simpleChapters(tags: readonly unknown[]): readonly Chapter[] {
+  for (const tag of tags) {
+    const found = Schema.decodeUnknownOption(SimpleChapters)(tag)
+    if (Option.isNone(found)) continue
+    const chapters = found.value.chapter.flatMap((chapter): Chapter[] => {
+      const start = parseNormalPlayTime(chapter.start)
+      const title = chapter.title?.trim()
+      return start === undefined || !title ? [] : [{ start, title }]
+    })
+    return chapters.toSorted((a, b) => a.start - b.start)
+  }
+  return []
+}
+
+/** What an episode says about its chapters: a file it links, its inline chapters, or both. */
+const episodeChapters = (tags: readonly unknown[] = []) => {
+  const file = tags.map(toChaptersFile).find((found) => found !== undefined)
+  const chapters = simpleChapters(tags)
+  return {
+    ...(file === undefined ? {} : { podcastChapters: file }),
+    ...(chapters.length === 0 ? {} : { chapters }),
+  }
+}
 
 /** `01:26:40`, `53:28` and `3600` all become milliseconds. */
 function duration(value: string | undefined) {
@@ -196,7 +232,10 @@ export function applePodcasts() {
           duration: duration(episode.duration),
           image: artwork(episode.image) ?? image,
           kind: "episode",
-          metadata: enclosure === undefined ? {} : { enclosure },
+          metadata: {
+            ...(enclosure === undefined ? {} : { enclosure }),
+            ...episodeChapters(episode.chapters),
+          },
           ...(language ? { language } : {}),
         }
       })

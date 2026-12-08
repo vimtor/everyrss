@@ -48,21 +48,21 @@ await engine.render(science, "feed.json", selfUrl)
 everything comes from `everyrss` as a namespace per concept. methods return promises, and failures
 reject with [everyrss errors](#errors) you can check with `instanceof`.
 
-| Namespace       | What's there                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| `Engine`        | `create`                                                                                          |
-| `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http         |
-| `Feed`          | `define`, for your own feeds of several sources                                                   |
-| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`     |
-| `Spotify`       | `api`                                                                                             |
-| `ApplePodcasts` | `api`                                                                                             |
-| `Twitch`        | `api`                                                                                             |
-| `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                     |
-| `Step`          | `filter`, `transform`, `transformFeed`, `duration`, `language`, `dedupe`, `define`, `defineFeed`  |
-| `Backend`       | `fallback`, `loadBalancer`                                                                        |
-| `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
-| `Provider`      | `define`, for a source of your own                                                                |
-| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                            |
+| Namespace       | What's there                                                                                                 |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| `Engine`        | `create`                                                                                                     |
+| `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http                    |
+| `Feed`          | `define`, for your own feeds of several sources                                                              |
+| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`                |
+| `Spotify`       | `api`                                                                                                        |
+| `ApplePodcasts` | `api`                                                                                                        |
+| `Twitch`        | `api`                                                                                                        |
+| `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                                |
+| `Step`          | `filter`, `transform`, `transformFeed`, `duration`, `language`, `dedupe`, `chapters`, `define`, `defineFeed` |
+| `Backend`       | `fallback`, `loadBalancer`                                                                                   |
+| `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`            |
+| `Provider`      | `define`, for a source of your own                                                                           |
+| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                                       |
 
 [`everyrss/testing`](#everyrss-testing) has fake http for plugin tests, and
 [`everyrss/effect`](#everyrss-effect) the same namespaces for effect programs.
@@ -234,8 +234,9 @@ Spotify.api({
 ## apple podcasts
 
 `ApplePodcasts.api()` reads a show through apple's public lookup api, then its own public rss feed:
-no key, and both show and episode links work. episodes keep their audio enclosure, duration and the
-feed's language, so feeds play in podcast apps. shows without a public feed are not found.
+no key, and both show and episode links work. episodes keep their audio enclosure, duration, the
+feed's language and its chapters (`psc:chapters` inline, or a `podcast:chapters` file), so feeds
+play in podcast apps. shows without a public feed are not found.
 
 ## twitch
 
@@ -258,10 +259,15 @@ each format takes `{ limit }` to cap its items. the first format installed is th
 when a feed address has no file name.
 
 - `Format.rss()`, `rss.xml`: rss 2.0, with `itunes:duration` and an `<enclosure>` for items with
-  `metadata.enclosure` (`{ url, type?, length? }`)
-- `Format.json()`, `feed.json`: json feed 1.1, with each item's kind and duration under `_everyrss`
-- `Format.atom()`, `atom.xml`: atom 1.0, with enclosures as `rel="enclosure"` links
-- `Format.markdown()`, `feed.md`: compact markdown for llms and agents, with html stripped
+  `metadata.enclosure` (`{ url, type?, length? }`). `metadata.chapters` become
+  [podlove simple chapters](https://podlove.org/simple-chapters/) (`psc:chapters`), and a chapters
+  file a podcast links (`metadata.podcastChapters`, `{ url, type? }`) a `podcast:chapters` tag
+- `Format.json()`, `feed.json`: json feed 1.1, with each item's kind, duration and metadata, such as
+  its chapters, under `_everyrss`
+- `Format.atom()`, `atom.xml`: atom 1.0, with enclosures as `rel="enclosure"` links and chapters as
+  `psc:chapters`
+- `Format.markdown()`, `feed.md`: compact markdown for llms and agents, with html stripped and
+  chapters listed
 - `Format.ical()`, `calendar.ics`: icalendar, one event per item from its publish date for its
   duration (an hour when unknown); youtube premieres start at their scheduled time
 - `Format.matter()`, `matter.xml`: rss for matter, which only picks up new items when the build
@@ -291,6 +297,7 @@ Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
 Step.duration({ min: "10m", max: "2h" }) // seconds, or "90s", "10m", "1h30m"; inclusive
 Step.language({ allow: ["en", "es"] })
 Step.dedupe({ prefer: ["youtube"] }) // the same item from several sources, kept once
+Step.chapters() // "0:00 Intro" lines in descriptions become chapters
 ```
 
 `Step.duration()` keeps items whose provider doesn't report a duration. `Step.language()` uses the
@@ -298,6 +305,11 @@ language a provider reports, or detects it from the title and description; items
 kept. `Step.dedupe()` drops copies with the same link, enclosure or title (published within
 `window`, 3 days by default), keeping the earliest unless `prefer` lists provider ids; use it in a
 custom feed's `steps`.
+
+`Step.chapters()` reads chapters from descriptions the way youtube does: lines that start with a
+timestamp (`0:00 Intro`, `12:34 Topic`, `1:02:03 Outro`), the first at 0:00, at least three, each
+later than the last. they go in `item.metadata.chapters` as `[{ start, title }]`, with `start` in
+milliseconds, unless the item already has chapters. `Chapter` is their type.
 
 a version saves each item's result, so expensive checks run once per item. `freshFor` recomputes it
 after that many milliseconds, and `appliesTo` limits a step to some sources. a step from

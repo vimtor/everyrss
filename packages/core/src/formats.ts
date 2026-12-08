@@ -1,9 +1,10 @@
 import { DateTime, Schema } from "effect"
 import { XMLBuilder } from "fast-xml-parser"
 import { htmlToText } from "./html.ts"
+import { normalPlayTime } from "./chapters.ts"
 import { definePlugin } from "./plugin-core.ts"
 import type { Format } from "./plugin-core.ts"
-import { toEnclosure } from "./schema.ts"
+import { toChapters, toChaptersFile, toEnclosure } from "./schema.ts"
 import type { Feed, Item } from "./schema.ts"
 
 const builder = new XMLBuilder({
@@ -61,8 +62,36 @@ interface RssOptions {
 /** An audio enclosure a provider stores under `item.metadata.enclosure`. */
 const enclosure = (item: Item) => toEnclosure(item.metadata.enclosure)
 
+const chaptersOf = (item: Item) => toChapters(item.metadata.chapters)
+const chaptersFileOf = (item: Item) => toChaptersFile(item.metadata.podcastChapters)
+
+/** Chapters as Podlove Simple Chapters, which podcast apps read in RSS and Atom. */
+const simpleChapters = (item: Item) => {
+  const chapters = chaptersOf(item)
+  return chapters.length === 0
+    ? undefined
+    : {
+        "@_version": "1.2",
+        "psc:chapter": chapters.map((chapter) => ({
+          "@_start": normalPlayTime(chapter.start),
+          "@_title": text(chapter.title),
+        })),
+      }
+}
+
+/** Namespaces only the feeds that use them declare, so other feeds stay as they were. */
+const chapterNamespaces = (feed: Feed, options: { readonly files: boolean }) => ({
+  ...(feed.items.some((item) => chaptersOf(item).length > 0)
+    ? { "@_xmlns:psc": "http://podlove.org/simple-chapters" }
+    : {}),
+  ...(options.files && feed.items.some((item) => chaptersFileOf(item) !== undefined)
+    ? { "@_xmlns:podcast": "https://podcastindex.org/namespace/1.0" }
+    : {}),
+})
+
 function rssItem(item: Item, options: RssOptions) {
   const audio = enclosure(item)
+  const file = chaptersFileOf(item)
   return {
     title: cdata(item.title),
     link: text(item.url),
@@ -79,6 +108,11 @@ function rssItem(item: Item, options: RssOptions) {
             ...(audio.type === undefined ? {} : { "@_type": text(audio.type) }),
             ...(audio.length === undefined ? {} : { "@_length": text(String(audio.length)) }),
           },
+    "psc:chapters": simpleChapters(item),
+    "podcast:chapters":
+      file === undefined
+        ? undefined
+        : { "@_url": text(file.url), "@_type": text(file.type ?? "application/json+chapters") },
   }
 }
 
@@ -92,6 +126,7 @@ function renderRss(feed: Feed, options: RssOptions = {}) {
       "@_xmlns:atom": "http://www.w3.org/2005/Atom",
       "@_xmlns:itunes": "http://www.itunes.com/dtds/podcast-1.0.dtd",
       "@_xmlns:media": "http://search.yahoo.com/mrss/",
+      ...chapterNamespaces(feed, { files: true }),
       channel: {
         title: cdata(feed.title),
         link,
@@ -211,11 +246,25 @@ const duration = (value: number) => {
 const autolink = (value: string) =>
   `<${value.replace(/[\s<>]/g, (char) => encodeURIComponent(char))}>`
 
+const chapterList = (item: Item) =>
+  chaptersOf(item)
+    // A chapter starts within its first second, so its start rounds down.
+    .map(
+      (chapter) => `- ${clock(Math.floor(chapter.start / 1000) * 1000)} ${inline(chapter.title)}`,
+    )
+    .join("\n")
+
 function markdownItem(item: Item) {
   const meta = [day(item.publishedAt), autolink(item.url)]
   if (knownDuration(item.duration)) meta.push(duration(item.duration))
   const title = inline(item.title)
-  return [title === "" ? "" : `## ${title}`, meta.join(" · "), plain(item.description)]
+  const chapters = chapterList(item)
+  return [
+    title === "" ? "" : `## ${title}`,
+    meta.join(" · "),
+    chapters === "" ? "" : `Chapters:\n\n${chapters}`,
+    plain(item.description),
+  ]
     .filter((block) => block !== "")
     .join("\n\n")
 }
@@ -368,6 +417,7 @@ function atomEntry(item: Item) {
     content: { "@_type": "html", "#text": text(html(item.description)) },
     author: { name: text(item.author) },
     "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
+    "psc:chapters": simpleChapters(item),
   }
 }
 
@@ -380,6 +430,7 @@ function renderAtom(feed: Feed) {
     feed: {
       "@_xmlns": "http://www.w3.org/2005/Atom",
       "@_xmlns:media": "http://search.yahoo.com/mrss/",
+      ...chapterNamespaces(feed, { files: false }),
       id: text(feed.selfUrl),
       title: text(feed.title),
       subtitle: text(feed.description),

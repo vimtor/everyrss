@@ -23,7 +23,7 @@
     },
     "packages/core": {
       "name": "everyrss",
-      "version": "0.3.0",
+      "version": "0.5.1",
       "bin": {
         "everyrss": "./src/bin.ts",
       },

@@ -72,6 +72,7 @@ const Videos = Schema.Struct({
       thumbnail_url: Schema.String,
       type: Schema.String,
       duration: Schema.String,
+      language: Schema.optionalKey(Schema.String),
     }),
   ),
 })
@@ -86,6 +87,7 @@ const Clips = Schema.Struct({
       created_at: Schema.DateTimeUtcFromString,
       thumbnail_url: Schema.String,
       duration: Schema.Finite,
+      language: Schema.optionalKey(Schema.String),
     }),
   ),
 })
@@ -146,6 +148,10 @@ const duration = (value: string) => {
   return total > 0 ? total * 1000 : null
 }
 
+/** Twitch says "other" for a language it doesn't list. */
+const language = (value: string | undefined) =>
+  value === undefined || value === "" || value === "other" ? {} : { language: value }
+
 const thumbnail = (url: string) => url.replaceAll("%{width}", "640").replaceAll("%{height}", "360")
 
 const fromVideo = (video: TwitchVideo): Item => ({
@@ -159,6 +165,7 @@ const fromVideo = (video: TwitchVideo): Item => ({
   image: thumbnail(video.thumbnail_url),
   kind: video.type === "highlight" ? "highlight" : "broadcast",
   metadata: { twitch: { videoId: video.id, type: video.type } },
+  ...language(video.language),
 })
 
 const fromClip = (clip: TwitchClip): Item => ({
@@ -172,6 +179,7 @@ const fromClip = (clip: TwitchClip): Item => ({
   image: thumbnail(clip.thumbnail_url),
   kind: "clip",
   metadata: { twitch: { clipId: clip.id } },
+  ...language(clip.language),
 })
 
 /** Twitch channels through the Helix API, with an app access token from client credentials. */

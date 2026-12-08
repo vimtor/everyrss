@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { InvalidInput } from "./errors.ts"
 import type { Plugin } from "./plugin-core.ts"
+import { toEnclosure } from "./schema.ts"
 import type { Item } from "./schema.ts"
 
 export interface DedupeOptions {
@@ -78,26 +79,13 @@ const linkKey = (url: string) => {
   }
 }
 
-/** Enclosures in `metadata`, as URLs or objects with one, such as an RSS item's enclosures. */
-const enclosureKeys = (item: Item): readonly string[] => {
-  const urls = (value: unknown): readonly string[] => {
-    if (typeof value === "string") return [value]
-    if (Array.isArray(value)) return value.flatMap(urls)
-    if (typeof value === "object" && value !== null) {
-      const url = (value as { readonly url?: unknown }).url
-      if (typeof url === "string") return [url]
-    }
-    return []
-  }
-  return urls(item.metadata.enclosure)
-    .map(linkKey)
-    .filter((key) => key !== "")
-}
+/** The audio file under `metadata.enclosure`, such as a podcast episode's, as a link key. */
+const enclosureKey = (item: Item) => linkKey(toEnclosure(item.metadata.enclosure)?.url ?? "")
 
 /** What counts when comparing two items, computed once per item. */
 interface Fingerprint {
   readonly link: string
-  readonly enclosures: readonly string[]
+  readonly enclosure: string
   readonly title: string
   readonly publishedAt: number
 }
@@ -111,7 +99,7 @@ interface Copy {
 
 const fingerprint = (item: Item): Fingerprint => ({
   link: linkKey(item.url),
-  enclosures: enclosureKeys(item),
+  enclosure: enclosureKey(item),
   title: titleKey(item.title),
   publishedAt: item.publishedAt,
 })
@@ -138,7 +126,7 @@ export const dedupe = (options: DedupeOptions = {}): Plugin => {
   }
   /** The same link or enclosure always means the same item. */
   const sameLink = (a: Fingerprint, b: Fingerprint) =>
-    (a.link !== "" && a.link === b.link) || a.enclosures.some((key) => b.enclosures.includes(key))
+    (a.link !== "" && a.link === b.link) || (a.enclosure !== "" && a.enclosure === b.enclosure)
   /** The same title means the same item only if it was published around the same time, against the
    * group's first copy, so a show that titles every episode alike doesn't collapse into one. */
   const sameTitle = (a: Fingerprint, b: Fingerprint) =>

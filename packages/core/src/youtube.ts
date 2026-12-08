@@ -1,6 +1,7 @@
 import { DateTime, Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 import { UpstreamError } from "./errors.ts"
+import { decodeEntities } from "./html.ts"
 import { definePlugin, keepIf } from "./plugin-core.ts"
 import type { PluginContext, Provider } from "./plugin-core.ts"
 import type { Item } from "./schema.ts"
@@ -56,18 +57,6 @@ const parser = new XMLParser({
   parseAttributeValue: false,
   isArray: (_name, path) => path === "feed.entry" || path === "feed.entry.link",
 })
-
-const decodeEntities = (value: string) =>
-  value
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCodePoint(Number(code)))
-    .replace(/&#x([\da-f]+);/gi, (_, code: string) =>
-      String.fromCodePoint(Number.parseInt(code, 16)),
-    )
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&")
 
 const meta = (html: string, property: string) => {
   const value = new RegExp(`<meta property="${property}" content="([^"]*)"`).exec(html)?.[1]

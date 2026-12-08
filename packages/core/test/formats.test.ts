@@ -230,6 +230,38 @@ test("Atom removes characters XML forbids and ignores malformed enclosures", () 
   expect(entry.link["@_rel"]).toBe("alternate")
 })
 
+test("RSS and Atom read enclosure lengths given as numbers or digits, and drop others", () => {
+  const withLength = (key: string, length: unknown) =>
+    item(key, Date.UTC(2026, 10, 3), {
+      metadata: { enclosure: { url: `https://example.com/${key}.mp3`, length } as never },
+    })
+  const input = {
+    ...feed,
+    items: [
+      withLength("digits", " 5678 "),
+      withLength("words", "about 5 MB"),
+      withLength("negative", -1),
+    ],
+  }
+  const items = parse(renderRss(input)).item
+  expect(items.map((entry: { enclosure: Record<string, string> }) => entry.enclosure)).toEqual([
+    { "@_url": "https://example.com/digits.mp3", "@_length": "5678" },
+    { "@_url": "https://example.com/words.mp3" },
+    { "@_url": "https://example.com/negative.mp3" },
+  ])
+  const entries = parseAtom(renderAtom(input)).entry
+  expect(entries.map((entry: { link: Record<string, string>[] }) => entry.link[1])).toEqual([
+    {
+      "@_rel": "enclosure",
+      "@_type": "audio/mpeg",
+      "@_href": "https://example.com/digits.mp3",
+      "@_length": "5678",
+    },
+    { "@_rel": "enclosure", "@_type": "audio/mpeg", "@_href": "https://example.com/words.mp3" },
+    { "@_rel": "enclosure", "@_type": "audio/mpeg", "@_href": "https://example.com/negative.mp3" },
+  ])
+})
+
 test("JSON Feed carries items with their kind and duration", () => {
   const document = JSON.parse(json().formats[0].render(feed))
   expect(document).toMatchObject({

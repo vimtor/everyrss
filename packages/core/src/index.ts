@@ -22,4 +22,4 @@ export {
   type EveryRssError,
 } from "./errors.ts"
 export type { HttpReply } from "./http.ts"
-export type { Item, Source, StoredSource } from "./schema.ts"
+export type { Enclosure, Item, Source, StoredSource } from "./schema.ts"

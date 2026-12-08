@@ -1,7 +1,9 @@
-import { DateTime, Option, Schema } from "effect"
+import { DateTime, Schema } from "effect"
 import { XMLBuilder } from "fast-xml-parser"
+import { htmlToText } from "./html.ts"
 import { definePlugin } from "./plugin-core.ts"
 import type { Format } from "./plugin-core.ts"
+import { toEnclosure } from "./schema.ts"
 import type { Feed, Item } from "./schema.ts"
 
 const builder = new XMLBuilder({
@@ -50,16 +52,8 @@ interface RssOptions {
   readonly summary?: boolean
 }
 
-const Enclosure = Schema.Struct({
-  url: Schema.String,
-  type: Schema.optionalKey(Schema.String),
-  // RSS feeds give the length as text, other providers as a number.
-  length: Schema.optionalKey(Schema.Union([Schema.String, Schema.Finite])),
-})
-
 /** An audio enclosure a provider stores under `item.metadata.enclosure`. */
-const enclosure = (item: Item) =>
-  Option.getOrUndefined(Schema.decodeUnknownOption(Enclosure)(item.metadata.enclosure))
+const enclosure = (item: Item) => toEnclosure(item.metadata.enclosure)
 
 function rssItem(item: Item, options: RssOptions) {
   const audio = enclosure(item)
@@ -184,55 +178,15 @@ export const json = (options: FormatOptions = {}) =>
     ],
   })
 
-const entities: Readonly<Record<string, string>> = {
-  amp: "&",
-  apos: "'",
-  gt: ">",
-  hellip: "\u2026",
-  ldquo: "\u201C",
-  lsquo: "\u2018",
-  lt: "<",
-  mdash: "\u2014",
-  nbsp: " ",
-  ndash: "\u2013",
-  quot: '"',
-  rdquo: "\u201D",
-  rsquo: "\u2019",
-}
-
-const entity = (value: string, name: string) => {
-  if (name.startsWith("#")) {
-    const hex = name[1] === "x" || name[1] === "X"
-    const point = Number.parseInt(name.slice(hex ? 2 : 1), hex ? 16 : 10)
-    const valid = Number.isInteger(point) && point > 0 && point <= 0x10ffff
-    return valid && (point < 0xd800 || point > 0xdfff) ? String.fromCodePoint(point) : value
-  }
-  return entities[name.toLowerCase()] ?? value
-}
-
-const decode = (value: string) =>
-  value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => entity(whole, name))
-
-// A tag, not just any angle brackets: descriptions also hold text like "2 < 3".
-const tag = /<\/?[a-z][a-z0-9-]*(?:\s[^>]*)?\s*\/?>/gi
-
 /** Plain text from a description that may hold HTML, with paragraphs kept. */
 const plain = (value: string) =>
-  decode(
-    value
-      .replace(/<!--[\s\S]*?-->/g, "")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(?:p|div|h[1-6]|li)>/gi, "\n\n")
-      .replace(tag, ""),
-  )
-    .replace(/\r\n?/g, "\n")
-    .split(/\n\s*\n/)
-    .map((paragraph) => paragraph.replace(/\s+/g, " ").trim())
-    .filter((paragraph) => paragraph !== "")
+  htmlToText(value)
+    .split("\n\n")
+    .map((paragraph) => paragraph.replace(/\s+/g, " "))
     .join("\n\n")
 
 /** One line of text, for headings and headings' metadata. */
-const inline = (value: string) => plain(value).replace(/\s+/g, " ").trim()
+const inline = (value: string) => htmlToText(value).replace(/\s+/g, " ")
 
 const day = (value: number) => DateTime.formatIso(DateTime.makeUnsafe(value)).slice(0, 10)
 

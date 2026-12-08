@@ -1,9 +1,11 @@
 import { Effect, Schema } from "effect"
 import { XMLParser, XMLValidator } from "fast-xml-parser"
 import { NotFound, RateLimited, retryAfter, UpstreamError } from "./errors.ts"
+import { htmlToText } from "./html.ts"
 import type { HttpReply } from "./http.ts"
 import { definePlugin } from "./plugin-core.ts"
 import type { PluginContext, Provider } from "./plugin-core.ts"
+import { toEnclosure } from "./schema.ts"
 import type { Item } from "./schema.ts"
 
 const idPattern = /^\d{1,15}$/
@@ -36,39 +38,8 @@ const text = (value: typeof Text.Type | undefined) => {
   return first === undefined ? undefined : typeof first === "string" ? first : first["#text"]
 }
 
-const entities: Record<string, string> = {
-  amp: "&",
-  apos: "'",
-  gt: ">",
-  lt: "<",
-  nbsp: " ",
-  quot: '"',
-}
-const entity = (name: string) => {
-  if (!name.startsWith("#")) return entities[name.toLowerCase()]
-  const hex = name[1] === "x" || name[1] === "X"
-  const code = hex ? Number.parseInt(name.slice(2), 16) : Number(name.slice(1))
-  return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
-    ? String.fromCodePoint(code)
-    : undefined
-}
-const decodeEntities = (value: string) =>
-  value.replace(/&(#\d+|#x[\da-f]+|[a-z]+);/gi, (match, name: string) => entity(name) ?? match)
-
 /** Podcast show notes are HTML, and everyrss descriptions are text. */
-function plain(value: string | undefined) {
-  if (value === undefined) return undefined
-  const markup = value
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(?:p|div|li|h[1-6]|blockquote|tr)>/gi, "\n")
-    .replace(/<\/?[a-z][^>]*>/gi, "")
-  return decodeEntities(markup)
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n[ \t]+/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-}
+const plain = (value: string | undefined) => (value === undefined ? undefined : htmlToText(value))
 
 const Artwork = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
@@ -78,12 +49,6 @@ const artwork = (images: readonly (typeof Artwork.Type)[] | undefined) => {
   const found = images?.find((image) => image.href) ?? images?.[0]
   return found?.href || found?.url || undefined
 }
-
-const Enclosure = Schema.Struct({
-  url: Schema.String,
-  type: Schema.optionalKey(Schema.String),
-  length: Schema.optionalKey(Schema.String),
-})
 
 const Episode = Schema.Struct({
   title: Schema.optionalKey(Text),
@@ -95,12 +60,14 @@ const Episode = Schema.Struct({
   published: Schema.optionalKey(Schema.String),
   date: Schema.optionalKey(Schema.String),
   duration: Schema.optionalKey(Schema.String),
-  enclosure: Schema.optionalKey(Schema.Array(Enclosure)),
+  language: Schema.optionalKey(Text),
+  enclosure: Schema.optionalKey(Schema.Array(Schema.Unknown)),
   image: Schema.optionalKey(Schema.Array(Artwork)),
 })
 const Channel = Schema.Struct({
   title: Schema.optionalKey(Text),
   author: Schema.optionalKey(Text),
+  language: Schema.optionalKey(Text),
   image: Schema.optionalKey(Schema.Array(Artwork)),
   item: Schema.optionalKey(Schema.Array(Episode)),
 })
@@ -213,10 +180,11 @@ export function applePodcasts() {
       const channel = feed.rss.channel
       const author = text(channel.author) || show.name
       const image = artwork(channel.image) ?? show.image
+      const showLanguage = text(channel.language)?.trim()
       const items = (channel.item ?? []).map((episode): Item => {
-        const audio = episode.enclosure?.[0]
         // An enclosure without a URL is not audio to keep.
-        const enclosure = audio?.url ? audio : undefined
+        const enclosure = toEnclosure(episode.enclosure?.[0])
+        const language = text(episode.language)?.trim() || showLanguage
         const id = text(episode.guid) || enclosure?.url || episode.link || show.feedUrl
         return {
           key: `apple:${id}`,
@@ -228,16 +196,8 @@ export function applePodcasts() {
           duration: duration(episode.duration),
           image: artwork(episode.image) ?? image,
           kind: "episode",
-          metadata:
-            enclosure === undefined
-              ? {}
-              : {
-                  enclosure: {
-                    url: enclosure.url,
-                    ...(enclosure.type === undefined ? {} : { type: enclosure.type }),
-                    ...(enclosure.length === undefined ? {} : { length: enclosure.length }),
-                  },
-                },
+          metadata: enclosure === undefined ? {} : { enclosure },
+          ...(language ? { language } : {}),
         }
       })
       const next = response.headers.etag

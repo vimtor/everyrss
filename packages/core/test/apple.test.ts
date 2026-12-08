@@ -26,6 +26,7 @@ const podcast = `<?xml version="1.0" encoding="UTF-8"?>
   <channel>
     <title>All-In &amp; Friends</title>
     <link>https://example.com/show</link>
+    <language>en-us</language>
     <itunes:author>All-In Podcast, LLC</itunes:author>
     <itunes:image href="https://art.example/channel.png" />
     <item>
@@ -106,9 +107,10 @@ test("Show and episode links resolve to the show's public feed, with its audio",
         enclosure: {
           url: "https://audio.example/1.mp3",
           type: "audio/mpeg",
-          length: "124797547",
+          length: 124_797_547,
         },
       },
+      language: "en-us",
     }),
     // Without a link or a guid, an episode stands for its audio file.
     expect.objectContaining({
@@ -117,6 +119,7 @@ test("Show and episode links resolve to the show's public feed, with its audio",
       description: "Older notes",
       duration: 3_208_000,
       image: "https://art.example/channel.png",
+      language: "en-us",
     }),
   ])
   const rendered = await Effect.runPromise(
@@ -125,6 +128,29 @@ test("Show and episode links resolve to the show's public feed, with its audio",
   expect(rendered.body).toContain(
     '<enclosure url="https://audio.example/1.mp3" type="audio/mpeg" length="124797547"/>',
   )
+})
+
+test("Show notes become text, and enclosures keep only what they can use", async () => {
+  const { state, engine } = fixture()
+  state.feed = `<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>Show</title>
+    <item>
+      <guid>ep-2</guid>
+      <content:encoded><![CDATA[<p>It&#8217;s   <b>here</b> &amp;amp; now.<br>Second line</p><script>track()</script><p>2 &lt; 3</p>]]></content:encoded>
+      <enclosure url="https://audio.example/2.mp3" length="" type="audio/mpeg" />
+    </item>
+    <item>
+      <guid>ep-3</guid>
+      <enclosure url="" length="12" type="audio/mpeg" />
+    </item>
+  </channel></rss>`
+  const source = await Effect.runPromise(engine.open("apple", showId))
+  expect(source.feed?.[0]).toMatchObject({
+    description: "It\u2019s here &amp; now.\nSecond line\n\n2 < 3",
+    duration: null,
+    metadata: { enclosure: { url: "https://audio.example/2.mp3", type: "audio/mpeg" } },
+  })
+  expect(source.feed?.[0]?.language).toBeUndefined()
+  expect(source.feed?.[1]?.metadata).toEqual({})
 })
 
 test("A show without a public feed is not found, with a clear message", async () => {

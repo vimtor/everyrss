@@ -25,6 +25,7 @@ interface Video {
   readonly thumbnail_url: string
   readonly type: string
   readonly duration: string
+  readonly language?: string
 }
 const archive: Video = {
   id: "987654321",
@@ -37,6 +38,7 @@ const archive: Video = {
   thumbnail_url: "https://static-cdn.jtvnw.net/cf_vods/thumb-%{width}x%{height}.jpg",
   type: "archive",
   duration: "6h26m14s",
+  language: "en",
 }
 const highlight: Video = {
   ...archive,
@@ -66,6 +68,8 @@ const clip = {
   created_at: "2026-11-03T10:00:00Z",
   thumbnail_url: "https://clips-media-assets2.twitch.tv/NicePlay-preview-480x272.jpg",
   duration: 30,
+  // Twitch's word for a language it doesn't list.
+  language: "other",
 }
 
 function fixture(
@@ -141,6 +145,7 @@ test("Feeds list a channel's past broadcasts with their duration and thumbnail",
       duration: 23_174_000,
       image: "https://static-cdn.jtvnw.net/cf_vods/thumb-640x360.jpg",
       kind: "broadcast",
+      language: "en",
     }),
   ])
   expect(state.tokens).toBe(1)
@@ -163,6 +168,7 @@ test("Highlights and clips are included when asked, newest first", async () => {
     description: "Clip by viewer",
     image: "https://clips-media-assets2.twitch.tv/NicePlay-preview-480x272.jpg",
   })
+  expect(source.feed?.[0]?.language).toBeUndefined()
   expect(requests.filter((request) => request.includes("/helix/videos"))).toHaveLength(2)
   expect(requests.filter((request) => request.includes("/helix/clips"))).toHaveLength(1)
   // The requests above share one token.

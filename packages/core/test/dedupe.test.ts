@@ -79,15 +79,21 @@ test("dedupe() drops the same enclosure", async () => {
     item("a", 0, {
       title: "A talk",
       url: "https://youtube.example/1",
-      metadata: { enclosure: audio },
+      metadata: { enclosure: { url: audio, type: "audio/mpeg", length: 1234 } },
     }),
     item("b", day, {
       title: "A talk elsewhere",
       url: "https://spotify.example/1",
-      metadata: { enclosure: { url: audio } },
+      metadata: { enclosure: { url: `${audio}?utm_source=feed`, length: "1234" } },
+    }),
+    // Not an enclosure: one needs a URL.
+    item("c", 2 * day, {
+      title: "Another talk",
+      url: "https://other.example/1",
+      metadata: { enclosure: audio },
     }),
   ]
-  expect(await deduped(items)).toEqual(["a"])
+  expect(await deduped(items)).toEqual(["a", "c"])
 })
 
 test("dedupe() keeps the earliest copy, or the provider you prefer", async () => {

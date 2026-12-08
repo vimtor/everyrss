@@ -1,4 +1,4 @@
-import { Schema } from "effect"
+import { Option, Schema } from "effect"
 
 export const JsonObject = Schema.Record(Schema.String, Schema.Json)
 export type JsonObject = typeof JsonObject.Type
@@ -18,9 +18,46 @@ export const Item = Schema.Struct({
   image: Schema.NullOr(Schema.String),
   /** Provider-defined, such as `video`, `short`, `live` or `episode`. */
   kind: Schema.String,
+  /** Provider-defined, such as a podcast episode's audio under `enclosure` (see `Enclosure`). */
   metadata: JsonObject,
 })
 export type Item = typeof Item.Type
+
+/** Bytes, as a number or as the digits RSS feeds write. */
+const EnclosureLength = Schema.Union([
+  Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+  Schema.String.pipe(Schema.check(Schema.isPattern(/^\d+$/))),
+])
+
+/** The audio or video file an item carries under `item.metadata.enclosure`, such as a podcast
+ * episode's, for formats with enclosures and `Step.dedupe()`. */
+export const Enclosure = Schema.Struct({
+  url: Schema.NonEmptyString,
+  /** A MIME type, such as `audio/mpeg`. */
+  type: Schema.optionalKey(Schema.String),
+  length: Schema.optionalKey(EnclosureLength),
+})
+export type Enclosure = typeof Enclosure.Type
+
+const LooseEnclosure = Schema.Struct({
+  url: Schema.NonEmptyString,
+  type: Schema.optionalKey(Schema.Unknown),
+  length: Schema.optionalKey(Schema.Unknown),
+})
+
+/** An enclosure from `item.metadata.enclosure` or an RSS tag's attributes, with its length as a
+ * number. Leaves out a type or length it can't read, and is undefined without a URL. */
+export function toEnclosure(value: unknown): Enclosure | undefined {
+  const found = Schema.decodeUnknownOption(LooseEnclosure)(value)
+  if (Option.isNone(found)) return undefined
+  const { url, type, length } = found.value
+  const bytes = typeof length === "string" ? length.trim() : length
+  return {
+    url,
+    ...(typeof type === "string" && type !== "" ? { type } : {}),
+    ...(Schema.is(EnclosureLength)(bytes) ? { length: Number(bytes) } : {}),
+  }
+}
 
 export const Source = Schema.Struct({
   /** `provider:key`, such as `youtube:UCYO_jab_esuFRV4b17AJtAw`. */

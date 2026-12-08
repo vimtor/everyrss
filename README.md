@@ -284,8 +284,8 @@ with `304 Not Modified` by ETag.
 ### Apple Podcasts
 
 `ApplePodcasts.api()` reads a show through Apple's public lookup API, then its own public RSS feed:
-no key, and both show and episode links work. Episodes keep their audio enclosure, so feeds from
-everyrss play in podcast apps. Shows Apple streams itself, without a public feed, are not found.
+no key, and both show and episode links work. Episodes keep their audio enclosure, duration and the
+feed's language, so feeds from everyrss play in podcast apps. Shows Apple streams itself, without a public feed, are not found.
 
 ### Twitch
 
@@ -302,7 +302,8 @@ and `TWITCH_CLIENT_SECRET` are set.
 agents: each item becomes a heading with its date, link and duration, and descriptions are plain
 text. The first format installed is the default. RSS also writes each item's duration as
 `itunes:duration` when a provider knows it, which podcast apps read, and an item whose metadata has
-an `enclosure` of `{ url, type, length }` gets an RSS `<enclosure>`, so podcast feeds play. Add your own with
+an `enclosure` gets an RSS `<enclosure>`, so podcast feeds play. An enclosure is the `Enclosure`
+type: `{ url, type?, length? }`, with `length` in bytes as a number or a string of digits. Add your own with
 `Format.define({ file, contentType, render })`; `file` is the last part of its address, such as
 `podcast.xml`, and `render` gets the feed and returns the body.
 
@@ -311,7 +312,7 @@ starts when it was published and lasts its duration, or an hour when that's unkn
 premieres and upcoming livestreams start at their scheduled time, through the Data API.
 
 `Format.atom()` serves Atom 1.0 at `atom.xml`; items with an audio enclosure under
-`item.metadata.enclosure` (`{ url, type, length }`) become `rel="enclosure"` links.
+`item.metadata.enclosure` become `rel="enclosure"` links.
 
 ### Custom feeds
 

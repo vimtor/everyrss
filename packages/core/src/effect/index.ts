@@ -26,4 +26,4 @@ export {
   retryAfter,
   type EveryRssError,
 } from "../errors.ts"
-export { Item, Source, type StoredSource } from "../schema.ts"
+export { Enclosure, Item, Source, type StoredSource } from "../schema.ts"

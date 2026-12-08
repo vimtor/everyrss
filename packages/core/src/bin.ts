@@ -3,7 +3,7 @@ import { main } from "./cli.ts"
 import { createLocalEngine, createMcpServer, serve } from "./mcp.ts"
 
 const args = process.argv.slice(2)
-if (args[0] === "mcp") {
+if (args.length === 1 && args[0] === "mcp") {
   await serve(createMcpServer(createLocalEngine(process.env)), process.stdin, process.stdout)
 } else {
   const result = await main(args, process.env)

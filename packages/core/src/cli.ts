@@ -1,15 +1,14 @@
 import { parseArgs } from "node:util"
 import { Effect } from "effect"
-import { applePodcasts } from "./apple.ts"
 import { createEngine } from "./engine.ts"
+import { localPlugins, spotifyCredentials, twitchCredentials } from "./local.ts"
 import { defineFeed } from "./plugin-core.ts"
-import type { Plugin } from "./plugin-core.ts"
-import { atom, ical, json, markdown, matter, rss } from "./formats.ts"
-import { spotifyAPI } from "./spotify.ts"
 import { memoryStore } from "./store-core.ts"
-import { twitchAPI } from "./twitch.ts"
-import { fallback } from "./utils.ts"
-import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "./youtube.ts"
+
+const credentials = `Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment, and Twitch needs
+TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET.
+With YOUTUBE_API_KEY set, YouTube falls back to its API when its public feeds fail.
+`
 
 const help = `Usage: everyrss <url> [more urls] [options]
        everyrss mcp
@@ -25,54 +24,28 @@ Options:
   --live           Include YouTube livestreams
   -h, --help       Show this help
 
-Spotify needs SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in the environment, and Twitch needs
-TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET.
-With YOUTUBE_API_KEY set, YouTube falls back to its API when its public feeds fail.
-`
+${credentials}`
+
+const mcpHelp = `Usage: everyrss mcp
+
+Serve feeds to an MCP client over stdio, one JSON-RPC message per line. Its tools, find_feed,
+read_feed and merge, read the same links as "everyrss <url>".
+
+${credentials}`
 
 // Links copied without their scheme, like youtube.com/@mkbhd, are fine too.
 const withScheme = (input: string) => (/^https?:\/\//.test(input) ? input : `https://${input}`)
-
-const spotifyCredentials = (env: Readonly<Record<string, string | undefined>>) =>
-  env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
-    ? { clientId: env.SPOTIFY_CLIENT_ID, clientSecret: env.SPOTIFY_CLIENT_SECRET }
-    : undefined
-
-const twitchCredentials = (env: Readonly<Record<string, string | undefined>>) =>
-  env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET
-    ? { clientId: env.TWITCH_CLIENT_ID, clientSecret: env.TWITCH_CLIENT_SECRET }
-    : undefined
-
-/** The built-in plugins of a local run, shared by the CLI and the MCP server. */
-export function localPlugins(
-  env: Readonly<Record<string, string | undefined>>,
-  options: { shorts?: boolean; live?: boolean; feeds?: readonly Plugin[] } = {},
-): readonly Plugin[] {
-  const spotify = spotifyCredentials(env)
-  const twitch = twitchCredentials(env)
-  return [
-    env.YOUTUBE_API_KEY
-      ? fallback([youtubeRSS(), youtubeAPI({ apiKey: env.YOUTUBE_API_KEY })])
-      : youtubeRSS(),
-    ...(spotify ? [spotifyAPI(spotify)] : []),
-    ...(twitch ? [twitchAPI(twitch)] : []),
-    applePodcasts(),
-    ...(options.shorts === true ? [] : [hideShorts()]),
-    ...(options.live === true ? [] : [hideLiveStreams()]),
-    ...(options.feeds ?? []),
-    rss(),
-    json(),
-    markdown(),
-    matter(),
-    ical(),
-    atom(),
-  ]
-}
 
 export async function main(
   argv: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
 ) {
+  // bin.ts serves a bare "everyrss mcp"; with anything after it, show how to run it.
+  if (argv[0] === "mcp")
+    return {
+      output: mcpHelp,
+      code: argv.slice(1).every((arg) => arg === "-h" || arg === "--help") ? 0 : 1,
+    }
   const { values, positionals } = parseArgs({
     args: [...argv],
     allowPositionals: true,

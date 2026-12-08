@@ -1,3 +1,5 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import { existsSync, readFileSync } from "node:fs"
 import { DateTime, Schema } from "effect"
 import type { Item } from "./schema.ts"
 import {
@@ -11,13 +13,12 @@ import {
 import type { EveryRssError } from "./errors.ts"
 import type { Engine } from "./promise-engine.ts"
 import { createEngine } from "./promise-engine.ts"
-import { localPlugins } from "./cli.ts"
+import { localPlugins } from "./local.ts"
 import { memoryStore } from "./store-core.ts"
 
 // Newest first. A client asking for one of these gets it back; any other version gets the newest.
 const protocolVersions = ["2025-06-18", "2025-03-26", "2024-11-05"] as const
 const latestProtocolVersion = protocolVersions[0]
-const serverVersion = "0.5.1"
 const refreshAfter = 15 * 60_000
 const defaultLimit = 20
 const maxLimit = 100
@@ -190,15 +191,34 @@ const tools: readonly Tool[] = [
   },
 ]
 
+const Manifest = Schema.fromJsonString(
+  Schema.Struct({ name: Schema.String, version: Schema.String }),
+)
+
+/**
+ * The package's version. Its package.json sits next to the built files in the published package and
+ * one folder above the sources in the workspace.
+ */
+const packageVersion = () => {
+  for (const path of ["./package.json", "../package.json"]) {
+    const url = new URL(path, import.meta.url)
+    if (!existsSync(url)) continue
+    const manifest = Schema.decodeSync(Manifest)(readFileSync(url, "utf8"))
+    if (manifest.name === "everyrss") return manifest.version
+  }
+  return "0.0.0"
+}
+
 export interface McpServerOptions {
   /** The public instance's address, used by find_feed. Default: https://everyrss.com. */
   readonly baseUrl?: string
+  /** The version in serverInfo. Default: the package's. */
   readonly version?: string
 }
 
 export function createMcpServer(engine: Engine, options: McpServerOptions = {}) {
   const baseUrl = (options.baseUrl ?? "https://everyrss.com").replace(/\/$/, "")
-  const version = options.version ?? serverVersion
+  const version = options.version ?? packageVersion()
 
   const findFeed = async (args: Record<string, unknown>) => {
     const link = stringArgument(args, "link")

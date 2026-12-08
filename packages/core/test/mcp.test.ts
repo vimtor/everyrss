@@ -5,6 +5,10 @@ import { createMcpServer, serve } from "../src/mcp.ts"
 import type { JsonRpcResponse } from "../src/mcp.ts"
 import { item } from "./fixtures.ts"
 
+const manifest = (await Bun.file(new URL("../package.json", import.meta.url)).json()) as {
+  version: string
+}
+
 function setup() {
   const feeds = new Map<string, readonly Item[]>([
     ["one", [item("a", 1000, { title: "A", duration: 60_000 }), item("b", 2000, { title: "B" })]],
@@ -62,7 +66,7 @@ test("The MCP server initializes, lists its tools and answers ping", async () =>
   expect(initialized?.result).toEqual({
     protocolVersion: "2024-11-05",
     capabilities: { tools: {} },
-    serverInfo: { name: "everyrss", version: "0.5.1" },
+    serverInfo: { name: "everyrss", version: manifest.version },
   })
   expect(initialized?.id).toBe(1)
   expect(await server.request({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeNull()

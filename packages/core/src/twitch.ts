@@ -68,7 +68,6 @@ const Videos = Schema.Struct({
       created_at: Schema.DateTimeUtcFromString,
       // Twitch leaves it empty for videos it hasn't published, such as some past broadcasts.
       published_at: Schema.NullOr(Schema.DateTimeUtcFromString),
-      url: Schema.String,
       thumbnail_url: Schema.String,
       type: Schema.String,
       duration: Schema.String,
@@ -80,7 +79,6 @@ const Clips = Schema.Struct({
   data: Schema.Array(
     Schema.Struct({
       id: Schema.String,
-      url: Schema.String,
       broadcaster_name: Schema.String,
       creator_name: Schema.String,
       title: Schema.String,
@@ -94,9 +92,6 @@ const Clips = Schema.Struct({
 const Token = Schema.fromJsonString(
   Schema.Struct({ access_token: Schema.String, expires_in: Schema.Finite }),
 )
-
-type TwitchVideo = (typeof Videos.Type.data)[number]
-type TwitchClip = (typeof Clips.Type.data)[number]
 
 /** What to fetch besides a channel's past broadcasts. */
 export type TwitchExtra = "highlights" | "clips"
@@ -139,46 +134,105 @@ function tokenFailure(response: HttpReply, now: number) {
   return new Unavailable({ message: "Twitch rejected the API credentials" })
 }
 
-/** Twitch video durations such as "6h26m14s", in milliseconds. */
-const duration = (value: string) => {
+/** Twitch video durations such as "6h26m14s", in seconds. */
+const seconds = (value: string) => {
   const match = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(value)
-  if (!match) return null
-  const [hours, minutes, seconds] = match.slice(1).map((part) => Number(part ?? 0))
-  const total = ((hours ?? 0) * 60 + (minutes ?? 0)) * 60 + (seconds ?? 0)
-  return total > 0 ? total * 1000 : null
+  if (!match) return 0
+  const [hours, minutes, secs] = match.slice(1).map((part) => Number(part ?? 0))
+  return ((hours ?? 0) * 60 + (minutes ?? 0)) * 60 + (secs ?? 0)
 }
 
-/** Twitch says "other" for a language it doesn't list. */
-const language = (value: string | undefined) =>
-  value === undefined || value === "" || value === "other" ? {} : { language: value }
+/**
+ * Twitch says "other" for a language it doesn't list. Helix writes codes like "en", and GraphQL
+ * also like "EN" or "ZH_HK".
+ */
+const language = (value: string | null | undefined) => {
+  const code = value?.toLowerCase().replaceAll("_", "-")
+  return code === undefined || code === "" || code === "other" ? {} : { language: code }
+}
 
-const thumbnail = (url: string) => url.replaceAll("%{width}", "640").replaceAll("%{height}", "360")
+/** Helix sizes thumbnails with %{width}x%{height}, and GraphQL with {width}x{height}. */
+const thumbnail = (url: string) =>
+  url.replace(/%?\{width\}/g, "640").replace(/%?\{height\}/g, "360")
 
-const fromVideo = (video: TwitchVideo): Item => ({
+/** What every Twitch backend shares, so they can stand in for each other in `fallback()`. */
+const twitchLinks = {
+  id: "twitch",
+  name: "Twitch",
+  matches: (url: URL) =>
+    (url.protocol === "https:" || url.protocol === "http:") &&
+    hosts.includes(url.hostname) &&
+    reference(url) !== undefined,
+  ref: (url: URL) => reference(url),
+  url: (ref: string) =>
+    loginPattern.test(ref) ? new URL(`https://www.twitch.tv/${ref.toLowerCase()}`) : undefined,
+} as const
+
+interface Channel {
+  readonly id: string
+  readonly login: string
+  readonly name: string
+  readonly image: string
+}
+
+const channelSource = (channel: Channel) => ({
+  key: channel.id,
+  url: `https://www.twitch.tv/${channel.login}`,
+  name: channel.name,
+  image: channel.image || null,
+  links: [],
+})
+
+interface Video {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+  readonly channel: string
+  readonly publishedAt: DateTime.Utc
+  readonly seconds: number
+  readonly thumbnail: string
+  /** Helix's word for it: "archive", "highlight" or "upload". */
+  readonly type: string
+  readonly language: string | null | undefined
+}
+
+interface Clip {
+  readonly slug: string
+  readonly title: string
+  readonly creator: string
+  readonly channel: string
+  readonly createdAt: DateTime.Utc
+  readonly seconds: number
+  readonly thumbnail: string
+  readonly language: string | null | undefined
+}
+
+/** Items alike from every backend, so the same video keeps one key. */
+const videoItem = (video: Video): Item => ({
   key: `twitch:${video.id}`,
-  url: video.url,
+  url: `https://www.twitch.tv/videos/${video.id}`,
   title: video.title,
   description: video.description,
-  author: video.user_name,
-  publishedAt: DateTime.toEpochMillis(video.published_at ?? video.created_at),
-  duration: duration(video.duration),
-  image: thumbnail(video.thumbnail_url),
+  author: video.channel,
+  publishedAt: DateTime.toEpochMillis(video.publishedAt),
+  duration: video.seconds > 0 ? video.seconds * 1000 : null,
+  image: thumbnail(video.thumbnail),
   kind: video.type === "highlight" ? "highlight" : "broadcast",
   metadata: { twitch: { videoId: video.id, type: video.type } },
   ...language(video.language),
 })
 
-const fromClip = (clip: TwitchClip): Item => ({
-  key: `twitch:clip:${clip.id}`,
-  url: clip.url,
+const clipItem = (clip: Clip): Item => ({
+  key: `twitch:clip:${clip.slug}`,
+  url: `https://clips.twitch.tv/${clip.slug}`,
   title: clip.title,
-  description: `Clip by ${clip.creator_name}`,
-  author: clip.broadcaster_name,
-  publishedAt: DateTime.toEpochMillis(clip.created_at),
-  duration: clip.duration > 0 ? clip.duration * 1000 : null,
-  image: thumbnail(clip.thumbnail_url),
+  description: `Clip by ${clip.creator}`,
+  author: clip.channel,
+  publishedAt: DateTime.toEpochMillis(clip.createdAt),
+  duration: clip.seconds > 0 ? Math.round(clip.seconds * 1000) : null,
+  image: thumbnail(clip.thumbnail),
   kind: "clip",
-  metadata: { twitch: { clipId: clip.id } },
+  metadata: { twitch: { clipId: clip.slug } },
   ...language(clip.language),
 })
 
@@ -236,28 +290,19 @@ export function twitchAPI(options: TwitchOptions) {
     request(path, context).pipe(Effect.flatMap((response) => decode(schema, response.text)))
 
   const provider: Provider = {
-    id: "twitch",
-    name: "Twitch",
-    matches: (url) =>
-      (url.protocol === "https:" || url.protocol === "http:") &&
-      hosts.includes(url.hostname) &&
-      reference(url) !== undefined,
-    ref: (url) => reference(url),
-    url: (ref) =>
-      loginPattern.test(ref) ? new URL(`https://www.twitch.tv/${ref.toLowerCase()}`) : undefined,
+    ...twitchLinks,
     resolve: Effect.fn("twitch.resolve")(function* (url, context) {
       const login = reference(url)
       if (login === undefined) return yield* new NotFound({ message: "Not a Twitch channel link" })
       const result = yield* get(`users?login=${encodeURIComponent(login)}`, Users, context)
       const user = result.data[0]
       if (!user) return yield* new NotFound({ message: "Channel not found on Twitch" })
-      return {
-        key: user.id,
-        url: `https://www.twitch.tv/${user.login}`,
+      return channelSource({
+        id: user.id,
+        login: user.login,
         name: user.display_name,
-        image: user.profile_image_url || null,
-        links: [],
-      }
+        image: user.profile_image_url,
+      })
     }),
     fetch: Effect.fn("twitch.fetch")(function* (source, context) {
       // One token for the requests below, which run at the same time.
@@ -281,7 +326,36 @@ export function twitchAPI(options: TwitchOptions) {
             context,
           )).data
         : []
-      const items = [...pages.flatMap((page) => page.data.map(fromVideo)), ...clips.map(fromClip)]
+      const videos = pages.flatMap((page) =>
+        page.data.map((video) =>
+          videoItem({
+            id: video.id,
+            title: video.title,
+            description: video.description,
+            channel: video.user_name,
+            publishedAt: video.published_at ?? video.created_at,
+            seconds: seconds(video.duration),
+            thumbnail: video.thumbnail_url,
+            type: video.type,
+            language: video.language,
+          }),
+        ),
+      )
+      const items = [
+        ...videos,
+        ...clips.map((clip) =>
+          clipItem({
+            slug: clip.id,
+            title: clip.title,
+            creator: clip.creator_name,
+            channel: clip.broadcaster_name,
+            createdAt: clip.created_at,
+            seconds: clip.duration,
+            thumbnail: clip.thumbnail_url,
+            language: clip.language,
+          }),
+        ),
+      ]
       return { items }
     }),
   }

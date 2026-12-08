@@ -75,15 +75,17 @@ function setup(env: Bindings) {
             YouTube.dataAPI({ apiKey: env.YOUTUBE_API_KEY, lists: ["videos"] }),
           ])
         : YouTube.rss({ lists: ["videos"] }),
-      ...(env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
-        ? [
+      // The Web API first; the embed page, with only each show's newest episode, when it fails.
+      env.SPOTIFY_CLIENT_ID && env.SPOTIFY_CLIENT_SECRET
+        ? Backend.fallback([
             Spotify.api({
               clientId: env.SPOTIFY_CLIENT_ID,
               clientSecret: env.SPOTIFY_CLIENT_SECRET,
               market: env.SPOTIFY_MARKET,
             }),
-          ]
-        : []),
+            Spotify.embed(),
+          ])
+        : Spotify.embed(),
       ...(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET
         ? [
             Twitch.api({

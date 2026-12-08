@@ -1,8 +1,8 @@
 # everyrss
 
-Build RSS and JSON feeds from YouTube channels, Spotify shows and anything else you write a plugin
-for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a free public
-instance built with it, and [its code](packages/web) is one example of what you can make.
+Build RSS, Atom and JSON feeds from YouTube channels, Spotify shows and anything else you write a
+plugin for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a free
+public instance built with it, and [its code](packages/web) is one example of what you can make.
 
 ## everyrss.com
 
@@ -32,12 +32,14 @@ Add a file name for another format:
 | `feed.md`           | Markdown for LLMs and agents, with HTML stripped from descriptions                                 |
 | `calendar.ics`      | [iCalendar](https://datatracker.ietf.org/doc/html/rfc5545), one event per item, to subscribe to    |
 | `matter.xml`        | RSS for [Matter](https://getmatter.com), which only picks up new items when the build date changes |
+| `atom.xml`          | [Atom 1.0](https://www.rfc-editor.org/rfc/rfc4287)                                                 |
 
 ```
 https://everyrss.com/youtube/@3blue1brown/feed.json
 https://everyrss.com/youtube/@3blue1brown/feed.md
 https://everyrss.com/youtube/@3blue1brown/calendar.ics
 https://everyrss.com/youtube/@3blue1brown/matter.xml
+https://everyrss.com/youtube/@3blue1brown/atom.xml
 ```
 
 Feeds list the latest 50 items, newest first, and link to the original video or episode. everyrss
@@ -106,6 +108,7 @@ const engine = Engine.create({
     }),
     Format.rss(),
     Format.json(),
+    Format.atom(),
   ],
 })
 
@@ -131,7 +134,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Feed`     | `define`, for your own feeds of several sources                                                   |
 | `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                                                 |
 | `Spotify`  | `api`                                                                                             |
-| `Format`   | `rss`, `json`, `markdown`, `matter`, `ical`, `define`                                             |
+| `Format`   | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                     |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed`  |
 | `Backend`  | `fallback`, `loadBalancer`                                                                        |
 | `Store`    | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
@@ -194,17 +197,20 @@ with `304 Not Modified` by ETag.
 
 ### Formats
 
-`Format.rss()`, `Format.json()`, `Format.markdown()`, `Format.matter()` and `Format.ical()` each
-take `{ limit }` to cap their items. `feed.md` is compact Markdown for LLMs and agents: each item
-becomes a heading with its date, link and duration, and descriptions are plain text. The first format
-installed is the default. RSS also writes each item's duration as `itunes:duration` when a provider
-knows it, which podcast apps read. Add your own with `Format.define({ file, contentType, render })`;
-`file` is the last part of its address, such as `atom.xml`, and `render` gets the feed and returns
-the body.
+`Format.rss()`, `Format.json()`, `Format.markdown()`, `Format.matter()`, `Format.ical()` and
+`Format.atom()` each take `{ limit }` to cap their items. `feed.md` is compact Markdown for LLMs and
+agents: each item becomes a heading with its date, link and duration, and descriptions are plain
+text. The first format installed is the default. RSS also writes each item's duration as
+`itunes:duration` when a provider knows it, which podcast apps read. Add your own with
+`Format.define({ file, contentType, render })`; `file` is the last part of its address, such as
+`podcast.xml`, and `render` gets the feed and returns the body.
 
 `Format.ical()` makes `calendar.ics`, which calendars can subscribe to: each item is an event that
 starts when it was published and lasts its duration, or an hour when that's unknown. YouTube
 premieres and upcoming livestreams start at their scheduled time, through the Data API.
+
+`Format.atom()` serves Atom 1.0 at `atom.xml`; items with an audio enclosure under
+`item.metadata.enclosure` (`{ url, type, length }`) become `rel="enclosure"` links.
 
 ### Custom feeds
 

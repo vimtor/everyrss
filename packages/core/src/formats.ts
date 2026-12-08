@@ -1,4 +1,4 @@
-import { DateTime, Schema } from "effect"
+import { DateTime, Option, Schema } from "effect"
 import { XMLBuilder } from "fast-xml-parser"
 import { definePlugin } from "./plugin-core.ts"
 import type { Format } from "./plugin-core.ts"
@@ -357,6 +357,83 @@ export const ical = (options: FormatOptions = {}) =>
         file: "calendar.ics",
         contentType: "text/calendar; charset=utf-8",
         render: (feed) => renderIcal(capped(feed, options)),
+      } satisfies Format,
+    ],
+  })
+
+const iso = (value: number) => DateTime.formatIso(DateTime.makeUnsafe(value))
+
+const Enclosure = Schema.Struct({
+  url: Schema.String,
+  type: Schema.optionalKey(Schema.String),
+  length: Schema.optionalKey(Schema.Finite),
+})
+
+/** An audio enclosure a provider stores under `item.metadata.enclosure`. */
+const enclosure = (item: Item) =>
+  Option.getOrUndefined(Schema.decodeUnknownOption(Enclosure)(item.metadata.enclosure))
+
+function atomEntry(item: Item) {
+  const audio = enclosure(item)
+  const links = [
+    { "@_rel": "alternate", "@_type": "text/html", "@_href": text(item.url) },
+    ...(audio === undefined
+      ? []
+      : [
+          {
+            "@_rel": "enclosure",
+            "@_type": text(audio.type ?? "audio/mpeg"),
+            "@_href": text(audio.url),
+            ...(audio.length === undefined ? {} : { "@_length": String(audio.length) }),
+          },
+        ]),
+  ]
+  return {
+    id: text(item.url),
+    title: text(item.title),
+    link: links,
+    published: iso(item.publishedAt),
+    updated: iso(item.publishedAt),
+    summary: { "@_type": "html", "#text": text(html(summary(item.description))) },
+    content: { "@_type": "html", "#text": text(html(item.description)) },
+    author: { name: text(item.author) },
+    "media:thumbnail": item.image === null ? undefined : { "@_url": text(item.image) },
+  }
+}
+
+function renderAtom(feed: Feed) {
+  const updated = feed.items[0]?.publishedAt ?? feed.now
+  const author = feed.sources.map((source) => source.name).join(", ") || feed.title
+  return builder.build({
+    "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },
+    feed: {
+      "@_xmlns": "http://www.w3.org/2005/Atom",
+      "@_xmlns:media": "http://search.yahoo.com/mrss/",
+      id: text(feed.selfUrl),
+      title: text(feed.title),
+      subtitle: text(feed.description),
+      updated: iso(updated),
+      link: [
+        { "@_rel": "self", "@_type": "application/atom+xml", "@_href": text(feed.selfUrl) },
+        { "@_rel": "alternate", "@_type": "text/html", "@_href": text(feed.link) },
+      ],
+      author: { name: text(author) },
+      icon: feed.image === null ? undefined : text(feed.image),
+      generator: "everyrss",
+      entry: feed.items.map(atomEntry),
+    },
+  })
+}
+
+/** Atom 1.0 at `atom.xml`, with an enclosure link for items that carry audio. */
+export const atom = (options: FormatOptions = {}) =>
+  definePlugin({
+    id: "atom",
+    formats: [
+      {
+        file: "atom.xml",
+        contentType: "application/atom+xml; charset=utf-8",
+        render: (feed) => renderAtom(capped(feed, options)),
       } satisfies Format,
     ],
   })

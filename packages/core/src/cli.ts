@@ -2,7 +2,7 @@ import { parseArgs } from "node:util"
 import { Effect } from "effect"
 import { createEngine } from "./engine.ts"
 import { defineFeed } from "./plugin-core.ts"
-import { ical, json, markdown, matter, rss } from "./formats.ts"
+import { atom, ical, json, markdown, matter, rss } from "./formats.ts"
 import { spotifyAPI } from "./spotify.ts"
 import { memoryStore } from "./store-core.ts"
 import { fallback } from "./utils.ts"
@@ -13,7 +13,7 @@ const help = `Usage: everyrss <url> [more urls] [options]
 Print the feed for a YouTube channel or Spotify show. Give several links to merge them into one feed.
 
 Options:
-  --format <file>  rss.xml (default), feed.json, feed.md, matter.xml or calendar.ics
+  --format <file>  rss.xml (default), feed.json, feed.md, matter.xml, calendar.ics or atom.xml
   --title <title>  The merged feed's title. Default: everyrss
   --shorts         Include YouTube Shorts
   --live           Include YouTube livestreams
@@ -74,6 +74,7 @@ export async function main(
       markdown(),
       matter(),
       ical(),
+      atom(),
     ],
   })
   const program = Effect.gen(function* () {

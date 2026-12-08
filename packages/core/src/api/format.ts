@@ -5,5 +5,13 @@ import type { Format } from "../plugin-core.ts"
 export const define = (format: Format) =>
   definePlugin({ id: `format:${format.file}`, formats: [format] })
 
-export { ical, json, markdown, matter, rss, type FormatOptions as Options } from "../formats.ts"
+export {
+  atom,
+  ical,
+  json,
+  markdown,
+  matter,
+  rss,
+  type FormatOptions as Options,
+} from "../formats.ts"
 export type { Format } from "../plugin-core.ts"

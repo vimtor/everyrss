@@ -34,6 +34,7 @@ const usage = `everyrss turns YouTube channels and Spotify shows into feeds.
   https://everyrss.com/youtube/@3blue1brown/feed.md      Markdown, for LLMs and agents
   https://everyrss.com/youtube/@3blue1brown/calendar.ics iCalendar
   https://everyrss.com/youtube/@3blue1brown/matter.xml   RSS for Matter
+  https://everyrss.com/youtube/@3blue1brown/atom.xml     Atom
   https://everyrss.com/youtube/@3blue1brown?limit=10     the newest 10 items
   https://everyrss.com/spotify/{show ID}                 a show's latest episodes
   https://everyrss.com/{any YouTube or Spotify link}     redirects to its feed
@@ -71,6 +72,7 @@ function setup(env: Bindings) {
       Format.markdown(),
       Format.matter(),
       Format.ical(),
+      Format.atom(),
     ],
   })
   return { database, engine }

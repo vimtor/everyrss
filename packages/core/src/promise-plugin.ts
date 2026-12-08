@@ -129,11 +129,20 @@ export const transform = (
     call(`Step ${options.id ?? "transform"}`, () => callback(item, source)),
   )
 
-/** Replace a whole feed's items at once, such as to reorder or cap them. */
+/**
+ * Replace a whole feed's items at once, such as to reorder or cap them. It runs after the item
+ * steps; `context` has the engine's HTTP client and clock.
+ */
 export const transformFeed = (
-  callback: (items: readonly Item[], sources: readonly Source[]) => MaybePromise<readonly Item[]>,
+  callback: (
+    items: readonly Item[],
+    sources: readonly Source[],
+    context: PluginContext,
+  ) => MaybePromise<readonly Item[]>,
   options: { readonly id?: string } = {},
 ) =>
-  feedStepPlugin(options, (items, sources) =>
-    call(`Step ${options.id ?? "transform-feed"}`, () => callback(items, sources)),
+  feedStepPlugin(options, (items, sources, context) =>
+    call(`Step ${options.id ?? "transform-feed"}`, () =>
+      callback(items, sources, promiseContext(context)),
+    ),
   )

@@ -9,7 +9,7 @@ import type { Item } from "../src/schema.ts"
 import { filter, transform, transformFeed } from "../src/promise-plugin.ts"
 import { memoryStore } from "../src/store-core.ts"
 import { rss } from "../src/formats.ts"
-import { fakeHttp, item } from "./fixtures.ts"
+import { fakeHttp, item, reply } from "./fixtures.ts"
 
 /** A provider whose upstream window is whatever `upstream` holds, like YouTube's latest 15. */
 function testProvider() {
@@ -302,6 +302,26 @@ test("Feed steps see the whole feed, after the item steps", async () => {
   state.upstream = [item("a", 1), item("b", 2), item("c", 3)]
   const source = await Effect.runPromise(engine.open("test", "one"))
   expect(source.feed?.map((entry) => entry.key)).toEqual(["c", "a"])
+})
+
+test("Feed steps get the plugin context, for the engine's HTTP client and clock", async () => {
+  const { state, plugin } = testProvider()
+  const engine = createEngine({
+    store: memoryStore(),
+    http: fakeHttp([["https://test.example/hidden", reply("b")]]).http,
+    now: () => 2,
+    plugins: [
+      plugin,
+      transformFeed(async (items, _sources, { get, now }) => {
+        const hidden = (await get("https://test.example/hidden")).text
+        return items.filter((entry) => entry.key !== hidden && entry.publishedAt <= now())
+      }),
+      rss(),
+    ],
+  })
+  state.upstream = [item("a", 1), item("b", 2), item("c", 3)]
+  const source = await Effect.runPromise(engine.open("test", "one"))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
 })
 
 test("A custom feed merges its sources newest first, with steps of its own", async () => {

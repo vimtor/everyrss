@@ -203,7 +203,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Engine`        | `create`                                                                                          |
 | `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono; `mcp`: an MCP server over HTTP         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
-| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `transcripts`                     |
+| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `hideUpcoming`, `transcripts`     |
 | `Spotify`       | `api`, `embed`                                                                                    |
 | `ApplePodcasts` | `api`                                                                                             |
 | `Twitch`        | `api`                                                                                             |

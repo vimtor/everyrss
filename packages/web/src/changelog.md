@@ -2,6 +2,15 @@
 
 what's new in the [everyrss](https://www.npmjs.com/package/everyrss) package and on everyrss.com.
 
+## 0.12.0 · 2026-12-08 18:44 utc
+
+- `Step` splits into `Filter` and `Transform`. the old names are gone:
+  - `Filter.items()` was `Step.filter()`, `Filter.duration()` was `Step.duration()`, `Filter.language()` was `Step.language()` and `Filter.duplicates()` was `Step.dedupe()`.
+  - `Transform.items()` was `Step.transform()`, `Transform.feed()` was `Step.transformFeed()` and `Transform.chapters()` was `Step.chapters()`.
+  - `Transform.feed()`'s callback also gets the plugin context, so it replaces `Step.defineFeed()`.
+  - `Step.define()` stays, for steps of your own.
+- errors name the function that failed, such as `Filter.items() failed`.
+
 ## 0.11.0 · 2026-12-08 17:12 utc
 
 - `Spotify.embed()` reads a show's newest episode from spotify's public embed page, with no key. everyrss.com falls back to it when the web api fails, and anyone without spotify credentials can use it on its own.

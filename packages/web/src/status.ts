@@ -164,6 +164,9 @@ export function statusPage(status: Status) {
       }
       a {
         color: inherit;
+        text-underline-offset: 4px;
+        text-decoration-thickness: 1px;
+        text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
       }
       ::selection {
         background: #ff6a00;

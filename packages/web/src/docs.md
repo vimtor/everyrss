@@ -441,6 +441,190 @@ Plugin.define({
 })
 ```
 
+## writing a plugin
+
+a plugin is an object with an `id` and any of `providers`, `steps`, `feedSteps`, `formats` and
+`feeds`. this one turns a blog's json api into feeds, adds each post's full text and serves a
+plain-text format, then tests it without the network.
+
+### a provider
+
+a provider is where items come from. its `id` is the first segment of its feed paths, so this one
+serves `/blog/{ref}`. `matches` says which links are its own, `ref` turns a link into the path's
+second segment when it can without a request, and `url` turns that back into a link. `resolve`
+finds the source a link points to when its feed is first opened, and its `key` is what the source
+is saved under. `fetch` gets the latest items on every refresh.
+
+```ts
+import { NotFound, Provider } from "everyrss"
+import type { Item } from "everyrss"
+
+interface Post {
+  readonly slug: string
+  readonly title: string
+  readonly summary: string
+  readonly date: string
+}
+
+const blog: Provider.Provider = {
+  id: "blog", // feeds are at /blog/{ref}, such as /blog/ada
+  name: "Example Blog",
+  retain: 100, // items kept per source, newest first, beyond the api's latest 20
+  matches: (url) => url.hostname === "blog.example.com",
+  // blog.example.com/ada names the author, so its feed path needs no request
+  ref: (url) => /^\/([a-z0-9-]+)\/?$/.exec(url.pathname)?.[1],
+  url: (ref) => new URL(`https://blog.example.com/${ref}`),
+  resolve: async (url, { get }) => {
+    const author = url.pathname.split("/")[1] ?? ""
+    const response = await get(`https://blog.example.com/api/${author}.json`)
+    if (response.status === 404) throw new NotFound({ message: "No such author" })
+    const { name, avatar } = JSON.parse(response.text) as { name: string; avatar: string }
+    return { key: author, url: `https://blog.example.com/${author}`, name, image: avatar }
+  },
+  fetch: async (source, { get }) => {
+    const response = await get(`https://blog.example.com/api/${source.key}/posts.json`)
+    const posts = JSON.parse(response.text) as Post[]
+    return {
+      items: posts.map((post): Item => ({
+        key: `blog:${post.slug}`,
+        url: `https://blog.example.com/${source.key}/${post.slug}`,
+        title: post.title,
+        description: post.summary,
+        author: source.name,
+        publishedAt: Date.parse(post.date),
+        duration: null,
+        image: null,
+        kind: "post",
+        metadata: {},
+      })),
+    }
+  },
+}
+```
+
+items need every field of `Item`: `key` is unique within the provider, `duration` is milliseconds
+or `null`, and `metadata` is free-form json, such as `enclosure` for audio or `chapters`. the
+engine keeps items `fetch` no longer returns, up to `retain`, so feeds outlive short upstream
+windows. `get` goes through the engine's http client, so tests can answer it. throw an
+[everyrss error](#errors) to choose the status readers see.
+
+### a step
+
+steps run on each item after every refresh, in the order plugins are installed; return `null` to
+drop an item. a step without a `version` runs on every item on every refresh, so keep those cheap.
+set a `version` for expensive work, such as a request or an ai call per item: each item's result is
+saved and computed again only for new items, when the version changes or after `freshFor`
+milliseconds. `save(result)` returning false applies a result without saving it, so it runs again
+on the next refresh.
+
+```ts
+import { Step } from "everyrss"
+
+const fullText: Step.Step = {
+  id: "full-text",
+  version: "1", // a request per post, so each result is saved
+  appliesTo: (source) => source.provider === "blog",
+  apply: async (item, _source, { get }) => {
+    const page = await get(item.url)
+    if (page.status !== 200) return item // kept as it was, and tried again next refresh
+    const text = page.text
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+    return { ...item, description: text, metadata: { ...item.metadata, fullText: true } }
+  },
+  save: (result) => result?.metadata.fullText === true,
+}
+
+// Cheap checks need no version: they run on every refresh, in memory.
+const noSponsored = Step.filter((item) => !item.title.startsWith("Sponsored:"))
+```
+
+`Step.filter()`, `Step.transform()` and `Step.transformFeed()` make a plugin from one callback and
+take the same `{ id, version, freshFor, appliesTo }`; `Step.define(step)` wraps an object like
+`fullText`.
+
+### a format
+
+a format renders a feed as a file. `render` gets the feed, with its title, link, image, items,
+sources and `now`, after the reader's [filters](#filters), and returns the body.
+
+```ts
+import { Format } from "everyrss"
+
+const titles: Format.Format = {
+  file: "titles.txt", // served at /blog/ada/titles.txt
+  contentType: "text/plain; charset=utf-8",
+  render: (feed) => feed.items.map((item) => `${item.title} ${item.url}`).join("\n"),
+}
+```
+
+### the plugin
+
+```ts
+import { Plugin } from "everyrss"
+
+export const blogPlugin = Plugin.define({
+  id: "blog",
+  providers: [blog],
+  steps: [fullText],
+  formats: [titles],
+})
+```
+
+```ts
+import { Engine, Format, Store } from "everyrss"
+
+const engine = Engine.create({
+  store: Store.memory(),
+  plugins: [blogPlugin, noSponsored, Format.rss()],
+})
+```
+
+`Provider.define()`, `Step.define()` and `Format.define()` each make a plugin of one piece, when
+that's all you need.
+
+### testing it
+
+```ts
+import { expect, test } from "bun:test"
+import { Format } from "everyrss"
+import { reply, testEngine } from "everyrss/testing"
+
+test("an author's posts become a feed, with their full text", async () => {
+  const engine = testEngine({
+    plugins: [blogPlugin, Format.rss()],
+    routes: [
+      [
+        "https://blog.example.com/api/ada.json",
+        reply(JSON.stringify({ name: "Ada", avatar: null })),
+      ],
+      [
+        "https://blog.example.com/api/ada/posts.json",
+        reply(
+          JSON.stringify([{ slug: "hello", title: "Hello", summary: "Hi", date: "2026-12-01" }]),
+        ),
+      ],
+      ["https://blog.example.com/ada/hello", reply("<p>Hello, world</p>")],
+    ],
+  })
+
+  const source = await engine.open("blog", "ada")
+  expect(source.feed?.[0]?.description).toBe("Hello, world")
+  const { body } = await engine.render(source, "titles.txt", "https://feeds.example/blog/ada")
+  expect(body).toBe("Hello https://blog.example.com/ada/hello")
+
+  // The saved full text isn't fetched again.
+  engine.requests.length = 0
+  await engine.refresh(source)
+  expect(engine.requests).toEqual(["GET https://blog.example.com/api/ada/posts.json"])
+  await expect(engine.open("blog", "nobody")).rejects.toThrow("No such author")
+})
+```
+
+`testEngine()` answers every request from `routes` and lists them in `requests`; see
+[everyrss/testing](#everyrss-testing).
+
 ## errors
 
 failures reject with everyrss errors, each with a `message`, so you can pick a status or branch on

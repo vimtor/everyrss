@@ -2,6 +2,12 @@
 
 what's new in the [everyrss](https://www.npmjs.com/package/everyrss) package and on everyrss.com.
 
+## 0.11.0 · 2026-12-08 17:12 utc
+
+- `Spotify.embed()` reads a show's newest episode from spotify's public embed page, with no key. everyrss.com falls back to it when the web api fails, and anyone without spotify credentials can use it on its own.
+- when spotify refuses the client credentials, `Spotify.api()` fails as an upstream error, so fallbacks move on.
+- `Server.filterQuery()` writes a query string's filters in a fixed order and nothing else, for cache keys. everyrss.com uses it, so extra parameters can't skip its cache.
+
 ## 0.10.0 · 2026-12-08 15:40 utc
 
 - `everyrss/ai`: `AI.filter()` keeps the items that match a description in plain words, and `AI.transform()` rewrites titles or descriptions, such as to summarise or translate them. both take an [ai sdk](https://ai-sdk.dev) model, which you install next to everyrss.

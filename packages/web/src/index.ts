@@ -22,6 +22,7 @@ import { changelogFeed, changelogMarkdown, changelogPage } from "./changelog.ts"
 import { docsMarkdown, docsPage } from "./docs.ts"
 import { hosting } from "./hosting.ts"
 import landing from "./landing.html"
+import { llms, llmsFull } from "./llms.ts"
 import { statusJSON, statusPage } from "./status.ts"
 
 type Bindings = Env & {
@@ -57,6 +58,7 @@ Add ?since=12h, ?since=7d or ?since=2w to keep the items published within that s
 Add ?order=oldest for the oldest items the feed holds first; with ?limit=10, the oldest 10.
 
 MCP server for assistants: https://everyrss.com/mcp
+Docs for LLMs: https://everyrss.com/llms.txt and https://everyrss.com/llms-full.txt
 
 Source and self-hosting: https://github.com/vimtor/everyrss
 `
@@ -487,6 +489,10 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
   if (url.pathname === "/docs.md")
     return new Response(docsMarkdown, {
       headers: { ...docsHeaders, "content-type": "text/markdown; charset=utf-8" },
+    })
+  if (url.pathname === "/llms.txt" || url.pathname === "/llms-full.txt")
+    return new Response(url.pathname === "/llms.txt" ? llms : llmsFull, {
+      headers: { ...docsHeaders, "content-type": "text/plain; charset=utf-8" },
     })
   if (url.pathname === "/") {
     const link = url.searchParams.get("url")

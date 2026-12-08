@@ -2,6 +2,15 @@
 
 what's new in the [everyrss](https://www.npmjs.com/package/everyrss) package and on everyrss.com.
 
+## 0.13.0 · 2026-12-08 19:42 utc
+
+- `YouTube.page()` reads a channel's own tabs with no key, dating new videos through youtube's player endpoint. everyrss.com tries it after the public feeds and the data api.
+- `ApplePodcasts.page()` reads up to 25 episodes from apple's show pages with no key, for when the lookup or a show's own feed fails. everyrss.com falls back to it.
+- `Twitch.gql()` reads past broadcasts, highlights and clips through twitch.tv's own graphql api, with no credentials. everyrss.com falls back to it, and twitch feeds now work without credentials.
+- an apple podcast whose feed changes an episode's guid keeps one item for it, matched by its audio file.
+- one podcast host failing no longer pauses apple podcasts for every show.
+- youtube's feeds vanishing for a channel that exists now fails upstream, so fallbacks move on.
+
 ## 0.12.0 · 2026-12-08 18:44 utc
 
 - `Step` splits into `Filter` and `Transform`. the old names are gone:

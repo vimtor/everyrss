@@ -1,1 +1,1 @@
-export { applePodcasts as api } from "../apple.ts"
+export { applePodcasts as api, applePodcastsPage as page } from "../apple.ts"

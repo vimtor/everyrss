@@ -20,6 +20,62 @@ const ApiEpisode = Schema.Struct({
   images: Schema.Array(Image),
 })
 const Episodes = Schema.Struct({ items: Schema.Array(Schema.NullOr(ApiEpisode)) })
+const Art = Schema.Array(
+  Schema.Struct({ url: Schema.String, maxWidth: Schema.optionalKey(Schema.NullOr(Schema.Finite)) }),
+)
+const EmbedEpisode = Schema.Struct({
+  type: Schema.Literal("episode"),
+  id: Schema.String,
+  name: Schema.String,
+  /** The show's name. */
+  subtitle: Schema.String,
+  releaseDate: Schema.Struct({ isoString: Schema.String }),
+  duration: Schema.Finite,
+  isExplicit: Schema.Boolean,
+  isTrailer: Schema.optionalKey(Schema.Boolean),
+  relatedEntityUri: Schema.String,
+  /** The show's artwork. */
+  relatedEntityCoverArt: Art,
+  /** The episode's artwork. */
+  visualIdentity: Schema.optionalKey(Schema.Struct({ image: Art })),
+})
+const EmbedPage = Schema.fromJsonString(
+  Schema.Struct({
+    props: Schema.Struct({
+      pageProps: Schema.Struct({
+        // Set instead of `state` on error pages: 404 for a missing episode, 500 for a missing show.
+        status: Schema.optionalKey(Schema.Finite),
+        state: Schema.optionalKey(
+          Schema.Struct({ data: Schema.Struct({ entity: Schema.Unknown }) }),
+        ),
+      }),
+    }),
+  }),
+)
+const nextData = /<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/
+const showUri = /^spotify:show:([a-zA-Z0-9]{22})$/
+const browser = {
+  "user-agent":
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+}
+
+/**
+ * The widest image, at the Web API's host: the embed serves the same images from its own CDN, and
+ * the API's URLs keep both backends' items and shows alike.
+ */
+function widest(images: Schema.Schema.Type<typeof Art>) {
+  const best = images.reduce<(typeof images)[number] | undefined>(
+    (found, image) => ((image.maxWidth ?? 0) > (found?.maxWidth ?? -1) ? image : found),
+    undefined,
+  )
+  return (
+    best?.url.replace(
+      /^https:\/\/image-cdn-[a-z]+\.spotifycdn\.com\/image\//,
+      "https://i.scdn.co/image/",
+    ) ?? null
+  )
+}
+
 const Token = Schema.fromJsonString(
   Schema.Struct({ access_token: Schema.String, expires_in: Schema.Finite }),
 )
@@ -191,4 +247,89 @@ export function spotifyAPI(options: SpotifyOptions) {
     }),
   }
   return definePlugin({ id: "spotify-api", providers: [provider] })
+}
+
+/**
+ * Spotify shows through the public embed page, with no key. The page has a show's newest episode
+ * only, without its description, so it suits a fallback behind `spotifyAPI()`: retained episodes
+ * keep the feed whole. It's not an official API and can change.
+ */
+export function spotifyEmbed() {
+  /** The newest episode on a show's embed page, or the episode on an episode's, with its show. */
+  const page = Effect.fn("spotifyEmbed.page")(function* (
+    kind: "show" | "episode",
+    id: string,
+    context: PluginContext,
+  ) {
+    const response = yield* context.http.get(
+      `https://open.spotify.com/embed/${kind}/${id}`,
+      browser,
+    )
+    if (response.status !== 200) return yield* failure(response, yield* context.now)
+    const changed = new UpstreamError({ message: "Spotify's embed page changed" })
+    const json = nextData.exec(response.text)?.[1]
+    if (json === undefined) return yield* changed
+    const props = (yield* Schema.decodeEffect(EmbedPage)(json).pipe(Effect.mapError(() => changed)))
+      .props.pageProps
+    if (props.status === 404)
+      return yield* new NotFound({
+        message: `${kind === "show" ? "Show" : "Episode"} not found on Spotify`,
+      })
+    if (props.state === undefined)
+      return yield* new UpstreamError({
+        message: `Spotify's embed page is not available (${props.status ?? "no data"})`,
+      })
+    const episode = yield* Schema.decodeUnknownEffect(EmbedEpisode)(props.state.data.entity).pipe(
+      Effect.mapError(() => new UpstreamError({ message: "Spotify's embed page has no episode" })),
+    )
+    const show = showUri.exec(episode.relatedEntityUri)?.[1]
+    if (show === undefined || (kind === "show" ? show !== id : episode.id !== id))
+      return yield* new UpstreamError({
+        message: `Spotify's embed page for ${kind} ${id} has another ${kind === "show" ? "show's episode" : "episode"}`,
+      })
+    return { show, episode }
+  })
+
+  const provider: Provider = {
+    ...spotifyLinks,
+    resolve: Effect.fn("spotifyEmbed.resolve")(function* (url, context) {
+      const match = reference(url)
+      if (!match?.[2]) return yield* new NotFound({ message: "Not a Spotify show or episode link" })
+      const { show, episode } = yield* page(
+        match[1] === "show" ? "show" : "episode",
+        match[2],
+        context,
+      )
+      return {
+        key: show,
+        url: `https://open.spotify.com/show/${show}`,
+        name: episode.subtitle,
+        image: widest(episode.relatedEntityCoverArt),
+      }
+    }),
+    fetch: Effect.fn("spotifyEmbed.fetch")(function* (source, context) {
+      const { episode } = yield* page("show", source.key, context)
+      // An episode the feed already has keeps what another backend said about it, such as its
+      // description. Validators are left out, so the Web API's ETag stays.
+      const known = source.items.some((item) => item.key === `spotify:${episode.id}`)
+      if (known || episode.isTrailer === true) return { items: [] }
+      return {
+        items: [
+          episodeItem({
+            id: episode.id,
+            title: episode.name,
+            description: "",
+            show: source.name,
+            // The Web API dates episodes by their day in UTC.
+            released: episode.releaseDate.isoString.slice(0, 10),
+            duration: episode.duration,
+            image: widest(episode.visualIdentity?.image ?? episode.relatedEntityCoverArt),
+            explicit: episode.isExplicit,
+            language: undefined,
+          }),
+        ],
+      }
+    }),
+  }
+  return definePlugin({ id: "spotify-embed", providers: [provider] })
 }

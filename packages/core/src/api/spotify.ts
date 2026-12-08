@@ -1,1 +1,5 @@
-export { spotifyAPI as api, type SpotifyOptions as Options } from "../spotify.ts"
+export {
+  spotifyAPI as api,
+  spotifyEmbed as embed,
+  type SpotifyOptions as Options,
+} from "../spotify.ts"

@@ -46,8 +46,33 @@ test("limit keeps the newest items and refuses anything but a positive whole num
     await expect(apply(`limit=${value}`, input)).rejects.toBeInstanceOf(InvalidInput)
 })
 
+test("min and max keep items by duration, inclusively, and keep items with no duration", async () => {
+  const input = feed(
+    item("short", 4, { duration: 30_000 }),
+    item("ten", 3, { duration: 600_000 }),
+    item("long", 2, { duration: 5_400_000 }),
+    item("unknown", 1, { duration: null }),
+  )
+  expect(keys(await apply("min=10m", input))).toEqual(["ten", "long", "unknown"])
+  expect(keys(await apply("max=600", input))).toEqual(["short", "ten", "unknown"])
+  expect(keys(await apply("min=90s&max=1h30m", input))).toEqual(["ten", "long", "unknown"])
+  expect(keys(await apply("min=1h", input))).toEqual(["long", "unknown"])
+  expect(keys(await apply("max=1H&limit=2", input))).toEqual(["short", "ten"])
+})
+
+test("min and max refuse anything but a duration that fits", async () => {
+  const input = feed(item("cat", 1, { duration: 60_000 }))
+  for (const value of ["", "-1", "1.5", "10 minutes", "m", "1d", "10m1x", "9".repeat(400)]) {
+    await expect(apply(`min=${value}`, input)).rejects.toBeInstanceOf(InvalidInput)
+    await expect(apply(`max=${value}`, input)).rejects.toBeInstanceOf(InvalidInput)
+  }
+  await expect(apply(`min=${"9".repeat(20)}h`, input)).rejects.toBeInstanceOf(InvalidInput)
+})
+
 test("Unknown parameters are ignored and the known ones round-trip for the self link", async () => {
-  const query = await Effect.runPromise(read(new URLSearchParams("foo=x&limit=2&include=a,b")))
-  expect(query.search).toBe("?include=a%2Cb&limit=2")
+  const query = await Effect.runPromise(
+    read(new URLSearchParams("foo=x&limit=2&max=1h&include=a,b&min=90")),
+  )
+  expect(query.search).toBe("?include=a%2Cb&min=90&max=1h&limit=2")
   expect((await Effect.runPromise(read(new URLSearchParams("")))).search).toBe("")
 })

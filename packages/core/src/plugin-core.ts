@@ -148,7 +148,7 @@ export const feedStepPlugin = (
 export const keepIf = (id: string, keep: (item: Item, source: Source) => boolean): Plugin =>
   stepPlugin("filter", { id }, (item, source) => Effect.succeed(keep(item, source) ? item : null))
 
-/** Seconds, or a string such as `"90s"`, `"10m"` or `"1h30m"`. */
+/** Seconds, or a string such as `"90"`, `"90s"`, `"10m"` or `"1h30m"`. */
 export type DurationSpan = number | string
 
 export interface DurationOptions {
@@ -164,27 +164,39 @@ export interface DurationOptions {
 
 const seconds = { s: 1, m: 60, h: 3_600 } as const
 
+/** The seconds in a string such as `"90"`, `"90s"`, `"10m"` or `"1h30m"`, or undefined when it
+ * isn't one or is too long to count in milliseconds. */
+export const parseSpan = (value: string): number | undefined => {
+  const trimmed = value.trim().toLowerCase()
+  const parts = /^\d+$/.test(trimmed)
+    ? [[trimmed, trimmed, "s"]]
+    : [...trimmed.matchAll(/(\d+)([hms])/g)]
+  if (parts.length === 0 || parts.map((part) => part[0]).join("") !== trimmed) return undefined
+  const total = parts.reduce(
+    (sum, [, amount, unit]) => sum + Number(amount) * seconds[unit as keyof typeof seconds],
+    0,
+  )
+  return Number.isSafeInteger(total * 1000) ? total : undefined
+}
+
 const spanSeconds = (value: DurationSpan, name: string) => {
   if (typeof value === "number") {
     if (!Number.isFinite(value) || value < 0)
       throw new InvalidInput({ message: `duration() needs a ${name} of 0 or more` })
     return value
   }
-  const trimmed = value.trim().toLowerCase()
-  const parts = [...trimmed.matchAll(/(\d+)([hms])/g)]
-  if (parts.length === 0 || parts.map((part) => part[0]).join("") !== trimmed)
+  const parsed = parseSpan(value)
+  if (parsed === undefined)
     throw new InvalidInput({ message: `duration() doesn't understand ${value} as a ${name}` })
-  return parts.reduce(
-    (total, [, amount, unit]) => total + Number(amount) * seconds[unit as keyof typeof seconds],
-    0,
-  )
+  return parsed
 }
 
 /** Providers say "unknown" with null, but a plugin that leaves the field out must keep it too. */
 const knownDuration = (duration: Item["duration"]): duration is number =>
   typeof duration === "number" && Number.isFinite(duration)
 
-const withinDuration = (item: Item, min: number | undefined, max: number | undefined) =>
+/** Whether an item lasts between `min` and `max` seconds, inclusive, or has no known duration. */
+export const withinDuration = (item: Item, min: number | undefined, max: number | undefined) =>
   !knownDuration(item.duration) ||
   ((min === undefined || item.duration >= min * 1000) &&
     (max === undefined || item.duration <= max * 1000))

@@ -63,6 +63,21 @@ export interface Step {
     source: Source,
     context: PluginContext,
   ): Effect.Effect<Item | null, EveryRssError>
+  /**
+   * Runs instead of `apply` on all the items a versioned step has no fresh result for, such as for
+   * one API call per 50 items. Answers one result per item, in order; undefined leaves the item as
+   * it is and saves nothing, so it runs again on the next refresh.
+   */
+  applyAll?(
+    items: readonly Item[],
+    source: Source,
+    context: PluginContext,
+  ): Effect.Effect<readonly (Item | null | undefined)[], EveryRssError>
+  /**
+   * Combines a saved result with the item's latest version, instead of using the saved result as
+   * it was, so a step that saves one field doesn't freeze the rest.
+   */
+  merge?(item: Item, saved: Item): Item
 }
 
 /** Runs on a whole feed's items at once, after the item steps, such as to dedupe or cap them. */

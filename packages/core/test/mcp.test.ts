@@ -304,7 +304,8 @@ test("read_feed over HTTP reads a YouTube channel with filters", async () => {
     }),
   )
   const feed = content((await response.json()) as JsonRpcResponse)
-  expect(feed.path).toBe("youtube/UCYO_jab_esuFRV4b17AJtAw")
+  // The path the link has, as find_feed gives it, not the channel ID it's saved under.
+  expect(feed.path).toBe("youtube/3blue1brown")
   expect((feed.items as { title: string }[]).map((entry) => entry.title)).toEqual([
     "topology & more",
     "calculus & more",
@@ -317,6 +318,14 @@ test("read_feed over HTTP reads a YouTube channel with filters", async () => {
     }),
   )
   expect(content((await again.json()) as JsonRpcResponse).path).toBe(feed.path)
+  const handle = await post(
+    Server.mcp(engine, { baseUrl: "https://example.com/rss/" }),
+    rpc(3, "tools/call", {
+      name: "read_feed",
+      arguments: { link_or_path: "youtube/@3blue1brown", limit: 1 },
+    }),
+  )
+  expect(content((await handle.json()) as JsonRpcResponse).path).toBe("youtube/3blue1brown")
 })
 
 test("Notifications and responses get 202, batches get an array", async () => {

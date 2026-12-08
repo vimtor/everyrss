@@ -1,9 +1,11 @@
 export {
+  durations,
   hideLiveStreams,
   hideShorts,
   transcripts,
   youtubeAPI as dataAPI,
   youtubeRSS as rss,
+  type DurationsOptions,
   type HideLiveStreamsOptions,
   type HideShortsOptions,
   type TranscriptsOptions,

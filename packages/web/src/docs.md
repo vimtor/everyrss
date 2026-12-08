@@ -53,7 +53,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `Engine`        | `create`                                                                                          |
 | `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
-| `YouTube`       | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`, `transcripts`                                  |
+| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `transcripts`                     |
 | `Spotify`       | `api`                                                                                             |
 | `ApplePodcasts` | `api`                                                                                             |
 | `Twitch`        | `api`                                                                                             |
@@ -194,6 +194,10 @@ const engine = Engine.create({
   plugins: [YouTube.rss(), YouTube.hideShorts(), YouTube.hideLiveStreams(), Format.rss()],
 })
 ```
+
+`YouTube.durations({ apiKey })` fills in the durations public feeds leave out, so `?min=` and
+`?max=` work on them: one data api quota unit per 50 new videos, saved, and videos that already
+have one cost nothing. a failed lookup leaves durations unknown until the next refresh.
 
 `YouTube.transcripts({ freshFor })` appends each video's transcript to its content, from its own
 captions or auto-generated ones. it needs no key, saves each transcript so a video is fetched once,

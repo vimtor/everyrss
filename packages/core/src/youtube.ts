@@ -22,7 +22,12 @@ import {
 } from "./youtube-shared.ts"
 import type { YouTubeList } from "./youtube-shared.ts"
 
-export { youtubeAPI, type YouTubeAPIOptions } from "./youtube-api.ts"
+export {
+  durations,
+  youtubeAPI,
+  type DurationsOptions,
+  type YouTubeAPIOptions,
+} from "./youtube-api.ts"
 export { transcripts, type TranscriptsOptions } from "./youtube-transcripts.ts"
 export type { YouTubeList } from "./youtube-shared.ts"
 

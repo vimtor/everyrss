@@ -157,22 +157,34 @@ export function createEngine(options: EngineOptions) {
     const key = (item: Item) => `${step.id}@${step.version}/${item.key}`
     const saved = yield* store.getResults(items.map(key))
     const now = clock()
+    const results: (Item | null)[] = []
+    const pending: { readonly index: number; readonly item: Item }[] = []
+    for (const [index, item] of items.entries()) {
+      const value = saved.get(key(item))
+      const result = value === undefined ? undefined : decodeResult(value)
+      if (
+        result?._tag === "Some" &&
+        (step.freshFor === undefined || now - result.value.at < step.freshFor)
+      ) {
+        const kept = result.value.item
+        results[index] = kept === null || step.merge === undefined ? kept : step.merge(item, kept)
+      } else pending.push({ index, item })
+    }
+    const inputs = pending.map((entry) => entry.item)
+    const next: readonly (Item | null | undefined)[] =
+      inputs.length === 0
+        ? []
+        : step.applyAll === undefined
+          ? yield* Effect.forEach(inputs, (item) => step.apply(item, source, context), {
+              concurrency: 4,
+            })
+          : yield* step.applyAll(inputs, source, context)
     const computed = new Map<string, string>()
-    const results = yield* Effect.forEach(
-      items,
-      Effect.fnUntraced(function* (item) {
-        const value = saved.get(key(item))
-        const result = value === undefined ? undefined : decodeResult(value)
-        const fresh =
-          result?._tag === "Some" &&
-          (step.freshFor === undefined || now - result.value.at < step.freshFor)
-        if (fresh && result?._tag === "Some") return result.value.item
-        const next = yield* step.apply(item, source, context)
-        computed.set(key(item), encodeResult({ item: next, at: now }))
-        return next
-      }),
-      { concurrency: 4 },
-    )
+    for (const [position, { index, item }] of pending.entries()) {
+      const result = next[position]
+      results[index] = result === undefined ? item : result
+      if (result !== undefined) computed.set(key(item), encodeResult({ item: result, at: now }))
+    }
     if (computed.size > 0) yield* store.putResults(computed)
     return results.filter((item) => item !== null)
   })
@@ -240,6 +252,8 @@ export function createEngine(options: EngineOptions) {
     return source
   })
 
+  const canonicalRef = (upstream: Provider, url: URL, ref: string) => upstream.ref(url) ?? ref
+
   /** The source behind a feed path such as `youtube` + `@3blue1brown`, added and fetched on first use. */
   const open = Effect.fn("engine.open")(function* (
     providerId: string,
@@ -249,7 +263,7 @@ export function createEngine(options: EngineOptions) {
     const upstream = yield* provider(providerId)
     const url = upstream.url(ref)
     if (!url) return yield* new NotFound({ message: `Not a ${upstream.id} reference: ${ref}` })
-    const alias = `${upstream.id}:${upstream.ref(url) ?? ref}`
+    const alias = `${upstream.id}:${canonicalRef(upstream, url, ref)}`
     const id = yield* store.getAlias(alias)
     let source = id === undefined ? undefined : yield* store.getSource(id)
     if (!source) source = yield* create(upstream, url, alias, openOptions.beforeCreate)
@@ -271,6 +285,19 @@ export function createEngine(options: EngineOptions) {
     const resolved = yield* upstream.resolve(url, context)
     return `${upstream.id}/${resolved.key}`
   })
+
+  /**
+   * A feed path in the form its source is saved under, such as `youtube/3blue1brown` for
+   * `youtube/@3blue1brown`. Paths no provider recognises come back as they were.
+   */
+  const canonical = (path: string) => {
+    const slash = path.indexOf("/")
+    const upstream = slash < 0 ? undefined : plugins.providers.get(path.slice(0, slash))
+    if (upstream === undefined) return path
+    const ref = path.slice(slash + 1)
+    const url = upstream.url(ref)
+    return url === undefined ? path : `${upstream.id}/${canonicalRef(upstream, url, ref)}`
+  }
 
   /** Opens a feed path like `youtube/3blue1brown`, or any supported link. */
   const openPath = Effect.fn("engine.openPath")(function* (
@@ -387,6 +414,7 @@ export function createEngine(options: EngineOptions) {
     open,
     openPath,
     locate,
+    canonical,
     refresh,
     feed,
     render,

@@ -196,7 +196,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Engine`        | `create`                                                                                          |
 | `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono; `mcp`: an MCP server over HTTP         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
-| `YouTube`       | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`, `transcripts`                                  |
+| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `transcripts`                     |
 | `Spotify`       | `api`                                                                                             |
 | `ApplePodcasts` | `api`                                                                                             |
 | `Twitch`        | `api`                                                                                             |
@@ -285,6 +285,18 @@ so an RSS playlist shows a livestream as a video.
 classify. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
 `{ replays: "keep" }` keeps the recordings. everyrss.com uses both, so its channel feeds are
 long-form videos only.
+
+#### Durations
+
+YouTube's public feeds don't say how long videos are, so `?min=` and `?max=` keep every video
+from `YouTube.rss()`. `YouTube.durations({ apiKey })` fills them in from the Data API: one quota
+unit per 50 new videos, with each duration saved. Videos that already have one, such as from
+`YouTube.dataAPI()`, cost nothing, and a lookup that fails, such as when the key is out of quota,
+leaves durations unknown until the next refresh. everyrss.com uses it.
+
+```ts
+plugins: [YouTube.rss(), YouTube.durations({ apiKey }), Format.rss()]
+```
 
 #### Transcripts
 

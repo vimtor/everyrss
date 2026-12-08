@@ -5,7 +5,9 @@ import { ical, json, rss } from "../src/formats.ts"
 import { spotifyAPI } from "../src/spotify.ts"
 import { memoryStore } from "../src/store-core.ts"
 import { fallback } from "../src/utils.ts"
-import { hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "../src/youtube.ts"
+import { durations, hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "../src/youtube.ts"
+import { YouTube } from "../src/index.ts"
+import * as Effectful from "../src/effect/index.ts"
 import {
   channelId,
   channelPage,
@@ -604,4 +606,135 @@ test("A channel ID still resolves through its feed when YouTube answers with a c
   const source = await Effect.runPromise(engine.open("youtube", channelId))
   expect(source).toMatchObject({ name: "3Blue1Brown", image: null, links: [] })
   expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
+})
+
+/** The Data API's videos.list with only contentDetails, for `durations()`. */
+const contentDetails = (url: URL, lengths: ReadonlyMap<string, string>) => {
+  if (url.hostname !== "www.googleapis.com" || !url.pathname.endsWith("/videos")) return undefined
+  const ids = url.searchParams.get("id")?.split(",") ?? []
+  return reply(
+    JSON.stringify({
+      items: ids.flatMap((id) => {
+        const duration = lengths.get(id)
+        return duration === undefined ? [] : [{ id, contentDetails: { duration } }]
+      }),
+    }),
+  )
+}
+
+const durationLookups = (requests: readonly string[]) =>
+  requests
+    .filter((request) => request.includes("/youtube/v3/videos?part=contentDetails&"))
+    .map((request) => new URL(request.slice(4)).searchParams.get("id")?.split(",") ?? [])
+
+test("durations fills in RSS videos' durations with one call per 50 new videos, saved", async () => {
+  expect(YouTube.durations).toBe(Effectful.YouTube.durations)
+  let entries = Array.from({ length: 55 }, (_, index) => ({
+    id: `v${index}`,
+    day: 1 + (index % 28),
+  }))
+  const lengths = new Map(entries.map((entry, index) => [entry.id, `PT${index + 1}M`]))
+  let renamed = false
+  const { http, requests } = fakeHttp((url) => {
+    if (url.pathname === "/@3blue1brown") return reply(channelPage)
+    const feed = playlist(entries)
+    return (
+      contentDetails(url, lengths) ??
+      reply(renamed ? feed.replace("<title>v0 &amp; more", "<title>Renamed") : feed)
+    )
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeRSS({ lists: ["videos"] }), durations({ apiKey: "key" }), json()],
+    limit: 100,
+  })
+  let source = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
+  expect(durationLookups(requests).map((ids) => ids.length)).toEqual([50, 5])
+  const byKey = new Map(source.feed?.map((entry) => [entry.key, entry]))
+  expect(byKey.get("youtube:v0")?.duration).toBe(60_000)
+  expect(byKey.get("youtube:v54")?.duration).toBe(55 * 60_000)
+  // Raw items stay as upstream gave them; the feed carries the durations.
+  expect(source.items.every((entry) => entry.duration === null)).toBe(true)
+
+  // A refresh looks up only the new video, and saved durations don't freeze renamed titles.
+  requests.length = 0
+  entries = [{ id: "new", day: 28 }, ...entries]
+  lengths.set("new", "PT1H")
+  renamed = true
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(durationLookups(requests)).toEqual([["new"]])
+  const refreshed = new Map(source.feed?.map((entry) => [entry.key, entry]))
+  expect(refreshed.get("youtube:new")?.duration).toBe(3_600_000)
+  expect(refreshed.get("youtube:v0")).toMatchObject({ title: "Renamed", duration: 60_000 })
+
+  requests.length = 0
+  await Effect.runPromise(engine.refresh(source))
+  expect(durationLookups(requests)).toEqual([])
+  const long = await Effect.runPromise(
+    engine.render(source, "feed.json", "https://everyrss.com/youtube/3blue1brown/feed.json", {
+      query: new URLSearchParams({ min: "50m" }),
+    }),
+  )
+  expect(long.body).toContain("youtube:new")
+  expect(long.body).not.toContain("youtube:v0")
+})
+
+test("durations leaves durations unknown when the API fails, and tries again next refresh", async () => {
+  let failing = true
+  const lengths = new Map([
+    ["long", "PT20M"],
+    // Upcoming streams have no duration yet.
+    ["soon", "P0D"],
+  ])
+  const { http, requests } = fakeHttp((url) => {
+    if (url.pathname === "/@3blue1brown") return reply(channelPage)
+    if (url.hostname === "www.googleapis.com" && failing)
+      return reply(JSON.stringify({ error: { errors: [{ reason: "quotaExceeded" }] } }), 403)
+    return (
+      contentDetails(url, lengths) ??
+      reply(
+        playlist([
+          { id: "long", day: 1 },
+          { id: "soon", day: 2 },
+        ]),
+      )
+    )
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeRSS({ lists: ["videos"] }), durations({ apiKey: "key" }), json()],
+  })
+  let source = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
+  expect(source.feed?.map((entry) => entry.duration)).toEqual([null, null])
+  failing = false
+  requests.length = 0
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(durationLookups(requests)).toEqual([["soon", "long"]])
+  expect(source.feed?.map((entry) => [entry.key, entry.duration])).toEqual([
+    ["youtube:soon", null],
+    ["youtube:long", 1_200_000],
+  ])
+  requests.length = 0
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(durationLookups(requests)).toEqual([["soon"]])
+})
+
+test("durations skips videos that already have one, such as from the Data API", async () => {
+  const { http, requests } = fakeHttp((url) =>
+    api(url, new Map([["UULF", ["long"]]]), new Map([["long", apiVideo("long")]])),
+  )
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [
+      youtubeAPI({ apiKey: "key", lists: ["videos"] }),
+      durations({ apiKey: "key" }),
+      json(),
+    ],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", channelId))
+  expect(source.feed?.[0]?.duration).toBe(3_723_000)
+  expect(durationLookups(requests)).toEqual([])
 })

@@ -2,7 +2,7 @@ import { DateTime, Effect, Schema } from "effect"
 import { InvalidInput, NotFound, RateLimited, Unavailable, UpstreamError } from "./errors.ts"
 import type { HttpReply } from "./http.ts"
 import { definePlugin } from "./plugin-core.ts"
-import type { PluginContext, Provider } from "./plugin-core.ts"
+import type { PluginContext, Provider, Step } from "./plugin-core.ts"
 import type { Item, StoredSource } from "./schema.ts"
 import {
   allLists,
@@ -69,6 +69,19 @@ const Video = Schema.Struct({
 })
 type Video = typeof Video.Type
 const Videos = Schema.Struct({ items: Schema.optionalKey(Schema.Array(Video)) })
+const Durations = Schema.Struct({
+  items: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        contentDetails: Schema.optionalKey(
+          Schema.Struct({ duration: Schema.optionalKey(Schema.String) }),
+        ),
+      }),
+    ),
+  ),
+})
+const VideoMetadata = Schema.Struct({ youtube: Schema.Struct({ videoId: Schema.String }) })
 const Playlists = Schema.Struct({
   items: Schema.optionalKey(
     Schema.Array(
@@ -189,6 +202,26 @@ function failure(response: HttpReply, what: string) {
   return new UpstreamError({ message: `The YouTube API returned ${response.status}` })
 }
 
+const request = <A>(
+  apiKey: string,
+  path: string,
+  schema: Schema.Decoder<A>,
+  what: string,
+  context: PluginContext,
+) =>
+  Effect.gen(function* () {
+    const separator = path.includes("?") ? "&" : "?"
+    const response = yield* context.http.get(
+      `https://www.googleapis.com/youtube/v3/${path}${separator}key=${encodeURIComponent(apiKey)}`,
+    )
+    if (response.status !== 200) return yield* failure(response, what)
+    return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(response.text).pipe(
+      Effect.mapError(
+        () => new UpstreamError({ message: "The YouTube API returned unexpected data" }),
+      ),
+    )
+  })
+
 export interface YouTubeAPIOptions {
   /** A YouTube Data API v3 key from Google Cloud. */
   readonly apiKey: string
@@ -206,18 +239,7 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
   const selected = options.lists ?? allLists
 
   const get = <A>(path: string, schema: Schema.Decoder<A>, what: string, context: PluginContext) =>
-    Effect.gen(function* () {
-      const separator = path.includes("?") ? "&" : "?"
-      const response = yield* context.http.get(
-        `https://www.googleapis.com/youtube/v3/${path}${separator}key=${encodeURIComponent(options.apiKey)}`,
-      )
-      if (response.status !== 200) return yield* failure(response, what)
-      return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(response.text).pipe(
-        Effect.mapError(
-          () => new UpstreamError({ message: "The YouTube API returned unexpected data" }),
-        ),
-      )
-    })
+    request(options.apiKey, path, schema, what, context)
 
   const channel = Effect.fn("youtubeAPI.channel")(function* (
     query: string,
@@ -368,4 +390,76 @@ export function youtubeAPI(options: YouTubeAPIOptions) {
     }),
   }
   return definePlugin({ id: "youtube-api", providers: [provider] })
+}
+
+export interface DurationsOptions {
+  /** A YouTube Data API v3 key from Google Cloud. */
+  readonly apiKey: string
+}
+
+const videoOf = (item: Item) => {
+  const parsed = Schema.decodeUnknownOption(VideoMetadata)(item.metadata)
+  return parsed._tag === "Some" ? parsed.value.youtube.videoId : undefined
+}
+
+/**
+ * Fills in the duration of YouTube videos that have none, such as from `youtubeRSS()`, so
+ * `?min=` and `?max=` work on them. One quota unit per 50 new videos: durations are saved, and
+ * videos YouTube gives none for yet, such as upcoming streams, or a failed lookup, are tried again
+ * on the next refresh.
+ */
+export function durations(options: DurationsOptions) {
+  if (!options.apiKey) throw new InvalidInput({ message: "durations() needs an API key" })
+  const lookup = (ids: readonly string[], context: PluginContext) =>
+    Effect.forEach(chunks(ids, 50), (batch) =>
+      request(
+        options.apiKey,
+        `videos?part=contentDetails&id=${batch.join(",")}`,
+        Durations,
+        "Video",
+        context,
+      ).pipe(
+        Effect.map((page) => page.items ?? []),
+        // Out of quota or unreachable, these durations stay unknown until the next refresh.
+        Effect.orElseSucceed(() => []),
+      ),
+    ).pipe(
+      Effect.map(
+        (pages) =>
+          new Map(
+            pages.flat().map((video) => [video.id, duration(video.contentDetails?.duration)]),
+          ),
+      ),
+    )
+  const applyAll: NonNullable<Step["applyAll"]> = (items, _source, context) =>
+    Effect.gen(function* () {
+      const ids = [
+        ...new Set(
+          items.flatMap((item) => {
+            const id = item.duration === null ? videoOf(item) : undefined
+            return id === undefined ? [] : [id]
+          }),
+        ),
+      ]
+      const found =
+        ids.length === 0 ? new Map<string, number | null>() : yield* lookup(ids, context)
+      return items.map((item) => {
+        const id = videoOf(item)
+        const length = id === undefined ? undefined : found.get(id)
+        // Items that have a duration, or that YouTube gave none for, aren't saved.
+        return item.duration !== null || length === undefined || length === null
+          ? undefined
+          : { ...item, duration: length }
+      })
+    })
+  const step: Step = {
+    id: "durations",
+    version: "1",
+    appliesTo: (source) => source.provider === "youtube",
+    apply: (item, source, context) =>
+      applyAll([item], source, context).pipe(Effect.map((results) => results[0] ?? item)),
+    applyAll,
+    merge: (item, saved) => (item.duration === null ? { ...item, duration: saved.duration } : item),
+  }
+  return definePlugin({ id: "youtube-durations", steps: [step] })
 }

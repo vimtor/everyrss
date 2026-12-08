@@ -88,6 +88,8 @@ function setup(env: Bindings) {
       ApplePodcasts.api(),
       YouTube.hideShorts(),
       YouTube.hideLiveStreams(),
+      // Public feeds have no durations; one quota unit per 50 new videos fills them in for ?min=.
+      ...(env.YOUTUBE_API_KEY ? [YouTube.durations({ apiKey: env.YOUTUBE_API_KEY })] : []),
       Format.rss(),
       Format.json(),
       Format.markdown(),

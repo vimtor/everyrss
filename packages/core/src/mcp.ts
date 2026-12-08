@@ -227,13 +227,15 @@ export function protocol(engine: Engine, context: CallContext) {
       }
       // Refuse bad filters before adding a source for them.
       const query = yield* readQuery(search)
-      const source = yield* engine.openPath(input, {
+      // The path as find_feed would give it, rather than the key its source is saved under.
+      const path = URL.canParse(input) ? yield* engine.locate(input) : engine.canonical(input)
+      const source = yield* engine.openPath(path, {
         maxAge: context.refreshAfter,
         ...(context.beforeCreate === undefined ? {} : { beforeCreate: context.beforeCreate }),
       })
       const feed = query.apply(document(source, yield* Clock.currentTimeMillis))
       const items = feed.items.slice(0, maxLimit).map(compact)
-      return encode({ path: `${source.provider}/${source.key}`, title: source.name, items })
+      return encode({ path, title: source.name, items })
     })
 
   const callTool = (name: string, args: Record<string, unknown>) => {

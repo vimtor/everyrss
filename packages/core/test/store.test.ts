@@ -3,10 +3,17 @@ import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
 import { rss } from "../src/formats.ts"
-import { d1Store, schema } from "../src/store-core.ts"
-import type { SqlDatabase, SqlStatement, SqlValue } from "../src/store-core.ts"
-import { item } from "./fixtures.ts"
 import { definePlugin } from "../src/plugin-core.ts"
+import { d1Store, durableObjectStore, schema } from "../src/store-core.ts"
+import type {
+  SqlCursor,
+  SqlDatabase,
+  SqlStatement,
+  SqlStorage,
+  SqlValue,
+  Store,
+} from "../src/store-core.ts"
+import { item } from "./fixtures.ts"
 
 /** bun:sqlite behind D1's interface, the way someone would self-host without Cloudflare. */
 function sqlite(): SqlDatabase & { raw: Database } {
@@ -25,36 +32,127 @@ function sqlite(): SqlDatabase & { raw: Database } {
   }
 }
 
-const plugin = definePlugin({
-  id: "test",
-  providers: [
-    {
-      id: "test",
-      matches: () => true,
-      ref: () => "one",
-      url: () => new URL("https://test.example/c/one"),
-      resolve: () =>
-        Effect.succeed({ key: "one", url: "https://test.example", name: "One", image: null }),
-      fetch: () =>
-        Effect.succeed({
-          items: [item("a", 1, { language: "es" })],
-          validators: { page: "v1" },
-        }),
-    },
-  ],
+/** bun:sqlite behind Durable Object SQLite: several statements per exec, and cursors. */
+function durableSqlite(): SqlStorage {
+  const raw = new Database(":memory:")
+  const exec = (query: string, ...bindings: SqlValue[]): SqlCursor => {
+    // Durable Objects allow at most 100 bound parameters per query.
+    if (bindings.length > 100) throw new Error(`Bound ${bindings.length} parameters`)
+    const statements = query
+      .split(";")
+      .map((statement) => statement.trim())
+      .filter((statement) => statement.length > 0)
+    const last = statements.length - 1
+    let rows: object[] = []
+    statements.forEach((statement, index) => {
+      const prepared = raw.prepare(statement)
+      // Durable Objects only bind the last statement in a multi-statement query.
+      const values = index === last ? bindings : []
+      if (prepared.columnNames.length === 0) {
+        prepared.run(...values)
+        return
+      }
+      // SAFETY: bun:sqlite returns one plain object per row, which the store parses with a schema.
+      rows = prepared.all(...values) as object[]
+    })
+    return {
+      toArray: () => rows,
+      one: () => {
+        if (rows.length !== 1) throw new Error("Expected exactly one row")
+        return rows[0] as object
+      },
+    }
+  }
+  return { exec }
+}
+
+const plugin = (onFetch: () => void = () => {}) =>
+  definePlugin({
+    id: "test",
+    providers: [
+      {
+        id: "test",
+        matches: () => true,
+        ref: () => "one",
+        url: () => new URL("https://test.example/c/one"),
+        resolve: () =>
+          Effect.succeed({ key: "one", url: "https://test.example", name: "One", image: null }),
+        fetch: () => {
+          onFetch()
+          return Effect.succeed({
+            items: [item("a", 1, { language: "es" })],
+            validators: { page: "v1" },
+          })
+        },
+      },
+    ],
+  })
+
+type Storage = () => { readonly store: () => Store }
+
+/** The cases every SQL store must pass, on whichever database backs it. */
+function storeCases(label: string, storage: Storage) {
+  test(`${label} keeps sources, aliases and validators`, async () => {
+    const db = storage()
+    let fetches = 0
+    const engine = createEngine({ store: db.store(), plugins: [plugin(() => fetches++), rss()] })
+    const source = await Effect.runPromise(engine.open("test", "one"))
+    expect(source).toMatchObject({ id: "test:one", name: "One", validators: { page: "v1" } })
+    expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
+
+    // A second engine on the same database reads it back, alias and all, without fetching again.
+    const again = createEngine({ store: db.store(), plugins: [plugin(() => fetches++), rss()] })
+    const read = await Effect.runPromise(again.open("test", "one"))
+    expect(read.items.map((entry) => entry.key)).toEqual(["a"])
+    expect(fetches).toBe(1)
+    // Saves and reads back the optional provider language with the items.
+    expect(read.items[0]?.language).toBe("es")
+  })
+
+  test(`${label} saves and replaces step results`, async () => {
+    const store = storage().store()
+    expect(await Effect.runPromise(store.getResults([]))).toEqual(new Map())
+    await Effect.runPromise(store.putResults(new Map()))
+    const entries = new Map([
+      ["test@1/a", "one"],
+      ["test@1/empty", ""],
+      ["test@1/unicode", "café ☕"],
+    ])
+    await Effect.runPromise(store.putResults(entries))
+    expect(
+      await Effect.runPromise(
+        store.getResults(["test@1/a", "test@1/empty", "test@1/unicode", "test@1/missing"]),
+      ),
+    ).toEqual(entries)
+    await Effect.runPromise(store.putResults(new Map([["test@1/a", "two"]])))
+    expect(await Effect.runPromise(store.getResults(["test@1/a"]))).toEqual(
+      new Map([["test@1/a", "two"]]),
+    )
+  })
+
+  test(`${label} chunks step results past the bound parameter limit`, async () => {
+    const store = storage().store()
+    const entries = new Map(
+      Array.from({ length: 65 }, (_, index) => [`test@1/${index}`, `value ${index}`]),
+    )
+    await Effect.runPromise(store.putResults(entries))
+    // More keys than fit in one query, so both the write batches and the reads split.
+    const missing = Array.from({ length: 95 }, (_, index) => `missing/${index}`)
+    expect(await Effect.runPromise(store.getResults([...entries.keys(), ...missing]))).toEqual(
+      entries,
+    )
+  })
+}
+
+storeCases("d1Store", () => {
+  const db = sqlite()
+  return { store: () => d1Store(db) }
 })
 
-test("d1Store keeps sources, aliases and validators in SQLite", async () => {
-  const db = sqlite()
-  const engine = createEngine({ store: d1Store(db), plugins: [plugin, rss()] })
-  await Effect.runPromise(engine.open("test", "one"))
-  // A second engine on the same database reads it back without fetching again.
-  const again = createEngine({ store: d1Store(db), plugins: [plugin, rss()] })
-  const source = await Effect.runPromise(again.open("test", "one"))
-  expect(source).toMatchObject({ id: "test:one", name: "One", validators: { page: "v1" } })
-  expect(source.feed?.map((entry) => entry.key)).toEqual(["a"])
-  // Saves and reads back the optional provider language with the items.
-  expect(source.items[0]?.language).toBe("es")
+storeCases("durableObjectStore", () => {
+  const db = durableSqlite()
+  db.exec(schema)
+  return { store: () => durableObjectStore(db) }
 })
 
 test("d1Store saves extra columns and hides rows that aren't available", async () => {
@@ -65,7 +163,7 @@ test("d1Store saves extra columns and hides rows that aren't available", async (
     available: "blocked = 0",
     columns: (source) => ({ insert: { read_at: source.createdAt + 5 } }),
   })
-  const engine = createEngine({ store, plugins: [plugin, rss()], now: () => 10 })
+  const engine = createEngine({ store, plugins: [plugin(), rss()], now: () => 10 })
   await Effect.runPromise(engine.open("test", "one"))
   expect(db.raw.query("SELECT read_at FROM sources").get()).toEqual({ read_at: 15 })
   db.raw.exec("UPDATE sources SET blocked = 1")

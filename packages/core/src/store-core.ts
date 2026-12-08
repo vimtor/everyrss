@@ -36,11 +36,6 @@ export function memoryStore(): Store {
   }
 }
 
-export {
-  d1Store,
-  schema,
-  type D1Options,
-  type SqlDatabase,
-  type SqlStatement,
-  type SqlValue,
-} from "./d1.ts"
+export { durableObjectStore, type SqlCursor, type SqlStorage } from "./durable-object.ts"
+export { d1Store, type D1Options, type SqlDatabase, type SqlStatement } from "./d1.ts"
+export { schema, type SqlValue } from "./sqlite.ts"

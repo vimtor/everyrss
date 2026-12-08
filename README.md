@@ -18,13 +18,13 @@ Free, with no accounts. Paste the address into any feed reader, podcast app or r
 
 ### Feeds
 
-| Address                            | What it is                                                                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                                                                 |
-| `/youtube/{playlist ID}`           | A playlist's videos, newest first                                                                                                           |
-| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                                                                |
-| `/apple/{show ID}`                 | A podcast's latest episodes, with their audio enclosures                                                                                    |
-| `/twitch/{login}`                  | A streamer's past broadcasts, when the instance has Twitch credentials                                                                      |
+| Address                            | What it is                                                                                                                                         |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                                                                        |
+| `/youtube/{playlist ID}`           | A playlist's videos, newest first                                                                                                                  |
+| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                                                                       |
+| `/apple/{show ID}`                 | A podcast's latest episodes, with their audio enclosures                                                                                           |
+| `/twitch/{login}`                  | A streamer's past broadcasts, when the instance has Twitch credentials                                                                             |
 | `/{link}` or `/?url={link}`        | Redirects any YouTube, Spotify, Apple Podcasts or Twitch link to its feed: videos, playlists, `youtu.be`, episodes, shows, `/c/` and `/user/` URLs |
 
 Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
@@ -101,7 +101,17 @@ npm install everyrss
 ```
 
 ```ts
-import { ApplePodcasts, Engine, Feed, Format, Spotify, Step, Store, Twitch, YouTube } from "everyrss"
+import {
+  ApplePodcasts,
+  Engine,
+  Feed,
+  Format,
+  Spotify,
+  Step,
+  Store,
+  Twitch,
+  YouTube,
+} from "everyrss"
 
 const engine = Engine.create({
   store: Store.memory(),

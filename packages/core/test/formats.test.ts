@@ -50,6 +50,12 @@ test("RSS is valid, escapes upstream text and only changes its build date with n
   expect(xml).toContain('xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"')
   expect(channel.item[0]["itunes:duration"]).toBe("1:02:03")
   expect(channel.item[1]["itunes:duration"]).toBeUndefined()
+  expect(channel.item[0].enclosure).toEqual({
+    "@_url": "https://example.com/episode.mp3",
+    "@_type": "audio/mpeg",
+    "@_length": "1234",
+  })
+  expect(channel.item[1].enclosure).toBeUndefined()
   expect(channel.item.map((entry: { guid: { "#text": string } }) => entry.guid["#text"])).toEqual([
     "https://example.com/youtube:new",
     "https://example.com/youtube:old",

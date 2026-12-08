@@ -3,7 +3,7 @@
 # SPOTIFY_CLIENT_ID=your-client-id
 # SPOTIFY_CLIENT_SECRET=your-client-secret
 
-# Twitch Helix app credentials. Without them, Twitch feeds return 404.
+# Twitch Helix app credentials. Without them, Twitch feeds come from Twitch's own GraphQL API.
 # TWITCH_CLIENT_ID=your-client-id
 # TWITCH_CLIENT_SECRET=your-client-secret
 

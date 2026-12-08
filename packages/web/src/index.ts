@@ -37,7 +37,7 @@ const day = 86_400_000
 const cacheControl = "public, max-age=900, stale-while-revalidate=3600"
 const notFoundCache = "public, max-age=300"
 
-const usage = `everyrss turns YouTube channels and playlists, and podcasts, into feeds.
+const usage = `everyrss turns YouTube channels and playlists, podcasts and Twitch channels into feeds.
 
   https://everyrss.com/youtube/3blue1brown              RSS, long-form videos only
   https://everyrss.com/youtube/3blue1brown/feed.json    JSON Feed
@@ -50,6 +50,7 @@ const usage = `everyrss turns YouTube channels and playlists, and podcasts, into
   https://everyrss.com/youtube/{playlist ID}            a playlist's videos
   https://everyrss.com/spotify/{show ID}                a show's latest episodes
   https://everyrss.com/apple/{show ID}                  a podcast's latest episodes
+  https://everyrss.com/twitch/{login}                   a streamer's past broadcasts
   https://everyrss.com/{any supported link}             redirects to its feed
 
 Add ?include=word1,word2 to keep items, ?exclude=word1,word2 to drop them, or both.
@@ -86,14 +87,16 @@ function setup(env: Bindings) {
             Spotify.embed(),
           ])
         : Spotify.embed(),
-      ...(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET
-        ? [
+      // Helix first; twitch.tv's own GraphQL API, which needs no key, when it fails.
+      env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET
+        ? Backend.fallback([
             Twitch.api({
               clientId: env.TWITCH_CLIENT_ID,
               clientSecret: env.TWITCH_CLIENT_SECRET,
             }),
-          ]
-        : []),
+            Twitch.gql(),
+          ])
+        : Twitch.gql(),
       ApplePodcasts.api(),
       // Public feeds have no durations; one quota unit per 50 new videos fills them in for ?min=,
       // and says which premieres haven't started yet.

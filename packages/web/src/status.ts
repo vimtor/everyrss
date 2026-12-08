@@ -77,9 +77,6 @@ function spark(counts: readonly number[]) {
     .concat(cells.length ? "</span>" : "")
 }
 
-const axis = (counts: readonly number[], from: string) =>
-  `<span class="dim">${from.padEnd(counts.length - 3)}now</span>`
-
 const barWidth = 20
 
 /** A dotted bar for a share of the total, with at least one dot for anything at all. */
@@ -291,18 +288,13 @@ export function statusPage(status: Status) {
     </section>
 
     <section>
-      <pre class="dim">refreshes, last hour</pre>
-      <pre class="chart">${spark(recent)}
-${axis(recent, "60m ago")}</pre>
-      <pre>${plural(status.refresh.lastHour, "source")} this hour · ${group(status.refresh.lastDay)} in the last day</pre>
-      <pre class="dim">the cron runs every minute and refreshes each feed about once an hour.</pre>
+      <pre><span class="dim">refreshed, last hour</span>  ${group(status.refresh.lastHour)}</pre>
+      <pre class="chart">${spark(recent)}</pre>
     </section>
 
     <section>
-      <pre class="dim">new feeds, last day</pre>
-      <pre class="chart">${spark(added)}
-${axis(added, "24h ago")}</pre>
-      <pre>${plural(sum(added), "feed")} added</pre>
+      <pre><span class="dim">new feeds, last day</span>  ${group(sum(added))}</pre>
+      <pre class="chart">${spark(added)}</pre>
     </section>
 
     <section>
@@ -311,17 +303,9 @@ ${axis(added, "24h ago")}</pre>
     </section>
 
     <section>
-      <pre class="dim">failing  ${group(status.sources.failing)}</pre>
-      ${list(status.failing, status.sources.failing, now, true)}
-    </section>
-
-    <section>
-      <pre class="dim">stale  ${group(status.sources.stale)} · not refreshed in 2 hours</pre>
-      ${list(status.stale, status.sources.stale, now, false)}
-    </section>
-
-    <section>
-      <pre class="dim">generated ${clock(now)}</pre>
+      <pre class="dim">failing  ${group(status.sources.failing)} · stale  ${group(status.sources.stale)}</pre>
+      ${status.sources.failing > 0 ? list(status.failing, status.sources.failing, now, true) : ""}
+      ${status.sources.stale > 0 ? list(status.stale, status.sources.stale, now, false) : ""}
     </section>
   </body>
 </html>

@@ -8,7 +8,7 @@ import type { Item } from "./schema.ts"
 const idPattern = /^[a-zA-Z0-9]{22}$/
 const Image = Schema.Struct({ url: Schema.String })
 const Show = Schema.Struct({ id: Schema.String, name: Schema.String, images: Schema.Array(Image) })
-const Episode = Schema.Struct({
+const ApiEpisode = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   description: Schema.String,
@@ -19,7 +19,7 @@ const Episode = Schema.Struct({
   languages: Schema.optionalKey(Schema.Array(Schema.String)),
   images: Schema.Array(Image),
 })
-const Episodes = Schema.Struct({ items: Schema.Array(Schema.NullOr(Episode)) })
+const Episodes = Schema.Struct({ items: Schema.Array(Schema.NullOr(ApiEpisode)) })
 const Token = Schema.fromJsonString(
   Schema.Struct({ access_token: Schema.String, expires_in: Schema.Finite }),
 )
@@ -44,6 +44,52 @@ function failure(response: HttpReply, now: number) {
 
 /** "2026", "2026-09" and "2026-09-04" all become midnight UTC on their first day. */
 const releaseDate = (value: string) => Date.parse(`${value}-01-01`.slice(0, 10) + "T00:00:00Z")
+
+const reference = (url: URL) =>
+  /^\/(?:intl-[a-zA-Z-]+\/)?(show|episode)\/([a-zA-Z0-9]{22})\/?$/.exec(url.pathname)
+
+/** What every Spotify backend shares, so they can stand in for each other in `fallback()`. */
+const spotifyLinks = {
+  id: "spotify",
+  name: "Spotify",
+  retain: 50,
+  matches: (url: URL) =>
+    url.protocol === "https:" && url.hostname === "open.spotify.com" && reference(url) !== null,
+  ref: (url: URL) => {
+    const match = reference(url)
+    return match?.[1] === "show" ? match[2] : undefined
+  },
+  url: (ref: string) =>
+    idPattern.test(ref) ? new URL(`https://open.spotify.com/show/${ref}`) : undefined,
+} as const
+
+interface Episode {
+  readonly id: string
+  readonly title: string
+  readonly description: string
+  readonly show: string
+  /** The release day, as the Web API gives it, such as `2026-09-04`. */
+  readonly released: string
+  readonly duration: number
+  readonly image: string | null
+  readonly explicit: boolean
+  readonly language: string | undefined
+}
+
+/** Items alike from every backend, so the same episode keeps one key. */
+const episodeItem = (episode: Episode): Item => ({
+  key: `spotify:${episode.id}`,
+  url: `https://open.spotify.com/episode/${episode.id}`,
+  title: episode.title,
+  description: episode.description,
+  author: episode.show,
+  publishedAt: releaseDate(episode.released) || 0,
+  duration: episode.duration,
+  image: episode.image,
+  kind: "episode",
+  metadata: { spotify: { episodeId: episode.id, explicit: episode.explicit } },
+  ...(episode.language === undefined ? {} : { language: episode.language }),
+})
 
 /** Spotify shows through the Spotify Web API, with client credentials. */
 export function spotifyAPI(options: SpotifyOptions) {
@@ -101,21 +147,8 @@ export function spotifyAPI(options: SpotifyOptions) {
   const get = <A>(path: string, schema: Schema.Decoder<A>, context: PluginContext) =>
     request(path, context).pipe(Effect.flatMap((response) => decode(schema, response.text)))
 
-  const reference = (url: URL) =>
-    /^\/(?:intl-[a-zA-Z-]+\/)?(show|episode)\/([a-zA-Z0-9]{22})\/?$/.exec(url.pathname)
-
   const provider: Provider = {
-    id: "spotify",
-    name: "Spotify",
-    retain: 50,
-    matches: (url) =>
-      url.protocol === "https:" && url.hostname === "open.spotify.com" && reference(url) !== null,
-    ref: (url) => {
-      const match = reference(url)
-      return match?.[1] === "show" ? match[2] : undefined
-    },
-    url: (ref) =>
-      idPattern.test(ref) ? new URL(`https://open.spotify.com/show/${ref}`) : undefined,
+    ...spotifyLinks,
     resolve: Effect.fn("spotify.resolve")(function* (url, context) {
       const match = reference(url)
       if (!match?.[2]) return yield* new NotFound({ message: "Not a Spotify show or episode link" })
@@ -137,25 +170,23 @@ export function spotifyAPI(options: SpotifyOptions) {
       if (response.status === 304) return { items: [], notModified: true }
       const etag = response.headers.etag
       const page = yield* decode(Episodes, response.text)
-      const items = page.items.flatMap((episode): Item[] => {
-        if (episode === null) return []
-        const language = episode.language ?? episode.languages?.[0]
-        return [
-          {
-            key: `spotify:${episode.id}`,
-            url: `https://open.spotify.com/episode/${episode.id}`,
-            title: episode.name,
-            description: episode.description,
-            author: source.name,
-            publishedAt: releaseDate(episode.release_date) || 0,
-            duration: episode.duration_ms,
-            image: episode.images[0]?.url ?? null,
-            kind: "episode",
-            metadata: { spotify: { episodeId: episode.id, explicit: episode.explicit } },
-            ...(language === undefined ? {} : { language }),
-          },
-        ]
-      })
+      const items = page.items.flatMap((episode): Item[] =>
+        episode === null
+          ? []
+          : [
+              episodeItem({
+                id: episode.id,
+                title: episode.name,
+                description: episode.description,
+                show: source.name,
+                released: episode.release_date,
+                duration: episode.duration_ms,
+                image: episode.images[0]?.url ?? null,
+                explicit: episode.explicit,
+                language: episode.language ?? episode.languages?.[0],
+              }),
+            ],
+      )
       return { items, validators: etag === undefined ? {} : { [path]: etag } }
     }),
   }

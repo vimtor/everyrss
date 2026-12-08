@@ -198,23 +198,23 @@ reject with everyrss errors you can check with `instanceof`, such as `NotFound` 
 refresh stale sources when they're read. `engine.render(source, file, selfUrl, { query })` applies
 a request's filters, such as `?include=` and `?limit=`, when you serve feeds yourself.
 
-| Namespace       | What's there                                                                                      |
-| --------------- | ------------------------------------------------------------------------------------------------- |
-| `Engine`        | `create`                                                                                          |
-| `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono; `mcp`: an MCP server over HTTP         |
-| `Feed`          | `define`, for your own feeds of several sources                                                   |
-| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `hideUpcoming`, `transcripts`     |
-| `Spotify`       | `api`, `embed`                                                                                    |
-| `ApplePodcasts` | `api`                                                                                             |
-| `Twitch`        | `api`                                                                                             |
-| `Format`        | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                     |
-| `Filter`        | `items`, `duration`, `language`, `duplicates`                                                     |
-| `Transform`     | `items`, `feed`, `chapters`                                                                       |
-| `Step`          | `define`, for a step of your own                                                                  |
-| `Backend`       | `fallback`, `loadBalancer`                                                                        |
-| `Store`         | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define` |
-| `Provider`      | `define`, for a source of your own                                                                |
-| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                            |
+| Namespace       | What's there                                                                                          |
+| --------------- | ----------------------------------------------------------------------------------------------------- |
+| `Engine`        | `create`                                                                                              |
+| `Server`        | `handler`: a Fetch handler for Bun, Workers, Node or Hono; `mcp`: an MCP server over HTTP             |
+| `Feed`          | `define`, for your own feeds of several sources                                                       |
+| `YouTube`       | `rss`, `dataAPI`, `page`, `durations`, `hideShorts`, `hideLiveStreams`, `hideUpcoming`, `transcripts` |
+| `Spotify`       | `api`, `embed`                                                                                        |
+| `ApplePodcasts` | `api`                                                                                                 |
+| `Twitch`        | `api`                                                                                                 |
+| `Format`        | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                         |
+| `Filter`        | `items`, `duration`, `language`, `duplicates`                                                         |
+| `Transform`     | `items`, `feed`, `chapters`                                                                           |
+| `Step`          | `define`, for a step of your own                                                                      |
+| `Backend`       | `fallback`, `loadBalancer`                                                                            |
+| `Store`         | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`     |
+| `Provider`      | `define`, for a source of your own                                                                    |
+| `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                                |
 
 [`everyrss/ai`](#ai) has steps that ask an AI model about each item,
 [`everyrss/testing`](#testing-a-provider) has fake HTTP for plugin tests, and
@@ -270,33 +270,59 @@ restarts.
 
 ### YouTube
 
-Two providers, so you choose how to reach YouTube. Both serve the same `/youtube/…` feeds.
+Three providers, so you choose how to reach YouTube. All serve the same `/youtube/…` feeds.
 
-|                           | `YouTube.rss()`                                               | `YouTube.dataAPI({ apiKey })`                                                                  |
-| ------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| Needs                     | Nothing                                                       | A [YouTube Data API](https://console.cloud.google.com/apis/library/youtube.googleapis.com) key |
-| Finding a channel         | Reads its page, which YouTube sometimes puts behind a captcha | Asks the API                                                                                   |
-| Videos per list           | 15                                                            | 50                                                                                             |
-| Durations and live status | No                                                            | Yes                                                                                            |
-| Deleted videos            | Stay in the feed                                              | Leave the feed                                                                                 |
-| Cost                      | Free                                                          | 1 quota unit to find a channel or playlist; per refresh, 1 per list or playlist plus 1 or 2    |
+|                           | `YouTube.rss()`                                               | `YouTube.dataAPI({ apiKey })`                                                                  | `YouTube.page()`                                           |
+| ------------------------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Needs                     | Nothing                                                       | A [YouTube Data API](https://console.cloud.google.com/apis/library/youtube.googleapis.com) key | Nothing                                                    |
+| Finding a channel         | Reads its page, which YouTube sometimes puts behind a captcha | Asks the API                                                                                   | Reads its page, with no feed to fall back on               |
+| Videos per list           | 15                                                            | 50                                                                                             | 15 to start, then each new one                             |
+| Durations and live status | No                                                            | Yes                                                                                            | Yes                                                        |
+| Deleted videos            | Stay in the feed                                              | Leave the feed                                                                                 | Stay in the feed                                           |
+| Cost                      | Free                                                          | 1 quota unit to find a channel or playlist; per refresh, 1 per list or playlist plus 1 or 2    | Free; 1 request per list or playlist, plus 1 per new video |
 
-Both fetch a channel's long-form videos, Shorts and livestreams. Pass `lists: ["videos"]` for only
-long-form videos, in fewer requests.
+All three fetch a channel's long-form videos, Shorts and livestreams. Pass `lists: ["videos"]` for
+only long-form videos, in fewer requests.
 
-Playlists work with both too: `/youtube/{playlist ID}` serves a playlist's videos, named and
+Playlists work with all three too: `/youtube/{playlist ID}` serves a playlist's videos, named and
 pictured by the playlist. YouTube's playlist feeds link Shorts as `/shorts/`, so `YouTube.rss()`
-goes by each item's link, while `YouTube.dataAPI()` has durations and treats videos of three
-minutes or less as Shorts. Only the Data API knows which items are livestreams or their recordings,
-so an RSS playlist shows a livestream as a video.
+goes by each item's link, `YouTube.dataAPI()` treats videos of three minutes or less as Shorts,
+and `YouTube.page()` goes by what YouTube says about each video. Only the Data API and the pages
+know which items are livestreams or their recordings, so an RSS playlist shows a livestream as a
+video.
+
+#### YouTube's pages
+
+`YouTube.page()` needs no key: it reads a channel's Videos, Shorts and Live tabs, or a playlist's
+page. The tabs show lengths and live badges but no dates ("3 days ago"), so each video a feed
+doesn't have yet is looked up once on the player endpoint YouTube's own pages use, for its
+publication time to the second, its description and its live status: one request per new video, up
+to 15 per refresh, from as far down each list as a public feed goes. A new feed starts with up to 15
+of the newest videos and gains each new video from then on; older videos aren't added after the
+fact. Videos a feed already has keep what another backend said about them, apart from a length they
+didn't have and a stream that started or ended. Members-only videos are left out, as the feeds and
+the Data API leave them out.
+
+It isn't an official API, so YouTube can change it, and servers may get a cookie consent page or a
+captcha instead; those fail upstream, so a fallback moves on. It works best as a fallback:
+
+```ts
+Backend.fallback([YouTube.rss(), YouTube.dataAPI({ apiKey }), YouTube.page()])
+```
+
+Items are the same whichever backend made them: key, link, title, description, author, kind and
+date match to the second, so a feed that switches backends doesn't change or repeat its items. The
+feeds have no durations, and the backends point at different thumbnail sizes or hosts. everyrss.com
+falls back to the pages after the Data API, and right after the feeds where it has no key.
 
 #### Hiding Shorts and livestreams
 
 `YouTube.hideShorts()` drops Shorts; `{ unknown: "drop" }` also drops YouTube items it can't
 classify. `YouTube.hideUpcoming()` drops premieres and streams that haven't started, until they
 do. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
-`{ replays: "keep" }` keeps the recordings. Both need an item's live status: the Data API says it,
-and with `YouTube.rss()`, so does [`YouTube.durations()`](#durations) installed before them.
+`{ replays: "keep" }` keeps the recordings. Both need an item's live status: the Data API and
+`YouTube.page()` say it, and with `YouTube.rss()`, so does [`YouTube.durations()`](#durations)
+installed before them.
 everyrss.com uses `hideShorts()` and `hideUpcoming()` on the `videos` list, which has no
 livestreams, so its channel feeds are long-form videos only, with premieres once they start.
 
@@ -567,7 +593,7 @@ move on when a backend is down, rate limited or failing upstream, and stop when 
 exist or the input is wrong. A rate-limited backend is skipped until it asked to come back. Options:
 `retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)
 and `budget` for the whole chain (20s). everyrss.com uses `Backend.fallback([YouTube.rss(),
-YouTube.dataAPI(...)])` and `Backend.fallback([Spotify.api(...), Spotify.embed()])`.
+YouTube.dataAPI(...), YouTube.page()])` and `Backend.fallback([Spotify.api(...), Spotify.embed()])`.
 
 ### Stores
 

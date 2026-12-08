@@ -109,7 +109,7 @@ refresh stale sources when they're read.
 | `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                                      |
 | `Spotify`  | `api`                                                                                  |
 | `Format`   | `rss`, `json`, `matter`, `define`                                                      |
-| `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `define`, `defineFeed` |
+| `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed` |
 | `Backend`  | `fallback`, `loadBalancer`                                                             |
 | `Store`    | `memory`, `d1` and its `schema`, `define`                                              |
 | `Provider` | `define`, for a source of your own                                                     |
@@ -183,6 +183,17 @@ feed, newest first. `sources` takes feed paths such as `youtube/@3blue1brown` or
 supports. `steps` run on this feed only, after each source's own steps. Read it with
 `engine.feed(id)` and render it like any other.
 
+When the same episode is in several sources, add `Step.dedupe()` to `steps`:
+
+```ts
+Feed.define({
+  id: "podcast",
+  title: "Podcast",
+  sources: ["youtube/@theshow", "spotify/4JH4tybY1zX6e5hjCwU6gF"],
+  steps: [Step.dedupe({ prefer: ["spotify"] })],
+})
+```
+
 ### Steps
 
 Steps run after every refresh, in order. Return `null` from `Step.transform()` to drop an item.
@@ -192,6 +203,7 @@ Step.duration({ min: "10m", max: "2h" }) // items with no duration stay
 Step.filter((item) => item.duration === null || item.duration > 10 * 60_000)
 Step.transform((item) => ({ ...item, title: item.title.trim() }))
 Step.transformFeed((items) => items.slice(0, 20)) // the whole feed at once
+Step.dedupe({ prefer: ["youtube"] }) // the same item from several sources, kept once
 
 // min and max are in seconds, or strings such as "90s", "10m" or "1h30m", and inclusive.
 // Items whose provider doesn't report a duration are kept.
@@ -210,6 +222,12 @@ Step.filter(async (item) => isAboutProgramming(item.title), {
 when the provider says it, such as Spotify episodes and YouTube videos from the Data API; otherwise
 everyrss detects it from the title and description, from their writing system and common words. The
 detector only knows a handful of languages, so items whose language it can't tell are kept.
+
+`Step.dedupe({ window, prefer })` drops items that look like the same one from another source: the
+same link or enclosure (`metadata.enclosure`), or the same title (ignoring case, accents,
+punctuation and suffixes such as `| Podcast`) published within `window` (3 days by default). It
+keeps the earliest published copy, unless `prefer` lists provider ids, most preferred first. Use it
+in a custom feed's `steps`.
 
 ### Fallbacks and load balancing
 

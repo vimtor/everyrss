@@ -7,6 +7,7 @@ export const define = (step: Step) => definePlugin({ id: step.id, steps: [step] 
 /** A plugin with one step that runs on a whole feed's items at once. */
 export const defineFeed = (step: FeedStep) => definePlugin({ id: step.id, feedSteps: [step] })
 
+export { dedupe, type DedupeOptions } from "../dedupe.ts"
 export { language, type LanguageOptions } from "../language.ts"
 export { filter, transform, transformFeed } from "../promise-plugin.ts"
 export { durationStep as duration } from "../plugin-core.ts"

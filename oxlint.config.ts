@@ -3,7 +3,13 @@ import { defineConfig } from "oxlint"
 
 export default defineConfig({
   extends: [recommended],
-  ignorePatterns: ["**/node_modules/**", "**/.wrangler/**", "**/worker-configuration.d.ts"],
+  ignorePatterns: [
+    "**/node_modules/**",
+    "**/.wrangler/**",
+    "**/worker-configuration.d.ts",
+    // Deno's globals and npm: specifiers; `deno check` type-checks it.
+    "examples/deno/**",
+  ],
   overrides: [
     // Workers, the CLI and the MCP server are Promise-based application boundaries.
     {

@@ -166,14 +166,15 @@ type Storage = () => { readonly store: () => Store } | Promise<{ readonly store:
 function storeCases(label: string, storage: Storage) {
   test(`${label} keeps aliases, sources and step results`, async () => {
     const store = (await storage()).store()
-    await Effect.runPromise(store.putAlias("test:one", "test:one"))
-    expect(await Effect.runPromise(store.getAlias("test:one"))).toBe("test:one")
-    expect(await Effect.runPromise(store.getAlias("test:missing"))).toBeUndefined()
-
+    // Sources go in before their aliases, which Postgres checks with a foreign key.
     const source = stored()
     await Effect.runPromise(store.putSource(source))
     expect(await Effect.runPromise(store.getSource("test:one"))).toEqual(source)
     expect(await Effect.runPromise(store.getSource("test:missing"))).toBeUndefined()
+
+    await Effect.runPromise(store.putAlias("test:one", "test:one"))
+    expect(await Effect.runPromise(store.getAlias("test:one"))).toBe("test:one")
+    expect(await Effect.runPromise(store.getAlias("test:missing"))).toBeUndefined()
   })
 
   test(`${label} keeps sources, aliases and validators`, async () => {
@@ -268,7 +269,10 @@ interface OptionsDatabase {
 }
 
 /** Stores that take options. `d1Store` and `postgresStore` need their schema; `sqliteStore` creates its own. */
-const stores: readonly { readonly name: string; readonly create: () => Promise<OptionsDatabase> }[] = [
+const stores: readonly {
+  readonly name: string
+  readonly create: () => Promise<OptionsDatabase>
+}[] = [
   {
     name: "d1Store",
     create: async () => {
@@ -276,7 +280,9 @@ const stores: readonly { readonly name: string; readonly create: () => Promise<O
       raw.exec(schema)
       return {
         store: (options) => d1Store(d1(raw), options),
-        exec: async (sql) => raw.exec(sql),
+        exec: async (sql) => {
+          raw.exec(sql)
+        },
         one: async (sql) => raw.query(sql).get() as object | undefined,
       }
     },
@@ -288,7 +294,9 @@ const stores: readonly { readonly name: string; readonly create: () => Promise<O
       sqliteStore(raw)
       return {
         store: (options) => sqliteStore(raw, options),
-        exec: async (sql) => raw.exec(sql),
+        exec: async (sql) => {
+          raw.exec(sql)
+        },
         one: async (sql) => raw.query(sql).get() as object | undefined,
       }
     },

@@ -53,7 +53,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `Engine`        | `create`                                                                                          |
 | `Server`        | `handler`, a fetch handler for bun, workers, node or hono; `mcp`, an mcp server over http         |
 | `Feed`          | `define`, for your own feeds of several sources                                                   |
-| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideLiveStreams`, `transcripts`                     |
+| `YouTube`       | `rss`, `dataAPI`, `durations`, `hideShorts`, `hideUpcoming`, `hideLiveStreams`, `transcripts`     |
 | `Spotify`       | `api`                                                                                             |
 | `ApplePodcasts` | `api`                                                                                             |
 | `Twitch`        | `api`                                                                                             |
@@ -189,8 +189,10 @@ tells shorts by their `/shorts/` links, `YouTube.dataAPI()` by a duration of thr
 less; only the data api knows which items are livestreams.
 
 `YouTube.hideShorts()` drops shorts; `{ unknown: "drop" }` also drops youtube items it can't
-classify. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
-`{ replays: "keep" }` keeps the recordings.
+classify. `YouTube.hideUpcoming()` drops premieres and streams that haven't started, until they do.
+`YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
+`{ replays: "keep" }` keeps the recordings. both need to know an item's live status: the data api
+says it, and with `YouTube.rss()`, so does `YouTube.durations()` installed before them.
 
 ```ts
 import { Engine, Format, Step, Store, YouTube } from "everyrss"
@@ -203,7 +205,10 @@ const engine = Engine.create({
 
 `YouTube.durations({ apiKey })` fills in the durations public feeds leave out, so `?min=` and
 `?max=` work on them: one data api quota unit per 50 new videos, saved, and videos that already
-have one cost nothing. a failed lookup leaves durations unknown until the next refresh.
+have one cost nothing. a failed lookup leaves durations unknown until the next refresh. the same
+call marks premieres and streams that haven't ended with `metadata.youtube.liveStatus` (`upcoming`
+or `live`) and their scheduled start, and looks them up again each refresh until they have a
+duration.
 
 `YouTube.transcripts({ freshFor })` appends each video's transcript to its content, from its own
 captions or auto-generated ones. it needs no key, saves each transcript so a video is fetched once,
@@ -295,7 +300,9 @@ kept. `Step.dedupe()` drops copies with the same link, enclosure or title (publi
 custom feed's `steps`.
 
 a version saves each item's result, so expensive checks run once per item. `freshFor` recomputes it
-after that many milliseconds, and `appliesTo` limits a step to some sources.
+after that many milliseconds, and `appliesTo` limits a step to some sources. a step from
+`Step.define()` can also take `save(result)`, returning false for results that should apply now but
+run again next refresh, such as a video's before it premieres.
 
 ```ts
 Step.filter(async (item) => isAboutProgramming(item.title), {

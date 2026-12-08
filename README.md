@@ -289,9 +289,12 @@ so an RSS playlist shows a livestream as a video.
 #### Hiding Shorts and livestreams
 
 `YouTube.hideShorts()` drops Shorts; `{ unknown: "drop" }` also drops YouTube items it can't
-classify. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
-`{ replays: "keep" }` keeps the recordings. everyrss.com uses both, so its channel feeds are
-long-form videos only.
+classify. `YouTube.hideUpcoming()` drops premieres and streams that haven't started, until they
+do. `YouTube.hideLiveStreams()` drops upcoming and live streams and their recordings;
+`{ replays: "keep" }` keeps the recordings. Both need an item's live status: the Data API says it,
+and with `YouTube.rss()`, so does [`YouTube.durations()`](#durations) installed before them.
+everyrss.com uses `hideShorts()` and `hideUpcoming()` on the `videos` list, which has no
+livestreams, so its channel feeds are long-form videos only, with premieres once they start.
 
 #### Durations
 
@@ -299,10 +302,13 @@ YouTube's public feeds don't say how long videos are, so `?min=` and `?max=` kee
 from `YouTube.rss()`. `YouTube.durations({ apiKey })` fills them in from the Data API: one quota
 unit per 50 new videos, with each duration saved. Videos that already have one, such as from
 `YouTube.dataAPI()`, cost nothing, and a lookup that fails, such as when the key is out of quota,
-leaves durations unknown until the next refresh. everyrss.com uses it.
+leaves durations unknown until the next refresh. The same call marks premieres and streams that
+haven't ended with `metadata.youtube.liveStatus` (`upcoming` or `live`) and their scheduled start,
+for `hideUpcoming()` and calendars, and looks them up again each refresh until they have a
+duration. everyrss.com uses it.
 
 ```ts
-plugins: [YouTube.rss(), YouTube.durations({ apiKey }), Format.rss()]
+plugins: [YouTube.rss(), YouTube.durations({ apiKey }), YouTube.hideUpcoming(), Format.rss()]
 ```
 
 #### Transcripts
@@ -420,7 +426,8 @@ keeps the earliest published copy, unless `prefer` lists provider ids, most pref
 in a custom feed's `steps`.
 
 `Step.define(step)` and `Step.defineFeed(step)` wrap a step of your own, per item or per feed,
-into a plugin.
+into a plugin. A versioned step can also take `save(result)`, returning false for results that
+should apply now but run again on the next refresh, such as a video's before it premieres.
 
 ### Fallbacks and load balancing
 

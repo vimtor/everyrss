@@ -228,6 +228,39 @@ test("A saved step result is recomputed once it's older than freshFor", async ()
   expect(calls).toBe(2)
 })
 
+test("A versioned step's results it doesn't save still apply, and run again next refresh", async () => {
+  const calls: string[] = []
+  const { state, plugin } = testProvider()
+  const engine = createEngine({
+    store: memoryStore(),
+    plugins: [
+      plugin,
+      definePlugin({
+        id: "pending",
+        steps: [
+          {
+            id: "pending",
+            version: "1",
+            save: (result) => result?.kind !== "pending",
+            apply: (entry) =>
+              Effect.sync(() => {
+                calls.push(entry.key)
+                return { ...entry, kind: entry.key === "a" ? "pending" : "done" }
+              }),
+          },
+        ],
+      }),
+      rss(),
+    ],
+  })
+  state.upstream = [item("a", 2), item("b", 1)]
+  let source = await Effect.runPromise(engine.open("test", "one"))
+  expect(source.feed?.map((entry) => entry.kind)).toEqual(["pending", "done"])
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(source.feed?.map((entry) => entry.kind)).toEqual(["pending", "done"])
+  expect(calls).toEqual(["a", "b", "a"])
+})
+
 test("Feed steps see the whole feed, after the item steps", async () => {
   const { state, engine } = engineWith(
     transformFeed((items) => items.filter((entry, index) => index % 2 === 0)),

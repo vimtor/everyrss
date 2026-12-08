@@ -90,10 +90,13 @@ function setup(env: Bindings) {
           ]
         : []),
       ApplePodcasts.api(),
-      YouTube.hideShorts(),
-      YouTube.hideLiveStreams(),
-      // Public feeds have no durations; one quota unit per 50 new videos fills them in for ?min=.
+      // Public feeds have no durations; one quota unit per 50 new videos fills them in for ?min=,
+      // and says which premieres haven't started yet.
       ...(env.YOUTUBE_API_KEY ? [YouTube.durations({ apiKey: env.YOUTUBE_API_KEY })] : []),
+      YouTube.hideShorts(),
+      // The videos list has no livestreams, only premieres: hide them until they start, and keep
+      // them once they have, which hideLiveStreams() would hide as replays.
+      YouTube.hideUpcoming(),
       Format.rss(),
       Format.json(),
       Format.markdown(),

@@ -47,6 +47,8 @@ export interface Step {
   readonly id: string
   readonly version?: string
   readonly freshFor?: number
+  /** Whether to save a versioned step's result; unsaved ones run again on the next refresh. */
+  save?(result: Item | null): boolean
   appliesTo?(source: Source): boolean
   apply(item: Item, source: Source, context: PluginContext): MaybePromise<Item | null>
 }

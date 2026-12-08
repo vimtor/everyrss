@@ -279,6 +279,16 @@ const liveStatus = (item: Item) => {
   return parsed._tag === "Some" ? parsed.value.youtube.liveStatus : undefined
 }
 
+/**
+ * Hides YouTube premieres and streams that haven't started, until they do. They're known from the
+ * Data API, through `dataAPI()` or `durations()` installed before it.
+ */
+export const hideUpcoming = () =>
+  keepIf(
+    "hide-upcoming",
+    (item, source) => source.provider !== "youtube" || liveStatus(item) !== "upcoming",
+  )
+
 /** Hides upcoming and live YouTube streams, and finished ones unless `replays: "keep"`. */
 export const hideLiveStreams = (options: HideLiveStreamsOptions = {}) =>
   keepIf("hide-live-streams", (item, source) => {

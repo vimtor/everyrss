@@ -5,7 +5,14 @@ import { ical, json, rss } from "../src/formats.ts"
 import { spotifyAPI } from "../src/spotify.ts"
 import { memoryStore } from "../src/store-core.ts"
 import { fallback } from "../src/utils.ts"
-import { durations, hideLiveStreams, hideShorts, youtubeAPI, youtubeRSS } from "../src/youtube.ts"
+import {
+  durations,
+  hideLiveStreams,
+  hideShorts,
+  hideUpcoming,
+  youtubeAPI,
+  youtubeRSS,
+} from "../src/youtube.ts"
 import { YouTube } from "../src/index.ts"
 import * as Effectful from "../src/effect/index.ts"
 import {
@@ -608,15 +615,28 @@ test("A channel ID still resolves through its feed when YouTube answers with a c
   expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
 })
 
-/** The Data API's videos.list with only contentDetails, for `durations()`. */
-const contentDetails = (url: URL, lengths: ReadonlyMap<string, string>) => {
+/** The Data API's videos.list with contentDetails and liveStreamingDetails, for `durations()`. */
+const contentDetails = (
+  url: URL,
+  lengths: ReadonlyMap<string, string>,
+  live: ReadonlyMap<string, Record<string, string>> = new Map(),
+) => {
   if (url.hostname !== "www.googleapis.com" || !url.pathname.endsWith("/videos")) return undefined
   const ids = url.searchParams.get("id")?.split(",") ?? []
   return reply(
     JSON.stringify({
       items: ids.flatMap((id) => {
         const duration = lengths.get(id)
-        return duration === undefined ? [] : [{ id, contentDetails: { duration } }]
+        const details = live.get(id)
+        return duration === undefined
+          ? []
+          : [
+              {
+                id,
+                contentDetails: { duration },
+                ...(details === undefined ? {} : { liveStreamingDetails: details }),
+              },
+            ]
       }),
     }),
   )
@@ -624,7 +644,9 @@ const contentDetails = (url: URL, lengths: ReadonlyMap<string, string>) => {
 
 const durationLookups = (requests: readonly string[]) =>
   requests
-    .filter((request) => request.includes("/youtube/v3/videos?part=contentDetails&"))
+    .filter((request) =>
+      request.includes("/youtube/v3/videos?part=contentDetails,liveStreamingDetails&"),
+    )
     .map((request) => new URL(request.slice(4)).searchParams.get("id")?.split(",") ?? [])
 
 test("durations fills in RSS videos' durations with one call per 50 new videos, saved", async () => {
@@ -719,6 +741,122 @@ test("durations leaves durations unknown when the API fails, and tries again nex
   requests.length = 0
   source = await Effect.runPromise(engine.refresh(source))
   expect(durationLookups(requests)).toEqual([["soon"]])
+})
+
+test("durations marks premieres that haven't started, rechecking them until they have", async () => {
+  const lengths = new Map([
+    ["long", "PT20M"],
+    // YouTube can know a premiere's length before it starts.
+    ["premiere", "PT10M"],
+  ])
+  const live = new Map<string, Record<string, string>>([
+    ["premiere", { scheduledStartTime: "2026-11-05T18:00:00Z" }],
+  ])
+  const { http, requests } = fakeHttp((url) => {
+    if (url.pathname === "/@3blue1brown") return reply(channelPage)
+    return (
+      contentDetails(url, lengths, live) ??
+      reply(
+        playlist([
+          { id: "long", day: 1 },
+          { id: "premiere", day: 2 },
+        ]),
+      )
+    )
+  })
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [
+      youtubeRSS({ lists: ["videos"] }),
+      durations({ apiKey: "key" }),
+      hideUpcoming(),
+      json(),
+    ],
+  })
+  let source = await Effect.runPromise(engine.open("youtube", "3blue1brown"))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
+
+  const shown = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeRSS({ lists: ["videos"] }), durations({ apiKey: "key" }), json()],
+  })
+  const all = await Effect.runPromise(shown.open("youtube", "3blue1brown"))
+  expect(all.feed?.[0]).toMatchObject({
+    key: "youtube:premiere",
+    duration: null,
+    metadata: {
+      youtube: {
+        videoId: "premiere",
+        liveStatus: "upcoming",
+        scheduledStartTime: Date.UTC(2026, 10, 5, 18),
+      },
+    },
+  })
+
+  // Still upcoming: looked up again, and still hidden.
+  requests.length = 0
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(durationLookups(requests)).toEqual([["premiere"]])
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:long"])
+
+  // Playing now: shown, still without a duration.
+  live.set("premiere", {
+    scheduledStartTime: "2026-11-05T18:00:00Z",
+    actualStartTime: "2026-11-05T18:01:00Z",
+  })
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(source.feed?.[0]).toMatchObject({
+    key: "youtube:premiere",
+    duration: null,
+    metadata: { youtube: { liveStatus: "live" } },
+  })
+
+  // Premiered: shown with its duration, saved, and never looked up again.
+  live.set("premiere", {
+    scheduledStartTime: "2026-11-05T18:00:00Z",
+    actualStartTime: "2026-11-05T18:01:00Z",
+    actualEndTime: "2026-11-05T18:11:00Z",
+  })
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(source.feed?.[0]).toMatchObject({
+    key: "youtube:premiere",
+    duration: 600_000,
+    metadata: { youtube: { videoId: "premiere" } },
+  })
+  requests.length = 0
+  source = await Effect.runPromise(engine.refresh(source))
+  expect(durationLookups(requests)).toEqual([])
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["youtube:premiere", "youtube:long"])
+})
+
+test("hideUpcoming hides only upcoming YouTube items", async () => {
+  expect(YouTube.hideUpcoming).toBe(Effectful.YouTube.hideUpcoming)
+  const { http } = fakeHttp((url) =>
+    api(
+      url,
+      new Map([
+        ["UULF", ["long"]],
+        ["UULV", ["stream", "replay"]],
+      ]),
+      new Map([
+        ["long", apiVideo("long")],
+        [
+          "stream",
+          apiVideo("stream", { live: "upcoming", scheduledStart: "2026-11-05T18:00:00Z" }),
+        ],
+        ["replay", apiVideo("replay", { endedAt: "2026-11-01T12:00:00Z" })],
+      ]),
+    ),
+  )
+  const engine = createEngine({
+    store: memoryStore(),
+    http,
+    plugins: [youtubeAPI({ apiKey: "key" }), hideUpcoming(), rss()],
+  })
+  const source = await Effect.runPromise(engine.open("youtube", channelId))
+  expect(source.feed?.map((entry) => entry.key).sort()).toEqual(["youtube:long", "youtube:replay"])
 })
 
 test("durations skips videos that already have one, such as from the Data API", async () => {

@@ -2,6 +2,7 @@ export {
   durations,
   hideLiveStreams,
   hideShorts,
+  hideUpcoming,
   transcripts,
   youtubeAPI as dataAPI,
   youtubeRSS as rss,

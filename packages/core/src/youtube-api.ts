@@ -1,8 +1,9 @@
-import { DateTime, Effect, Schema } from "effect"
+import { DateTime, Effect, Option, Schema } from "effect"
 import { InvalidInput, NotFound, RateLimited, Unavailable, UpstreamError } from "./errors.ts"
 import type { HttpReply } from "./http.ts"
 import { definePlugin } from "./plugin-core.ts"
 import type { PluginContext, Provider, Step } from "./plugin-core.ts"
+import { JsonObject } from "./schema.ts"
 import type { Item, StoredSource } from "./schema.ts"
 import {
   allLists,
@@ -77,10 +78,18 @@ const Durations = Schema.Struct({
         contentDetails: Schema.optionalKey(
           Schema.Struct({ duration: Schema.optionalKey(Schema.String) }),
         ),
+        liveStreamingDetails: Schema.optionalKey(
+          Schema.Struct({
+            actualStartTime: Schema.optionalKey(Schema.String),
+            actualEndTime: Schema.optionalKey(Schema.String),
+            scheduledStartTime: Schema.optionalKey(Schema.DateTimeUtcFromString),
+          }),
+        ),
       }),
     ),
   ),
 })
+type Lookup = NonNullable<typeof Durations.Type.items>[number]
 const VideoMetadata = Schema.Struct({ youtube: Schema.Struct({ videoId: Schema.String }) })
 const Playlists = Schema.Struct({
   items: Schema.optionalKey(
@@ -402,11 +411,34 @@ const videoOf = (item: Item) => {
   return parsed._tag === "Some" ? parsed.value.youtube.videoId : undefined
 }
 
+/** A premiere or stream that hasn't started or hasn't ended, from its live streaming details. */
+const pending = (video: Lookup) => {
+  const live = video.liveStreamingDetails
+  if (live === undefined || live.actualEndTime !== undefined) return undefined
+  if (live.actualStartTime !== undefined) return { liveStatus: "live" }
+  if (live.scheduledStartTime === undefined) return undefined
+  return {
+    liveStatus: "upcoming",
+    scheduledStartTime: DateTime.toEpochMillis(live.scheduledStartTime),
+  }
+}
+
+/** An item with its `metadata.youtube` extended, keeping what the provider put there. */
+const withYouTube = (item: Item, fields: Readonly<Record<string, string | number>>): Item => {
+  const current = Option.getOrElse(
+    Schema.decodeUnknownOption(JsonObject)(item.metadata.youtube),
+    (): JsonObject => ({}),
+  )
+  return { ...item, metadata: { ...item.metadata, youtube: { ...current, ...fields } } }
+}
+
 /**
  * Fills in the duration of YouTube videos that have none, such as from `youtubeRSS()`, so
  * `?min=` and `?max=` work on them. One quota unit per 50 new videos: durations are saved, and
- * videos YouTube gives none for yet, such as upcoming streams, or a failed lookup, are tried again
- * on the next refresh.
+ * videos YouTube gives none for yet, or a failed lookup, are tried again on the next refresh.
+ * Premieres and streams that haven't ended get `metadata.youtube.liveStatus` (`upcoming` or
+ * `live`) and their scheduled start from the same call, for `hideUpcoming()` and calendars, until
+ * they have a duration.
  */
 export function durations(options: DurationsOptions) {
   if (!options.apiKey) throw new InvalidInput({ message: "durations() needs an API key" })
@@ -414,7 +446,7 @@ export function durations(options: DurationsOptions) {
     Effect.forEach(chunks(ids, 50), (batch) =>
       request(
         options.apiKey,
-        `videos?part=contentDetails&id=${batch.join(",")}`,
+        `videos?part=contentDetails,liveStreamingDetails&id=${batch.join(",")}`,
         Durations,
         "Video",
         context,
@@ -423,14 +455,7 @@ export function durations(options: DurationsOptions) {
         // Out of quota or unreachable, these durations stay unknown until the next refresh.
         Effect.orElseSucceed(() => []),
       ),
-    ).pipe(
-      Effect.map(
-        (pages) =>
-          new Map(
-            pages.flat().map((video) => [video.id, duration(video.contentDetails?.duration)]),
-          ),
-      ),
-    )
+    ).pipe(Effect.map((pages) => new Map(pages.flat().map((video) => [video.id, video]))))
   const applyAll: NonNullable<Step["applyAll"]> = (items, _source, context) =>
     Effect.gen(function* () {
       const ids = [
@@ -441,20 +466,24 @@ export function durations(options: DurationsOptions) {
           }),
         ),
       ]
-      const found =
-        ids.length === 0 ? new Map<string, number | null>() : yield* lookup(ids, context)
+      const found = ids.length === 0 ? new Map<string, Lookup>() : yield* lookup(ids, context)
       return items.map((item) => {
         const id = videoOf(item)
-        const length = id === undefined ? undefined : found.get(id)
+        const video = id === undefined || item.duration !== null ? undefined : found.get(id)
+        if (video === undefined) return undefined
+        // A premiere or stream that hasn't ended has no duration yet, whatever YouTube says.
+        const status = pending(video)
+        if (status !== undefined) return withYouTube(item, status)
         // Items that have a duration, or that YouTube gave none for, aren't saved.
-        return item.duration !== null || length === undefined || length === null
-          ? undefined
-          : { ...item, duration: length }
+        const length = duration(video.contentDetails?.duration)
+        return length === null ? undefined : { ...item, duration: length }
       })
     })
   const step: Step = {
     id: "durations",
     version: "1",
+    // An upcoming or live video's status applies now, and it's looked up again next refresh.
+    save: (result) => result === null || result.duration !== null,
     appliesTo: (source) => source.provider === "youtube",
     apply: (item, source, context) =>
       applyAll([item], source, context).pipe(Effect.map((results) => results[0] ?? item)),

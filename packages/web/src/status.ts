@@ -27,29 +27,88 @@ function age(ms: number | null, now: number) {
 
 const plural = (count: number, word: string) => `${group(count)} ${word}${count === 1 ? "" : "s"}`
 
+/** How many of each troubled list the page shows; /status.json has a pageful. */
+const shown = 5
+
+/** A refresh this recent means the cron is running. */
+const onAirWithin = 5 * 60_000
+
 function entry(source: StatusSource, now: number, failing: boolean) {
-  const details = failing
-    ? `${plural(source.failures, "failure")} · last refreshed ${age(source.refreshedAt, now)}`
-    : `last refreshed ${age(source.refreshedAt, now)}`
+  const refreshed =
+    source.refreshedAt === null ? "never refreshed" : `refreshed ${age(source.refreshedAt, now)}`
+  const details = failing ? `${plural(source.failures, "failure")} · ${refreshed}` : refreshed
   const error =
-    source.lastError === null ? "" : `\n  ${esc(oneLine(source.lastError).slice(0, 200))}`
-  return `${esc(source.provider)}/${esc(source.key)}  ${esc(oneLine(source.name))}\n  ${details}${error}`
+    source.lastError === null ? "" : `\n  ${esc(oneLine(source.lastError).slice(0, 80))}`
+  return `${esc(source.provider)}/${esc(source.key)}  ${esc(oneLine(source.name))}
+<span class="dim">  ${details}${error}</span>`
 }
 
-const list = (sources: readonly StatusSource[], now: number, failing: boolean) =>
-  sources.length === 0
-    ? `<pre class="dim">none</pre>`
-    : `<pre>${sources.map((source) => entry(source, now, failing)).join("\n\n")}</pre>`
+function list(sources: readonly StatusSource[], total: number, now: number, failing: boolean) {
+  if (sources.length === 0) return `<pre class="dim">none</pre>`
+  const rest = total - Math.min(shown, sources.length)
+  const more = rest > 0 ? `\n\n<span class="dim">and ${group(rest)} more</span>` : ""
+  return `<pre>${sources
+    .slice(0, shown)
+    .map((source) => entry(source, now, failing))
+    .join("\n\n")}${more}</pre>`
+}
+
+const levels = "▁▂▃▄▅▆▇█"
+
+/** One block per slot, as tall as its share of the busiest one; a faint dot when it's empty. */
+function spark(counts: readonly number[]) {
+  const max = Math.max(0, ...counts)
+  const cells = counts.map((count) =>
+    count === 0
+      ? { kind: "faint", text: "·" }
+      : {
+          kind: "on",
+          text: levels[Math.min(levels.length, Math.ceil((count / max) * levels.length)) - 1],
+        },
+  )
+  // One span per run of empty or busy slots.
+  return cells
+    .map(({ kind, text }, index) =>
+      kind === cells[index - 1]?.kind
+        ? text
+        : `${index === 0 ? "" : "</span>"}<span class="${kind}">${text}`,
+    )
+    .join("")
+    .concat(cells.length ? "</span>" : "")
+}
+
+const axis = (counts: readonly number[], from: string) =>
+  `<span class="dim">${from.padEnd(counts.length - 3)}now</span>`
+
+const barWidth = 20
+
+/** A dotted bar for a share of the total, with at least one dot for anything at all. */
+function bar(count: number, total: number) {
+  const filled = count === 0 ? 0 : Math.max(1, Math.round((count / Math.max(total, 1)) * barWidth))
+  return `<span class="on">${"•".repeat(filled)}</span><span class="faint">${"·".repeat(barWidth - filled)}</span>`
+}
+
+const sum = (counts: readonly number[]) => counts.reduce((total, count) => total + count, 0)
 
 /** The unlisted status page: plain text in the landing page's clothes. */
 export function statusPage(status: Status) {
   const { now } = status
-  const providers = status.sources.byProvider.length
-    ? status.sources.byProvider
-        .map(({ provider, count }) => `${esc(provider.padEnd(8))} ${group(count)}`)
+  const { byProvider } = status.sources
+  const providerTotal = sum(byProvider.map(({ count }) => count))
+  const digits = Math.max(1, ...byProvider.map(({ count }) => group(count).length))
+  const providers = byProvider.length
+    ? byProvider
+        .map(
+          ({ provider, count }) =>
+            `${esc(provider.padEnd(8))} ${bar(count, providerTotal)}  ${group(count).padStart(digits)}`,
+        )
         .join("\n")
-    : "none"
+    : `<span class="dim">none</span>`
   const last = status.refresh.last
+  const onAir = last !== null && now - last < onAirWithin
+  const signal = onAir ? `<span class="live">•</span> on air` : `<span class="dim">•</span> off air`
+  const recent = status.refresh.byTwoMinutes
+  const added = status.sources.addedByHour
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -72,12 +131,24 @@ export function statusPage(status: Status) {
         font-weight: 400;
         font-display: swap;
       }
+      @font-face {
+        font-family: "OpenMono";
+        src: url(/fonts/OpenMono-Bold.woff2) format("woff2");
+        font-weight: 700;
+        font-display: swap;
+      }
       * {
         box-sizing: border-box;
       }
       html,
       body {
         margin: 0;
+      }
+      :root {
+        --fg: #111;
+        --dim: #9a9a9a;
+        --faint: #c8c8c8;
+        --accent: #f26b00;
       }
       body {
         font-family: "OpenMono", ui-monospace, "SF Mono", Menlo, monospace;
@@ -87,9 +158,12 @@ export function statusPage(status: Status) {
         -webkit-text-size-adjust: 100%;
         text-size-adjust: 100%;
         background: #fff;
-        color: #111;
+        color: var(--fg);
         padding: 9vh 7vw;
         max-width: 900px;
+      }
+      a {
+        color: inherit;
       }
       ::selection {
         background: #ff6a00;
@@ -102,10 +176,13 @@ export function statusPage(status: Status) {
         overflow-wrap: anywhere;
       }
       .dim {
-        color: #9a9a9a;
+        color: var(--dim);
       }
-      .title {
-        font-weight: 700;
+      .faint {
+        color: var(--faint);
+      }
+      .on {
+        color: var(--accent);
       }
       section {
         margin: 40px 0 0;
@@ -113,41 +190,133 @@ export function statusPage(status: Status) {
       section pre + pre {
         margin-top: 6px;
       }
+      .chart {
+        line-height: 1.3;
+        white-space: pre;
+        overflow-wrap: normal;
+      }
+      /* On air: the dot breathes, slowly. */
+      .live {
+        color: var(--accent);
+        animation: live 2.4s ease-in-out infinite;
+      }
+      @keyframes live {
+        50% {
+          opacity: 0.2;
+        }
+      }
       @media (max-width: 520px) {
         body {
           font-size: 16px;
           padding: 7vh 6vw;
         }
+        .chart {
+          font-size: 14px;
+        }
+      }
+
+      .home {
+        text-decoration: none;
+      }
+      .logo {
+        color: var(--accent);
+      }
+      .title {
+        font-weight: 700;
+      }
+      /* The waves light up one after another, then go dark together. No easing: they switch. */
+      .wave {
+        opacity: 0.15;
+        animation: 2.4s steps(1, end) infinite;
+      }
+      .wave:nth-child(1) {
+        animation-name: wave-1;
+      }
+      .wave:nth-child(2) {
+        animation-name: wave-2;
+      }
+      .wave:nth-child(3) {
+        animation-name: wave-3;
+      }
+      @keyframes wave-1 {
+        0% {
+          opacity: 0.15;
+        }
+        12% {
+          opacity: 1;
+        }
+        70% {
+          opacity: 0.15;
+        }
+      }
+      @keyframes wave-2 {
+        0% {
+          opacity: 0.15;
+        }
+        24% {
+          opacity: 1;
+        }
+        70% {
+          opacity: 0.15;
+        }
+      }
+      @keyframes wave-3 {
+        0% {
+          opacity: 0.15;
+        }
+        36% {
+          opacity: 1;
+        }
+        70% {
+          opacity: 0.15;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wave,
+        .live {
+          animation: none;
+          opacity: 1;
+        }
       }
     </style>
   </head>
   <body>
-    <pre><span class="title">everyrss status</span>
+    <pre><a class="home" href="/"><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span></a> <span class="dim">/status</span>
 
 unlisted, not indexed. rebuilt at most once a minute from the live database.</pre>
 
     <section>
-      <pre class="dim">sources</pre>
-      <pre>${group(status.sources.total)} total · ${group(status.sources.blocked)} taken down
-${providers}</pre>
+      <pre>${signal}  <span class="dim">last refresh ${last === null ? "never" : `${age(last, now)}, ${clock(last)}`}</span></pre>
     </section>
 
     <section>
-      <pre class="dim">refresh</pre>
-      <pre>last       ${last === null ? "never" : `${age(last, now)} (${clock(last)})`}
-last hour  ${plural(status.refresh.lastHour, "source")}
-last day   ${plural(status.refresh.lastDay, "source")}</pre>
+      <pre class="dim">refreshes, last hour</pre>
+      <pre class="chart">${spark(recent)}
+${axis(recent, "60m ago")}</pre>
+      <pre>${plural(status.refresh.lastHour, "source")} this hour · ${group(status.refresh.lastDay)} in the last day</pre>
       <pre class="dim">the cron runs every minute and refreshes each feed about once an hour.</pre>
     </section>
 
     <section>
+      <pre class="dim">new feeds, last day</pre>
+      <pre class="chart">${spark(added)}
+${axis(added, "24h ago")}</pre>
+      <pre>${plural(sum(added), "feed")} added</pre>
+    </section>
+
+    <section>
+      <pre class="dim">sources  ${group(status.sources.total)} · ${group(status.sources.blocked)} taken down</pre>
+      <pre class="chart">${providers}</pre>
+    </section>
+
+    <section>
       <pre class="dim">failing  ${group(status.sources.failing)}</pre>
-      ${list(status.failing, now, true)}
+      ${list(status.failing, status.sources.failing, now, true)}
     </section>
 
     <section>
       <pre class="dim">stale  ${group(status.sources.stale)} · not refreshed in 2 hours</pre>
-      ${list(status.stale, now, false)}
+      ${list(status.stale, status.sources.stale, now, false)}
     </section>
 
     <section>
@@ -177,11 +346,13 @@ export function statusJSON(status: Status) {
       stale: status.sources.stale,
       failing: status.sources.failing,
       byProvider: status.sources.byProvider,
+      addedByHour: status.sources.addedByHour,
     },
     refresh: {
       last: status.refresh.last === null ? null : iso(status.refresh.last),
       lastHour: status.refresh.lastHour,
       lastDay: status.refresh.lastDay,
+      byTwoMinutes: status.refresh.byTwoMinutes,
     },
     stale: status.stale.map(sourceJSON),
     failing: status.failing.map(sourceJSON),

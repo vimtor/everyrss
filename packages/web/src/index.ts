@@ -94,7 +94,8 @@ function setup(env: Bindings) {
             }),
           ]
         : []),
-      ApplePodcasts.api(),
+      // Apple's lookup and each show's own feed first; Apple's show pages when either fails.
+      Backend.fallback([ApplePodcasts.api(), ApplePodcasts.page()]),
       // Public feeds have no durations; one quota unit per 50 new videos fills them in for ?min=,
       // and says which premieres haven't started yet.
       ...(env.YOUTUBE_API_KEY ? [YouTube.durations({ apiKey: env.YOUTUBE_API_KEY })] : []),

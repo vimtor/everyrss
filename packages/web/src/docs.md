@@ -464,15 +464,15 @@ a route is a url prefix or regexp and what it answers, or a function that return
 engine with `requests`, `store`, `http` and `fetch` added. `fakeHttp(routes)` returns
 `{ http, fetch, requests }`, for an effect engine's `http` or a promise engine's `fetch`.
 
-## mcp
+## cli
 
-`npx everyrss mcp` serves a local engine to mcp clients over stdio, with three tools: `find_feed`
-(a link's feed path and urls), `read_feed` (a feed's latest items as compact json) and `merge`
-(several feeds' items, newest first). spotify and twitch read their credentials from the server's
-environment.
+`npx everyrss <link>` prints a link's feed from everyrss.com, so it needs no keys. it takes one
+link, `--format` with any format the site serves (`rss.xml` by default), and the
+[filters](#filters) as flags: `--include`, `--exclude`, `--min`, `--max` and `--limit`.
+`--server` or `EVERYRSS_URL` points it at your own instance.
 
-```json
-{ "mcpServers": { "everyrss": { "command": "npx", "args": ["-y", "everyrss", "mcp"] } } }
+```sh
+npx everyrss youtube.com/@3blue1brown --format feed.json --limit 10
 ```
 
 ## everyrss/effect

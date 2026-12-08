@@ -426,6 +426,9 @@ export class Feed extends DurableObject<Env> {
 }
 ```
 
+Only SQLite-backed Durable Objects have `ctx.storage.sql`, so list the class under
+`new_sqlite_classes` in its migration in your Wrangler config, not `new_classes`.
+
 `Store.kv(namespace)` keeps the same data in a key-value namespace shaped like Cloudflare KV's: pass
 a Workers KV binding, or anything with `get`, `put`, `delete` and `list`. Its keys start with
 `source/`, `alias/` or `result/`, so a namespace can hold other keys too. KV is eventually

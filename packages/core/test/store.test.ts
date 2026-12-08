@@ -360,6 +360,29 @@ test("sqliteStore reads databases that return integers as bigint", async () => {
   expect(source?.feed?.map((entry) => entry.key)).toEqual(["a"])
 })
 
+test("sqliteStore saves step results in one transaction", async () => {
+  const raw = new Database(":memory:")
+  let inserts = 0
+  // The third chunk of results fails, after two have run.
+  const db = {
+    prepare: (sql: string) => {
+      if (sql.startsWith("INSERT OR REPLACE INTO results") && ++inserts === 3)
+        throw new Error("disk full")
+      return raw.prepare(sql)
+    },
+  }
+  const store = sqliteStore(db)
+  const entries = new Map(
+    Array.from({ length: 65 }, (_, index) => [`test@1/${index}`, `value ${index}`]),
+  )
+  expect(await Effect.runPromise(Effect.flip(store.putResults(entries)))).toMatchObject({
+    _tag: "StorageError",
+  })
+  expect(raw.query("SELECT count(*) AS count FROM results").get()).toEqual({ count: 0 })
+  await Effect.runPromise(store.putResults(entries))
+  expect(raw.query("SELECT count(*) AS count FROM results").get()).toEqual({ count: 65 })
+})
+
 test("sqliteStore needs a database with prepare or query", () => {
   expect(() => sqliteStore({})).toThrow(InvalidInput)
 })

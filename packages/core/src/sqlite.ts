@@ -1,8 +1,7 @@
-import { d1Store } from "./d1.ts"
-import type { D1Options, SqlDatabase, SqlStatement } from "./d1.ts"
+import { Effect } from "effect"
 import { InvalidInput, StorageError } from "./errors.ts"
-import { schema } from "./sql.ts"
-import type { SqlValue } from "./sql.ts"
+import { schema, sqlStore } from "./sql.ts"
+import type { SqlStoreOptions, SqlValue } from "./sql.ts"
 import type { Store } from "./store-core.ts"
 
 /** A statement from bun:sqlite or better-sqlite3. */
@@ -19,7 +18,7 @@ export interface SqliteDatabase {
 }
 
 /** The same options as `d1Store`: extra columns saved with each source, and an availability condition. */
-export type SqliteOptions = D1Options
+export type SqliteOptions = SqlStoreOptions
 
 type Query = (sql: string) => SqliteStatement
 
@@ -39,8 +38,8 @@ function createSchema(db: SqliteDatabase, query: Query) {
   }
 }
 
-/** Rows as D1 sends them: plain objects, and SQLite's bigint integers as numbers. */
-function rows(values: readonly unknown[]): readonly object[] {
+/** Rows as plain objects, with SQLite's bigint integers as numbers. */
+function rows(values: readonly unknown[]): readonly unknown[] {
   return values.map((value) =>
     Object.fromEntries(
       Object.entries(value as Record<string, unknown>).map(([key, field]) => [
@@ -49,19 +48,6 @@ function rows(values: readonly unknown[]): readonly object[] {
       ]),
     ),
   )
-}
-
-/** bun:sqlite and better-sqlite3 run synchronously; D1's interface promises. */
-function adapter(query: Query): SqlDatabase {
-  const statement = (sql: string, values: readonly SqlValue[] = []): SqlStatement => ({
-    bind: (...next) => statement(sql, next),
-    all: () => Promise.resolve({ results: rows(query(sql).all(...values)) }),
-    run: () => Promise.resolve(query(sql).run(...values)),
-  })
-  return {
-    prepare: (sql) => statement(sql),
-    batch: (statements) => Promise.all(statements.map((entry) => entry.run())),
-  }
 }
 
 /**
@@ -73,5 +59,23 @@ export function sqliteStore(db: SqliteDatabase, options: SqliteOptions = {}): St
   if (query === undefined)
     throw new InvalidInput({ message: "The database needs prepare or query" })
   createSchema(db, query)
-  return d1Store(adapter(query), options)
+  return sqlStore(
+    "sqlite",
+    {
+      all: (statement) => Effect.try(() => rows(query(statement.query).all(...statement.values))),
+      run: (statement) => Effect.try(() => query(statement.query).run(...statement.values)),
+      batch: (statements) =>
+        Effect.try(() => {
+          query("BEGIN").run()
+          try {
+            for (const statement of statements) query(statement.query).run(...statement.values)
+            query("COMMIT").run()
+          } catch (error) {
+            query("ROLLBACK").run()
+            throw error
+          }
+        }),
+    },
+    options,
+  )
 }

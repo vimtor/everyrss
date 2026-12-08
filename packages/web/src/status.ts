@@ -55,26 +55,18 @@ function list(sources: readonly StatusSource[], total: number, now: number, fail
 
 const levels = "▁▂▃▄▅▆▇█"
 
-/** One block per slot, as tall as its share of the busiest one; a faint dot when it's empty. */
+/** One block per slot, as tall as its share of the busiest one; a faint dot when it's empty. The
+ * newest slot blinks like the logo's waves, and busy slots climb to their height on load. */
 function spark(counts: readonly number[]) {
   const max = Math.max(0, ...counts)
-  const cells = counts.map((count) =>
-    count === 0
-      ? { kind: "faint", text: "·" }
-      : {
-          kind: "on",
-          text: levels[Math.min(levels.length, Math.ceil((count / max) * levels.length)) - 1],
-        },
-  )
-  // One span per run of empty or busy slots.
-  return cells
-    .map(({ kind, text }, index) =>
-      kind === cells[index - 1]?.kind
-        ? text
-        : `${index === 0 ? "" : "</span>"}<span class="${kind}">${text}`,
-    )
+  return counts
+    .map((count, index) => {
+      const now = index === counts.length - 1 ? " now" : ""
+      if (count === 0) return `<span class="faint${now}">·</span>`
+      const level = Math.min(levels.length, Math.ceil((count / max) * levels.length)) - 1
+      return `<span class="on rise${now}" data-level="${level}">${levels[level]}</span>`
+    })
     .join("")
-    .concat(cells.length ? "</span>" : "")
 }
 
 const barWidth = 20
@@ -82,7 +74,7 @@ const barWidth = 20
 /** A dotted bar for a share of the total, with at least one dot for anything at all. */
 function bar(count: number, total: number) {
   const filled = count === 0 ? 0 : Math.max(1, Math.round((count / Math.max(total, 1)) * barWidth))
-  return `<span class="on">${"•".repeat(filled)}</span><span class="faint">${"·".repeat(barWidth - filled)}</span>`
+  return `<span class="fill"><span class="on">${"•".repeat(filled)}</span><span class="faint">${"·".repeat(barWidth - filled)}</span></span>`
 }
 
 const sum = (counts: readonly number[]) => counts.reduce((total, count) => total + count, 0)
@@ -194,6 +186,23 @@ export function statusPage(status: Status) {
         line-height: 1.3;
         white-space: pre;
         overflow-wrap: normal;
+      }
+      /* The newest slot blinks with the logo's waves: on, then dark, no easing. */
+      .now {
+        animation: now 2.4s steps(1, end) infinite;
+      }
+      @keyframes now {
+        36% {
+          opacity: 0.15;
+        }
+        70% {
+          opacity: 1;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .now {
+          animation: none;
+        }
       }
       /* On air: the dot breathes, slowly. */
       .live {
@@ -307,6 +316,32 @@ export function statusPage(status: Status) {
       ${status.sources.failing > 0 ? list(status.failing, status.sources.failing, now, true) : ""}
       ${status.sources.stale > 0 ? list(status.stale, status.sources.stale, now, false) : ""}
     </section>
+    <script>
+      // Charts draw themselves once: blocks climb to their height, bars fill dot by dot.
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const levels = "${levels}"
+        document.querySelectorAll(".chart").forEach((chart) => {
+          chart.querySelectorAll(".rise").forEach((cell, index) => {
+            const top = Number(cell.dataset.level)
+            cell.textContent = levels[0]
+            for (let step = 1; step <= top; step++)
+              setTimeout(() => (cell.textContent = levels[step]), index * 25 + step * 60)
+          })
+          chart.querySelectorAll(".fill").forEach((fill) => {
+            const [on, off] = fill.children
+            const filled = on.textContent.length
+            const width = filled + off.textContent.length
+            on.textContent = ""
+            off.textContent = "·".repeat(width)
+            for (let dot = 1; dot <= filled; dot++)
+              setTimeout(() => {
+                on.textContent = "•".repeat(dot)
+                off.textContent = "·".repeat(width - dot)
+              }, dot * 45)
+          })
+        })
+      }
+    </script>
   </body>
 </html>
 `

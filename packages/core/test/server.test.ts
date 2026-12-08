@@ -16,9 +16,8 @@ import * as Effectful from "../src/effect/index.ts"
 import { item } from "./fixtures.ts"
 
 /** A provider written as plain async functions, the way someone without Effect would. */
-function asyncProvider() {
-  const upstream: Item[] = [item("a", 1)]
-  const state = { upstream, fetches: 0, limited: false }
+function asyncProvider(feed: readonly Item[] = [item("a", 1)]) {
+  const state = { upstream: [...feed], fetches: 0, limited: false }
   const plugin = Plugin.define({
     id: "test",
     providers: [
@@ -47,8 +46,8 @@ function asyncProvider() {
   return { state, plugin }
 }
 
-function setup() {
-  const { state, plugin } = asyncProvider()
+function setup(options: Server.Options = {}, feed?: readonly Item[]) {
+  const { state, plugin } = asyncProvider(feed)
   let now = 0
   const engine = Engine.create({
     store: Store.memory(),
@@ -60,7 +59,11 @@ function setup() {
       Format.json(),
     ],
   })
-  const handler = Server.handler(engine, { basePath: "/rss", refreshAfter: 1000 })
+  const handler = Server.handler(engine, {
+    basePath: "/rss",
+    refreshAfter: 1000,
+    ...options,
+  })
   const get = (path: string, headers: Record<string, string> = {}) =>
     handler(new Request(`https://example.com${path}`, { headers }))
   return { state, engine, handler, get, tick: (ms: number) => (now += ms) }
@@ -143,6 +146,64 @@ test("Promise plugins read URLs through the engine's fetch, and stores can be as
     ["https://pages.example/home"],
     true,
   ])
+})
+
+test("Filters stay off until the handler enables them", async () => {
+  const { get } = setup({}, [item("a", 1), item("b", 2)])
+  const ignored = await get("/rss/test/one/feed.json?limit=1")
+  expect((await ignored.json()).items).toHaveLength(2)
+})
+
+test("With filters on, readers adjust a feed with query parameters", async () => {
+  const { get } = setup({ filters: true }, [
+    item("a", 1, { title: "Cat videos" }),
+    item("b", 2, { title: "Dog videos", description: "with a CAT cameo" }),
+    item("c", 3, { title: "Bird videos" }),
+  ])
+  const keys = async (path: string) => {
+    const response = await get(path)
+    expect(response.status).toBe(200)
+    return (await response.json()).items.map((entry: { id: string }) => entry.id)
+  }
+  expect(await keys("/rss/test/one/feed.json")).toEqual(["c", "b", "a"])
+  expect(await keys("/rss/test/one/feed.json?include=cat")).toEqual(["b", "a"])
+  expect(await keys("/rss/test/one/feed.json?exclude=Cat")).toEqual(["c"])
+  expect(await keys("/rss/test/one/feed.json?include=videos&exclude=dog")).toEqual(["c", "a"])
+  expect(await keys("/rss/test/one/feed.json?limit=2")).toEqual(["c", "b"])
+  expect(await keys("/rss/test/one/feed.json?limit=100")).toEqual(["c", "b", "a"])
+  expect(await keys("/rss/test/one/feed.json?limit=2&unknown=1")).toEqual(["c", "b"])
+})
+
+test("Filtered feeds have their own ETags and self links, and refuse a bad limit", async () => {
+  const { get } = setup({ filters: true }, [item("a", 1), item("b", 2)])
+  const unfiltered = await get("/rss/test/one/feed.json")
+  const limited = await get("/rss/test/one/feed.json?limit=1")
+  expect(limited.headers.get("etag")).not.toBe(unfiltered.headers.get("etag"))
+  expect((await limited.clone().json()).feed_url).toBe(
+    "https://example.com/rss/test/one/feed.json?limit=1",
+  )
+  expect((await limited.clone().json()).items).toHaveLength(1)
+  const combined = await get("/rss/test/one/feed.json?limit=1&include=b")
+  expect((await combined.json()).feed_url).toBe(
+    "https://example.com/rss/test/one/feed.json?include=b&limit=1",
+  )
+  const again = await get("/rss/test/one/feed.json?limit=1", {
+    "if-none-match": limited.headers.get("etag") ?? "",
+  })
+  expect(again.status).toBe(304)
+  expect((await get("/rss/test/one/feed.json?limit=zero")).status).toBe(400)
+  expect((await get("/rss/test/one/feed.json?limit=0")).status).toBe(400)
+})
+
+test("?limit is capped by the format's own limit", async () => {
+  const { plugin } = asyncProvider([item("a", 1), item("b", 2), item("c", 3)])
+  const engine = Engine.create({
+    store: Store.memory(),
+    plugins: [plugin, Format.json({ limit: 2 })],
+  })
+  const handler = Server.handler(engine, { filters: true })
+  const response = await handler(new Request("https://example.com/test/one/feed.json?limit=10"))
+  expect((await response.json()).items.map((entry: { id: string }) => entry.id)).toEqual(["c", "b"])
 })
 
 test("The Effect handler returns Effects of responses", async () => {

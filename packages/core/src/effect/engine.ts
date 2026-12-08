@@ -4,4 +4,5 @@ export {
   type Engine,
   type EngineOptions as Options,
   type OpenOptions,
+  type RenderOptions,
 } from "../engine.ts"

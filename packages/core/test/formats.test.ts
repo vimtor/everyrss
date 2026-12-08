@@ -91,8 +91,8 @@ test("calendar.ics gives every item an event that starts when it published", () 
   expect(withPrefix(body, "X-WR-CALNAME:")).toEqual(["A & B"])
   expect(withPrefix(body, "UID:")).toEqual(["youtube:new@everyrss", "youtube:old@everyrss"])
   expect(withPrefix(body, "DTSTART:")).toEqual(["20261102T000000Z", "20261101T000000Z"])
-  // No duration, so an hour long.
-  expect(withPrefix(body, "DTEND:")).toEqual(["20261102T010000Z", "20261101T010000Z"])
+  // The newer item lasts its duration; the older has none, so it's an hour long.
+  expect(withPrefix(body, "DTEND:")).toEqual(["20261102T010203Z", "20261101T010000Z"])
   expect(withPrefix(body, "DTSTAMP:")).toEqual(["20261102T000000Z", "20261102T000000Z"])
   expect(withPrefix(body, "SUMMARY:")).toEqual(["Ends with ]]> & <b>", "youtube:old"])
   expect(withPrefix(body, "URL:")).toEqual([

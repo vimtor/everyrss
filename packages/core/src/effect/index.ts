@@ -13,6 +13,7 @@ export * as Server from "./server.ts"
 export * as Spotify from "../api/spotify.ts"
 export * as Step from "./step.ts"
 export * as Store from "./store.ts"
+export * as Twitch from "../api/twitch.ts"
 export * as YouTube from "../api/youtube.ts"
 export {
   InvalidInput,

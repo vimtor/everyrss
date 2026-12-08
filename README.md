@@ -1,8 +1,9 @@
 # everyrss
 
-Build RSS, Atom and JSON feeds from YouTube channels, Spotify shows and anything else you write a
-plugin for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com) is a free
-public instance built with it, and [its code](packages/web) is one example of what you can make.
+Build RSS, Atom and JSON feeds from YouTube channels, Spotify shows, Twitch channels and anything
+else you write a plugin for: one source per feed, or your own mix. [everyrss.com](https://everyrss.com)
+is a free public instance built with it, and [its code](packages/web) is one example of what you can
+make.
 
 ## everyrss.com
 
@@ -15,11 +16,12 @@ Free, with no accounts. Paste the address into any feed reader, podcast app or r
 
 ### Feeds
 
-| Address                            | What it is                                                                                               |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                              |
-| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                             |
-| `/{link}` or `/?url={link}`        | Redirects any YouTube or Spotify link to its feed: videos, `youtu.be`, episodes, `/c/` and `/user/` URLs |
+| Address                            | What it is                                                                                                       |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `/youtube/{@handle or channel ID}` | A channel's long-form videos, without Shorts or livestreams                                                      |
+| `/spotify/{show ID}`               | A show's latest episodes, linking to Spotify                                                                     |
+| `/twitch/{login}`                  | A streamer's past broadcasts, when the instance has Twitch credentials                                           |
+| `/{link}` or `/?url={link}`        | Redirects any YouTube, Spotify or Twitch link to its feed: videos, `youtu.be`, episodes, `/c/` and `/user/` URLs |
 
 Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
 
@@ -82,8 +84,9 @@ npx everyrss youtube.com/@veritasium youtube.com/@3blue1brown --title Science   
 ```
 
 `bunx everyrss` works too. It runs everything locally and prints the feed. Spotify needs `SPOTIFY_CLIENT_ID`
-and `SPOTIFY_CLIENT_SECRET` from a [Spotify app](https://developer.spotify.com/dashboard). With
-`YOUTUBE_API_KEY` set, YouTube falls back to its API when the public feeds fail.
+and `SPOTIFY_CLIENT_SECRET` from a [Spotify app](https://developer.spotify.com/dashboard). Twitch needs
+`TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` from a [Twitch app](https://dev.twitch.tv/console/apps).
+With `YOUTUBE_API_KEY` set, YouTube falls back to its API when the public feeds fail.
 
 ## Build your own feeds
 
@@ -92,13 +95,14 @@ npm install everyrss
 ```
 
 ```ts
-import { Engine, Feed, Format, Spotify, Step, Store, YouTube } from "everyrss"
+import { Engine, Feed, Format, Spotify, Step, Store, Twitch, YouTube } from "everyrss"
 
 const engine = Engine.create({
   store: Store.memory(),
   plugins: [
     YouTube.rss(),
     Spotify.api({ clientId, clientSecret }),
+    Twitch.api({ clientId: twitchId, clientSecret: twitchSecret }),
     YouTube.hideShorts(),
     Step.filter((item) => !item.title.includes("#ad")),
     Feed.define({
@@ -134,6 +138,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Feed`     | `define`, for your own feeds of several sources                                                   |
 | `YouTube`  | `rss`, `dataAPI`, `hideShorts`, `hideLiveStreams`                                                 |
 | `Spotify`  | `api`                                                                                             |
+| `Twitch`   | `api`                                                                                             |
 | `Format`   | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                     |
 | `Step`     | `filter`, `language`, `duration`, `transform`, `transformFeed`, `dedupe`, `define`, `defineFeed`  |
 | `Backend`  | `fallback`, `loadBalancer`                                                                        |
@@ -194,6 +199,14 @@ videos only.
 app's client credentials. `market` is a two-letter country code for catalog availability, `US` by
 default. Show and episode links both work. Unchanged shows cost nothing to refresh: Spotify answers
 with `304 Not Modified` by ETag.
+
+### Twitch
+
+`Twitch.api({ clientId, clientSecret, include })` reads channels through the Twitch Helix API, with
+an app's client credentials. It lists a channel's past broadcasts; pass `include` with
+`["highlights", "clips"]` to also fetch highlights and clips. Both `twitch.tv/{login}` and
+`twitch.tv/{login}/videos` work. everyrss.com serves `/twitch/{login}` when `TWITCH_CLIENT_ID`
+and `TWITCH_CLIENT_SECRET` are set.
 
 ### Formats
 
@@ -421,7 +434,7 @@ import { Engine, Server, Step, Store, YouTube } from "everyrss/effect"
 - `Step`, `Provider` and `Plugin` take Effect callbacks; `Store` is the Effect store interface.
 - `Http.fetch()` builds the HTTP client an Effect engine can take.
 
-`YouTube`, `Spotify`, `Format`, `Feed` and `Backend` are the same in both.
+`YouTube`, `Spotify`, `Twitch`, `Format`, `Feed` and `Backend` are the same in both.
 
 ## everyrss.com's code
 

@@ -5,6 +5,7 @@ import {
   Format,
   RateLimited,
   Spotify,
+  Twitch,
   Unavailable,
   YouTube,
 } from "everyrss/effect"
@@ -20,6 +21,8 @@ import landing from "./landing.html"
 type Bindings = Env & {
   readonly SPOTIFY_CLIENT_ID?: string
   readonly SPOTIFY_CLIENT_SECRET?: string
+  readonly TWITCH_CLIENT_ID?: string
+  readonly TWITCH_CLIENT_SECRET?: string
   readonly YOUTUBE_API_KEY?: string
 }
 
@@ -62,6 +65,14 @@ function setup(env: Bindings) {
               clientId: env.SPOTIFY_CLIENT_ID,
               clientSecret: env.SPOTIFY_CLIENT_SECRET,
               market: env.SPOTIFY_MARKET,
+            }),
+          ]
+        : []),
+      ...(env.TWITCH_CLIENT_ID && env.TWITCH_CLIENT_SECRET
+        ? [
+            Twitch.api({
+              clientId: env.TWITCH_CLIENT_ID,
+              clientSecret: env.TWITCH_CLIENT_SECRET,
             }),
           ]
         : []),
@@ -222,7 +233,7 @@ async function locate(request: Request, env: Bindings, link: string) {
 
 // everyrss.com/https://www.youtube.com/@3blue1brown, and the same without the scheme.
 const prefixed =
-  /^\/(?:https?:\/\/?|(?:www\.|m\.|music\.)?youtube\.com\/|youtu\.be\/|open\.spotify\.com\/)/
+  /^\/(?:https?:\/\/?|(?:www\.|m\.|music\.)?youtube\.com\/|youtu\.be\/|open\.spotify\.com\/|(?:www\.|m\.)?twitch\.tv\/)/
 
 const immutable = "public, max-age=31536000, immutable"
 const daily = "public, max-age=86400"
@@ -305,7 +316,10 @@ function log(request: Request, response: Response) {
   const url = new URL(request.url)
   const agent = request.headers.get("user-agent") ?? ""
   const segments = url.pathname.slice(1).split("/")
-  const provider = segments[0] === "youtube" || segments[0] === "spotify" ? segments[0] : undefined
+  const provider =
+    segments[0] === "youtube" || segments[0] === "spotify" || segments[0] === "twitch"
+      ? segments[0]
+      : undefined
   const subscribers = /(\d+)\s+(?:subscribers|readers)/i.exec(agent)?.[1]
   write({
     event: kind(url, provider),

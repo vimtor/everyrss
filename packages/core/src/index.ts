@@ -8,6 +8,7 @@ export * as Server from "./api/server.ts"
 export * as Spotify from "./api/spotify.ts"
 export * as Step from "./api/step.ts"
 export * as Store from "./api/store.ts"
+export * as Twitch from "./api/twitch.ts"
 export * as YouTube from "./api/youtube.ts"
 export {
   InvalidInput,

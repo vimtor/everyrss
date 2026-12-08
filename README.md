@@ -257,6 +257,33 @@ requests. Return `notModified: true` when upstream says nothing changed, `remove
 confirmed are gone, and `validators` to keep for next time. `Plugin.define({ id, providers, steps,
 feedSteps, formats, feeds })` bundles several of these into one plugin.
 
+#### Testing a provider
+
+`everyrss/testing` answers a provider's HTTP from routes, so tests run without the network:
+
+```ts
+import { Format } from "everyrss"
+import { reply, testEngine } from "everyrss/testing"
+
+const engine = testEngine({
+  plugins: [myProvider, Format.rss()], // the plugin from above
+  routes: [
+    [/example\.com\/news$/, reply("<html>…</html>")],
+    [/example\.com\/missing$/, reply("", 404)],
+  ],
+})
+
+const source = await engine.open("articles", "news")
+const { body } = await engine.render(source, "rss.xml", "https://example.com/articles/news.xml")
+expect(engine.requests).toEqual(["GET https://example.com/news"])
+```
+
+A route is a URL prefix or RegExp and what it answers, or a function that returns a reply or
+`undefined` to try the next one; requests that no route answers get a 404. `testEngine()` returns the
+Promise engine with `requests`, `store`, `http` and `fetch` added. `fakeHttp(routes)` takes the
+same routes and returns `{ http, fetch, requests }`, for an Effect engine's `http` or a Promise
+engine's `fetch`.
+
 ### Effect
 
 Everything above uses Promises, so you don't need Effect to use everyrss. The engine is written with

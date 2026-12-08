@@ -7,7 +7,7 @@ import {
   RateLimited,
   Server,
   Spotify,
-  Step,
+  Transform,
   Twitch,
   Unavailable,
   YouTube,
@@ -103,7 +103,7 @@ function setup(env: Bindings) {
       // them once they have, which hideLiveStreams() would hide as replays.
       YouTube.hideUpcoming(),
       // "0:00 Intro" lines in descriptions and show notes become chapters podcast apps show.
-      Step.chapters(),
+      Transform.chapters(),
       Format.rss(),
       Format.json(),
       Format.markdown(),

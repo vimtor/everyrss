@@ -1,5 +1,5 @@
 import { Hono } from "hono"
-import { Engine, Feed, Format, Server, Step, Store, YouTube } from "everyrss"
+import { Engine, Feed, Filter, Format, Server, Store, YouTube } from "everyrss"
 
 const engine = Engine.create({
   store: Store.memory(),
@@ -12,7 +12,7 @@ const engine = Engine.create({
       description: "Veritasium, 3Blue1Brown and Kurzgesagt in one feed",
       sources: ["youtube/veritasium", "youtube/3blue1brown", "https://www.youtube.com/@kurzgesagt"],
       // Steps for this feed only, after each channel's own.
-      steps: [Step.filter((item) => !/\b(live|premiere)\b/i.test(item.title))],
+      steps: [Filter.items((item) => !/\b(live|premiere)\b/i.test(item.title))],
       limit: 30,
     }),
     Format.rss(),

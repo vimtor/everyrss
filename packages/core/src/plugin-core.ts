@@ -147,7 +147,7 @@ export interface StepOptions {
   readonly appliesTo?: (source: Source) => boolean
 }
 
-/** A plugin with one step, for `filter()` and `transform()` in both flavours. */
+/** A plugin with one step, for `Filter.items()` and `Transform.items()` in both flavours. */
 export function stepPlugin(name: string, options: StepOptions, apply: Step["apply"]): Plugin {
   let definition: Step = { id: name, apply }
   if (options.version !== undefined) definition = { ...definition, version: options.version }
@@ -156,7 +156,7 @@ export function stepPlugin(name: string, options: StepOptions, apply: Step["appl
   return { id: options.id ?? name, steps: [definition] }
 }
 
-/** A plugin with one feed step, for `transformFeed()` in both flavours. */
+/** A plugin with one feed step, for `Transform.feed()` in both flavours. */
 export const feedStepPlugin = (
   options: { readonly id?: string },
   apply: FeedStep["apply"],

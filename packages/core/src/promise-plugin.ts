@@ -129,7 +129,7 @@ export const transform = (
     call(`Step ${options.id ?? "transform"}`, () => callback(item, source)),
   )
 
-/** Replace a whole feed's items at once, such as to dedupe, reorder or cap them. */
+/** Replace a whole feed's items at once, such as to reorder or cap them. */
 export const transformFeed = (
   callback: (items: readonly Item[], sources: readonly Source[]) => MaybePromise<readonly Item[]>,
   options: { readonly id?: string } = {},

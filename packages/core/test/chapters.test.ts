@@ -5,7 +5,7 @@ import { applePodcasts } from "../src/apple.ts"
 import { chapters, normalPlayTime, parseChapters, parseNormalPlayTime } from "../src/chapters.ts"
 import { createEngine } from "../src/engine.ts"
 import { atom, json, markdown, matter, rss } from "../src/formats.ts"
-import { Step } from "../src/index.ts"
+import { Transform } from "../src/index.ts"
 import * as Effectful from "../src/effect/index.ts"
 import type { Feed, Item } from "../src/schema.ts"
 import { memoryStore } from "../src/store-core.ts"
@@ -144,8 +144,8 @@ test("Malformed chapters are left out of every format", () => {
   expect(markdown().formats[0].render(feed(broken))).not.toContain("Chapters:")
 })
 
-test("Step.chapters() reads chapters from descriptions, keeping chapters an item has", async () => {
-  expect(Step.chapters).toBe(Effectful.Step.chapters)
+test("Transform.chapters() reads chapters from descriptions, keeping chapters an item has", async () => {
+  expect(Transform.chapters).toBe(Effectful.Transform.chapters)
   const upstream = [
     item("described", 3, { description: notes }),
     item("kept", 2, { description: notes, metadata: { chapters: [{ start: 0, title: "Own" }] } }),

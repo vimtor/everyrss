@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { Effect } from "effect"
 import { dedupe } from "../src/dedupe.ts"
-import type { DedupeOptions } from "../src/dedupe.ts"
+import type { DuplicatesOptions } from "../src/dedupe.ts"
 import * as effectEntry from "../src/effect/index.ts"
 import { createEngine } from "../src/engine.ts"
 import { InvalidInput } from "../src/errors.ts"
@@ -20,7 +20,7 @@ const context: PluginContext = {
   now: Effect.succeed(0),
 }
 
-const deduped = async (items: readonly Item[], options: DedupeOptions = {}) => {
+const deduped = async (items: readonly Item[], options: DuplicatesOptions = {}) => {
   const step = dedupe(options).feedSteps?.[0]
   if (!step) throw new Error("dedupe() has no feed step")
   return (await Effect.runPromise(step.apply(items, [], context))).map((entry) => entry.key)
@@ -145,9 +145,9 @@ test("dedupe() leaves an empty feed empty", async () => {
   expect(await deduped([])).toEqual([])
 })
 
-test("Step.dedupe() is the same from both entry points", () => {
-  expect(promiseEntry.Step.dedupe).toBe(effectEntry.Step.dedupe)
-  expect(promiseEntry.Step.dedupe().feedSteps?.[0]?.id).toBe("dedupe")
+test("Filter.duplicates() is the same from both entry points", () => {
+  expect(promiseEntry.Filter.duplicates).toBe(effectEntry.Filter.duplicates)
+  expect(promiseEntry.Filter.duplicates().feedSteps?.[0]?.id).toBe("dedupe")
 })
 
 test("A custom feed's dedupe step runs on the merged items, not each source's own feed", async () => {

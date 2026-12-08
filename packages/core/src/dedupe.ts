@@ -4,7 +4,7 @@ import type { Plugin } from "./plugin-core.ts"
 import { toEnclosure } from "./schema.ts"
 import type { Item } from "./schema.ts"
 
-export interface DedupeOptions {
+export interface DuplicatesOptions {
   /** Milliseconds two items' publish dates can differ and still count as one. Default: 3 days. */
   readonly window?: number
   /** Provider ids to keep an item from when several have it, most preferred first. */
@@ -115,7 +115,7 @@ const providerOf = (item: Item) => {
  * `window` (3 days by default). Keeps the earliest published copy, unless `prefer` names a
  * provider. It's a feed step, so it runs on a custom feed's merged items.
  */
-export const dedupe = (options: DedupeOptions = {}): Plugin => {
+export const dedupe = (options: DuplicatesOptions = {}): Plugin => {
   const window = options.window ?? 3 * day
   if (!Number.isFinite(window) || window < 0)
     throw new InvalidInput({ message: "dedupe() needs a window of 0 or more milliseconds" })

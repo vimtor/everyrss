@@ -30,7 +30,7 @@ const EnclosureLength = Schema.Union([
 ])
 
 /** The audio or video file an item carries under `item.metadata.enclosure`, such as a podcast
- * episode's, for formats with enclosures and `Step.dedupe()`. */
+ * episode's, for formats with enclosures and `Filter.duplicates()`. */
 export const Enclosure = Schema.Struct({
   url: Schema.NonEmptyString,
   /** A MIME type, such as `audio/mpeg`. */
@@ -66,8 +66,8 @@ export const Chapter = Schema.Struct({
 })
 export type Chapter = typeof Chapter.Type
 
-/** An item's chapters, as `Step.chapters()` or a provider puts them under `item.metadata.chapters`,
- * or none when there are none or they aren't chapters. */
+/** An item's chapters, as `Transform.chapters()` or a provider puts them under
+ * `item.metadata.chapters`, or none when there are none or they aren't chapters. */
 export function toChapters(value: unknown): readonly Chapter[] {
   const found = Schema.decodeUnknownOption(Schema.Array(Chapter))(value)
   return Option.getOrElse(found, () => [])

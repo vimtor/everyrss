@@ -3,7 +3,7 @@ import { Effect } from "effect"
 import { createEngine } from "../src/engine.ts"
 import { InvalidInput } from "../src/errors.ts"
 import { rss } from "../src/formats.ts"
-import { Step } from "../src/index.ts"
+import { Filter } from "../src/index.ts"
 import * as Effectful from "../src/effect/index.ts"
 import { definePlugin } from "../src/plugin-core.ts"
 import type { Provider } from "../src/plugin-core.ts"
@@ -44,56 +44,61 @@ const items = [
   item("unknown", 1, { duration: null }),
 ]
 
-test("Step.duration() drops items outside the range and keeps items with no duration", async () => {
-  expect(await keys(items, Step.duration({ min: "1m", max: "1h" }))).toEqual([
+test("Filter.duration() drops items outside the range and keeps items with no duration", async () => {
+  expect(await keys(items, Filter.duration({ min: "1m", max: "1h" }))).toEqual([
     "min",
     "edge",
     "unknown",
   ])
-  expect(await keys(items, Step.duration({ min: 60 }))).toEqual(["min", "edge", "long", "unknown"])
-  expect(await keys(items, Step.duration({ max: 60 }))).toEqual(["short", "min", "unknown"])
+  expect(await keys(items, Filter.duration({ min: 60 }))).toEqual([
+    "min",
+    "edge",
+    "long",
+    "unknown",
+  ])
+  expect(await keys(items, Filter.duration({ max: 60 }))).toEqual(["short", "min", "unknown"])
 })
 
-test("Step.duration() takes seconds or strings like 90s, 10m and 1h30m, inclusively", async () => {
-  expect(await keys(items, Step.duration({ min: "1h2m3s" }))).toEqual(["long", "unknown"])
-  expect(await keys(items, Step.duration({ min: "90s", max: "2h" }))).toEqual([
+test("Filter.duration() takes seconds or strings like 90s, 10m and 1h30m, inclusively", async () => {
+  expect(await keys(items, Filter.duration({ min: "1h2m3s" }))).toEqual(["long", "unknown"])
+  expect(await keys(items, Filter.duration({ min: "90s", max: "2h" }))).toEqual([
     "edge",
     "long",
     "unknown",
   ])
-  expect(await keys(items, Step.duration({ min: "90", max: "7200" }))).toEqual([
+  expect(await keys(items, Filter.duration({ min: "90", max: "7200" }))).toEqual([
     "edge",
     "long",
     "unknown",
   ])
-  expect(await keys(items, Step.duration({ min: 90, max: 7200 }))).toEqual([
+  expect(await keys(items, Filter.duration({ min: 90, max: 7200 }))).toEqual([
     "edge",
     "long",
     "unknown",
   ])
 })
 
-test("Step.duration() keeps items whose provider reports no number as a duration", async () => {
+test("Filter.duration() keeps items whose provider reports no number as a duration", async () => {
   // A plugin written in plain JavaScript may leave the field out instead of setting it to null.
   const missing = { ...item("missing", 2) }
   Reflect.deleteProperty(missing, "duration")
   expect(
     await keys(
       [item("nan", 3, { duration: Number.NaN }), missing as Item, items[0] as Item],
-      Step.duration({ min: "1m" }),
+      Filter.duration({ min: "1m" }),
     ),
   ).toEqual(["nan", "missing"])
 })
 
-test("Step.duration() refuses options that can't mean anything", () => {
-  expect(() => Step.duration()).toThrow(InvalidInput)
-  expect(() => Step.duration({})).toThrow(InvalidInput)
-  expect(() => Step.duration({ min: "10 minutes" })).toThrow(InvalidInput)
-  expect(() => Step.duration({ min: -1 })).toThrow(InvalidInput)
-  expect(() => Step.duration({ max: `${"9".repeat(20)}h` })).toThrow(InvalidInput)
-  expect(() => Step.duration({ min: "2h", max: "1h" })).toThrow(InvalidInput)
+test("Filter.duration() refuses options that can't mean anything", () => {
+  expect(() => Filter.duration()).toThrow(InvalidInput)
+  expect(() => Filter.duration({})).toThrow(InvalidInput)
+  expect(() => Filter.duration({ min: "10 minutes" })).toThrow(InvalidInput)
+  expect(() => Filter.duration({ min: -1 })).toThrow(InvalidInput)
+  expect(() => Filter.duration({ max: `${"9".repeat(20)}h` })).toThrow(InvalidInput)
+  expect(() => Filter.duration({ min: "2h", max: "1h" })).toThrow(InvalidInput)
 })
 
-test("Step.duration() is the same in both entry points", () => {
-  expect(Effectful.Step.duration).toBe(Step.duration)
+test("Filter.duration() is the same in both entry points", () => {
+  expect(Effectful.Filter.duration).toBe(Filter.duration)
 })

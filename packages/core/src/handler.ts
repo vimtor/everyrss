@@ -10,7 +10,7 @@ export interface HandlerOptions {
   /** How long readers and CDNs may cache a feed, in seconds. Default: 900. */
   readonly maxAge?: number
   /**
-   * Let readers adjust a feed with query parameters, such as `?include=`, `?exclude=` and
+   * Let readers adjust a feed with query parameters, such as `?include=`, `?since=` and
    * `?limit=`. Unknown parameters are ignored. Default: off.
    */
   readonly filters?: boolean

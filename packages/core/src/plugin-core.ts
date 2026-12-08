@@ -163,7 +163,7 @@ export const feedStepPlugin = (
 export const keepIf = (id: string, keep: (item: Item, source: Source) => boolean): Plugin =>
   stepPlugin("filter", { id }, (item, source) => Effect.succeed(keep(item, source) ? item : null))
 
-/** Seconds, or a string such as `"90"`, `"90s"`, `"10m"` or `"1h30m"`. */
+/** Seconds, or a string such as `"90"`, `"90s"`, `"10m"`, `"1h30m"` or `"7d"`. */
 export type DurationSpan = number | string
 
 export interface DurationOptions {
@@ -177,15 +177,15 @@ export interface DurationOptions {
   readonly appliesTo?: (source: Source) => boolean
 }
 
-const seconds = { s: 1, m: 60, h: 3_600 } as const
+const seconds = { s: 1, m: 60, h: 3_600, d: 86_400, w: 604_800 } as const
 
-/** The seconds in a string such as `"90"`, `"90s"`, `"10m"` or `"1h30m"`, or undefined when it
- * isn't one or is too long to count in milliseconds. */
+/** The seconds in a string such as `"90"`, `"90s"`, `"10m"`, `"1h30m"`, `"7d"` or `"2w"`, or
+ * undefined when it isn't one or is too long to count in milliseconds. */
 export const parseSpan = (value: string): number | undefined => {
   const trimmed = value.trim().toLowerCase()
   const parts = /^\d+$/.test(trimmed)
     ? [[trimmed, trimmed, "s"]]
-    : [...trimmed.matchAll(/(\d+)([hms])/g)]
+    : [...trimmed.matchAll(/(\d+)([wdhms])/g)]
   if (parts.length === 0 || parts.map((part) => part[0]).join("") !== trimmed) return undefined
   const total = parts.reduce(
     (sum, [, amount, unit]) => sum + Number(amount) * seconds[unit as keyof typeof seconds],

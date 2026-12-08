@@ -13,12 +13,14 @@ Options:
   --exclude <words>  Drop the items whose title or description has any of the words
   --min <duration>   Keep the items at least this long, like 10m
   --max <duration>   Keep the items at most this long, like 1h
-  --limit <n>        The newest n items
+  --since <span>     Keep the items published within this span, like 12h, 7d or 2w
+  --order <order>    newest (default) or oldest, for the oldest items the feed holds first
+  --limit <n>        The first n items: the newest, or the oldest with --order oldest
   --server <url>     The everyrss server to ask. Default: EVERYRSS_URL, or ${defaultServer}
   -h, --help         Show this help
 `
 
-const filters = ["include", "exclude", "min", "max", "limit"] as const
+const filters = ["include", "exclude", "min", "max", "since", "order", "limit"] as const
 
 type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
@@ -81,6 +83,8 @@ export async function main(
         exclude: { type: "string" },
         min: { type: "string" },
         max: { type: "string" },
+        since: { type: "string" },
+        order: { type: "string" },
         limit: { type: "string" },
         server: { type: "string" },
         help: { type: "boolean", short: "h", default: false },

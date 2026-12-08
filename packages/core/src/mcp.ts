@@ -180,7 +180,7 @@ const tools: readonly Tool[] = [
   },
   {
     name: "read_feed",
-    description: `Read the latest items of a feed as compact JSON: title, link, date, description and duration when known. Takes the same filters as a feed's address. Returns the newest ${defaultLimit} unless limit says otherwise, and at most ${maxLimit}.`,
+    description: `Read the latest items of a feed as compact JSON: title, link, date, description and duration when known. Takes the same filters as a feed's address. Returns the newest ${defaultLimit}, or the oldest with order=oldest, unless limit says otherwise, and at most ${maxLimit}.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -192,7 +192,11 @@ const tools: readonly Tool[] = [
         ...Object.fromEntries(
           filters.map((filter) => [
             filter.name,
-            { type: filter.type ?? "string", description: filter.description },
+            {
+              type: filter.type ?? "string",
+              description: filter.description,
+              ...(filter.values === undefined ? {} : { enum: filter.values }),
+            },
           ]),
         ),
       },

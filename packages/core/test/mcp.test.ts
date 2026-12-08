@@ -115,7 +115,7 @@ test("read_feed takes every URL filter as an argument, with its description", as
     list!.result as {
       tools: {
         name: string
-        inputSchema: { properties: Record<string, { description: string }> }
+        inputSchema: { properties: Record<string, { description: string; enum?: string[] }> }
       }[]
     }
   ).tools
@@ -123,6 +123,7 @@ test("read_feed takes every URL filter as an argument, with its description", as
   expect(Object.keys(properties)).toEqual(["link_or_path", ...filters.map((filter) => filter.name)])
   for (const filter of filters)
     expect(properties[filter.name]?.description).toBe(filter.description)
+  expect(properties.order?.enum).toEqual(["newest", "oldest"])
 })
 
 test("find_feed returns the feed path and a URL for every format", async () => {
@@ -173,6 +174,9 @@ test("read_feed filters like a feed's address", async () => {
   expect(await titles({ include: "m1,m2", limit: 3 })).toEqual(["M119", "M118", "M117"])
   expect(await titles({ include: ["m5"], exclude: "m50, m51", limit: "2" })).toEqual(["M59", "M58"])
   expect(await titles({})).toHaveLength(20)
+  // The feed holds the newest 100, so its oldest is M20.
+  expect(await titles({ order: "oldest", limit: 3 })).toEqual(["M20", "M21", "M22"])
+  expect(await titles({ order: "oldest" })).toHaveLength(20)
   const durations = async (args: Record<string, unknown>) =>
     (
       content(await call("read_feed", { link_or_path: "test/one", ...args })).items as {

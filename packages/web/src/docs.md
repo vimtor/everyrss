@@ -138,12 +138,18 @@ examples: [custom-feed](https://github.com/vimtor/everyrss/tree/main/examples/cu
 | `?exclude=word1,word2` | drops the items whose title or description contains any of the words |
 | `?min=10m`             | keeps the items at least 10 minutes long                             |
 | `?max=1h30m`           | keeps the items at most an hour and a half long                      |
-| `?limit=10`            | the newest 10 items, still capped by the format's own limit          |
+| `?since=7d`            | keeps the items published in the last 7 days                         |
+| `?order=oldest`        | the oldest items the feed holds first; `newest` is the default       |
+| `?limit=10`            | the first 10 items, still capped by the format's own limit           |
 
-matching ignores case and is a plain substring. durations are seconds (`90`) or hours, minutes and
-seconds (`90s`, `10m`, `1h30m`), inclusive, and items with no known duration are kept. parameters
-combine in the order above, unknown ones are ignored, and a `min` or `max` that isn't a duration,
-or a `limit` that isn't a positive whole number, is an `InvalidInput` (`400`).
+matching ignores case and is a plain substring. durations and spans are seconds (`90`) or weeks,
+days, hours, minutes and seconds (`90s`, `10m`, `1h30m`, `12h`, `7d`, `2w`), inclusive, and
+items with no known duration are kept. `since` counts back from when the feed is rendered.
+parameters combine in the order above, whatever order the address gives them, so
+`?order=oldest&limit=10` is the oldest 10 items. feeds hold their latest items (50 by default), so
+the oldest is the oldest of those, not a source's first ever. unknown parameters are ignored, and a
+`min`, `max` or `since` that isn't a duration, an `order` other than `newest` or `oldest`, or a
+`limit` that isn't a positive whole number, is an `InvalidInput` (`400`).
 
 ## feed
 
@@ -472,7 +478,8 @@ engine with `requests`, `store`, `http` and `fetch` added. `fakeHttp(routes)` re
 
 `npx everyrss <link>` prints a link's feed from everyrss.com, so it needs no keys. it takes one
 link, `--format` with any format the site serves (`rss.xml` by default), and the
-[filters](#filters) as flags: `--include`, `--exclude`, `--min`, `--max` and `--limit`.
+[filters](#filters) as flags: `--include`, `--exclude`, `--min`, `--max`, `--since`, `--order` and
+`--limit`.
 `--server` or `EVERYRSS_URL` points it at your own instance.
 
 ```sh

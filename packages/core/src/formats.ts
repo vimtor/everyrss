@@ -26,6 +26,12 @@ const summary = (value: string) =>
     ?.trim()
     .slice(0, 500) ?? ""
 
+/** The newest item's date, wherever `?order=` put it, or undefined for an empty feed. */
+const latest = (feed: Feed) =>
+  feed.items.length === 0
+    ? undefined
+    : feed.items.reduce((newest, item) => Math.max(newest, item.publishedAt), -Infinity)
+
 /** Providers say "unknown" with null, but a plugin that leaves the field out must not print NaN. */
 const knownDuration = (duration: Item["duration"]): duration is number =>
   typeof duration === "number" && Number.isFinite(duration)
@@ -41,7 +47,7 @@ const clock = (milliseconds: number) => {
 }
 
 export interface FormatOptions {
-  /** Most items to include, newest first. Default: all the feed has. */
+  /** Most items to include, from the start of the feed: the newest unless `?order=oldest`. Default: all the feed has. */
   readonly limit?: number
 }
 
@@ -77,7 +83,7 @@ function rssItem(item: Item, options: RssOptions) {
 }
 
 function renderRss(feed: Feed, options: RssOptions = {}) {
-  const buildDate = options.buildDate ?? feed.items[0]?.publishedAt ?? 0
+  const buildDate = options.buildDate ?? latest(feed) ?? 0
   const link = text(feed.link)
   return builder.build({
     "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },
@@ -307,7 +313,7 @@ function icalEvent(item: Item, stamp: number) {
 
 function renderIcal(feed: Feed) {
   // A proxy for when the calendar was made, so it only changes with new items and its ETag lasts.
-  const stamp = feed.items[0]?.publishedAt ?? feed.now
+  const stamp = latest(feed) ?? feed.now
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -367,7 +373,7 @@ function atomEntry(item: Item) {
 
 function renderAtom(feed: Feed) {
   // Never the render time, so an unchanged feed renders the same bytes and its ETag lasts.
-  const updated = feed.items[0]?.publishedAt ?? 0
+  const updated = latest(feed) ?? 0
   const author = feed.sources.map((source) => source.name).join(", ") || feed.title
   return builder.build({
     "?xml": { "@_version": "1.0", "@_encoding": "UTF-8" },

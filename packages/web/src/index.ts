@@ -44,6 +44,7 @@ const usage = `everyrss turns YouTube channels and playlists, and podcasts, into
   https://everyrss.com/youtube/3blue1brown/matter.xml   RSS for Matter
   https://everyrss.com/youtube/3blue1brown/atom.xml     Atom
   https://everyrss.com/youtube/3blue1brown?limit=10     the newest 10 items
+  https://everyrss.com/youtube/3blue1brown?since=7d     the items from the last 7 days
   https://everyrss.com/youtube/{playlist ID}            a playlist's videos
   https://everyrss.com/spotify/{show ID}                a show's latest episodes
   https://everyrss.com/apple/{show ID}                  a podcast's latest episodes
@@ -51,6 +52,8 @@ const usage = `everyrss turns YouTube channels and playlists, and podcasts, into
 
 Add ?include=word1,word2 to keep items, ?exclude=word1,word2 to drop them, or both.
 Add ?min=10m or ?max=1h30m to keep items by duration; items with no known duration stay.
+Add ?since=12h, ?since=7d or ?since=2w to keep the items published within that span.
+Add ?order=oldest for the oldest items the feed holds first; with ?limit=10, the oldest 10.
 
 MCP server for assistants: https://everyrss.com/mcp
 

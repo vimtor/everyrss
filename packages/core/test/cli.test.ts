@@ -31,7 +31,7 @@ test("The format and filters go to the feed's URL", async () => {
   const { fetch, requests } = server({
     "https://feeds.example/?url=https%3A%2F%2Fopen.spotify.com%2Fshow%2Fabc": () =>
       Response.json({ path: "spotify/abc" }),
-    "https://feeds.example/spotify/abc/feed.json?include=ai%2Cmath&exclude=ads&min=10m&max=1h&limit=3":
+    "https://feeds.example/spotify/abc/feed.json?include=ai%2Cmath&exclude=ads&min=10m&max=1h&since=7d&order=oldest&limit=3":
       () => new Response("{}\n"),
   })
   const result = await main(
@@ -47,6 +47,10 @@ test("The format and filters go to the feed's URL", async () => {
       "10m",
       "--max",
       "1h",
+      "--since",
+      "7d",
+      "--order",
+      "oldest",
       "--limit",
       "3",
     ],

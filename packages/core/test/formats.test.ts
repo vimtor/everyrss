@@ -39,6 +39,14 @@ const feed: Feed = {
 const renderRss = (input: Feed) => rss().formats[0].render(input)
 const parse = (xml: string) => new XMLParser({ ignoreAttributes: false }).parse(xml).rss.channel
 
+test("Build dates follow the newest item even when ?order=oldest puts it last", () => {
+  const reversed = { ...feed, items: feed.items.toReversed() }
+  expect(parse(renderRss(reversed)).lastBuildDate).toBe("Mon, 02 Nov 2026 00:00:00 GMT")
+  expect(atom().formats[0].render(reversed)).toContain(
+    "<updated>2026-11-02T00:00:00.000Z</updated>",
+  )
+})
+
 test("RSS is valid, escapes upstream text and only changes its build date with new items", () => {
   const xml = renderRss(feed)
   expect(XMLValidator.validate(xml)).toBe(true)

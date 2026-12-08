@@ -62,17 +62,63 @@ test("min and max keep items by duration, inclusively, and keep items with no du
 
 test("min and max refuse anything but a duration that fits", async () => {
   const input = feed(item("cat", 1, { duration: 60_000 }))
-  for (const value of ["", "-1", "1.5", "10 minutes", "m", "1d", "10m1x", "9".repeat(400)]) {
+  for (const value of ["", "-1", "1.5", "10 minutes", "m", "1y", "10m1x", "9".repeat(400)]) {
     await expect(apply(`min=${value}`, input)).rejects.toBeInstanceOf(InvalidInput)
     await expect(apply(`max=${value}`, input)).rejects.toBeInstanceOf(InvalidInput)
   }
   await expect(apply(`min=${"9".repeat(20)}h`, input)).rejects.toBeInstanceOf(InvalidInput)
 })
 
+test("min and max take days and weeks too", async () => {
+  const input = feed(
+    item("day", 2, { duration: 86_400_000 }),
+    item("hour", 1, { duration: 3_600_000 }),
+  )
+  expect(keys(await apply("min=1d", input))).toEqual(["day"])
+  expect(keys(await apply("max=1w", input))).toEqual(["day", "hour"])
+})
+
+const hour = 3_600_000
+const day = 24 * hour
+
+test("since keeps the items published within a span of the feed's time, inclusively", async () => {
+  const now = 100 * day
+  const input = {
+    ...feed(
+      item("hour", now - hour),
+      item("day", now - day),
+      item("week", now - 7 * day),
+      item("month", now - 30 * day),
+    ),
+    now,
+  }
+  expect(keys(await apply("since=12h", input))).toEqual(["hour"])
+  expect(keys(await apply("since=1d", input))).toEqual(["hour", "day"])
+  expect(keys(await apply("since=7d", input))).toEqual(["hour", "day", "week"])
+  expect(keys(await apply("since=1w", input))).toEqual(["hour", "day", "week"])
+  expect(keys(await apply("since=2W", input))).toEqual(["hour", "day", "week"])
+  expect(keys(await apply("since=1w1d&limit=1", input))).toEqual(["hour"])
+  expect(keys(await apply("since=3600", input))).toEqual(["hour"])
+  for (const value of ["", "-1d", "7 days", "d", "1y", "1.5d", `${"9".repeat(20)}w`])
+    await expect(apply(`since=${value}`, input)).rejects.toBeInstanceOf(InvalidInput)
+})
+
+test("order=oldest lists the oldest items first, and limit then keeps the oldest N", async () => {
+  const input = feed(item("c", 3), item("b", 2), item("a", 1))
+  expect(keys(await apply("order=oldest", input))).toEqual(["a", "b", "c"])
+  expect(keys(await apply("order=newest", input))).toEqual(["c", "b", "a"])
+  expect(keys(await apply("order=Oldest&limit=2", input))).toEqual(["a", "b"])
+  // Parameters apply in a fixed order, so where limit sits in the address doesn't matter.
+  expect(keys(await apply("limit=2&order=oldest", input))).toEqual(["a", "b"])
+  expect(keys(await apply("limit=2", input))).toEqual(["c", "b"])
+  for (const value of ["", "random", "asc"])
+    await expect(apply(`order=${value}`, input)).rejects.toBeInstanceOf(InvalidInput)
+})
+
 test("Unknown parameters are ignored and the known ones round-trip for the self link", async () => {
   const query = await Effect.runPromise(
-    read(new URLSearchParams("foo=x&limit=2&max=1h&include=a,b&min=90")),
+    read(new URLSearchParams("foo=x&limit=2&order=oldest&max=1h&since=7d&include=a,b&min=90")),
   )
-  expect(query.search).toBe("?include=a%2Cb&min=90&max=1h&limit=2")
+  expect(query.search).toBe("?include=a%2Cb&min=90&max=1h&since=7d&order=oldest&limit=2")
   expect((await Effect.runPromise(read(new URLSearchParams("")))).search).toBe("")
 })

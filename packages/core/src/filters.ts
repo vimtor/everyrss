@@ -14,6 +14,8 @@ export interface Filter {
   readonly description: string
   /** The JSON type tools take its value as. Default: string. */
   readonly type?: "string" | "integer"
+  /** The only values it takes, when it takes a few words. */
+  readonly values?: readonly string[]
   /** Reads its value. Fail with `InvalidInput` to refuse the request. */
   parse(value: string): Effect.Effect<Apply, InvalidInput>
 }
@@ -93,12 +95,54 @@ const max: Filter = {
     ),
 }
 
+/** Keeps the items published within a span of the feed's render time. */
+const since: Filter = {
+  name: "since",
+  description:
+    "A span such as 12h, 7d or 2w: keeps the items published within it, counting back from now. Seconds, or numbers with s, m, h, d or w, such as 1w3d.",
+  parse: (value) => {
+    const seconds = parseSpan(value)
+    if (seconds === undefined)
+      return Effect.fail(
+        new InvalidInput({
+          message: `since must be a span such as 12h, 7d or 2w, not "${value}"`,
+        }),
+      )
+    return Effect.succeed((feed: Feed) => {
+      const from = feed.now - seconds * 1000
+      return { ...feed, items: feed.items.filter((item) => item.publishedAt >= from) }
+    })
+  },
+}
+
+const oldestFirst = (a: Item, b: Item) => a.publishedAt - b.publishedAt
+
+/** Puts the oldest items the feed holds first; `newest` is the default and changes nothing. */
+const order: Filter = {
+  name: "order",
+  description:
+    "newest (the default) or oldest: oldest lists the oldest items the feed still holds first, so with limit it keeps the oldest N.",
+  values: ["newest", "oldest"],
+  parse: (value) => {
+    const wanted = value.trim().toLowerCase()
+    if (wanted === "newest") return Effect.succeed((feed: Feed) => feed)
+    if (wanted === "oldest")
+      return Effect.succeed((feed: Feed) => ({
+        ...feed,
+        items: feed.items.toSorted(oldestFirst),
+      }))
+    return Effect.fail(
+      new InvalidInput({ message: `order must be newest or oldest, not "${value}"` }),
+    )
+  },
+}
+
 const Count = Schema.NumberFromString.pipe(Schema.check(Schema.isInt(), Schema.isGreaterThan(0)))
 
-/** Keeps the newest N items, still capped by the format's own limit. */
+/** Keeps the first N items, newest or oldest by `order`, still capped by the format's own limit. */
 const limit: Filter = {
   name: "limit",
-  description: "Keeps the newest N items.",
+  description: "Keeps the first N items: the newest, or the oldest with order=oldest.",
   type: "integer",
   parse: (value) =>
     Schema.decodeEffect(Count)(value).pipe(
@@ -110,8 +154,12 @@ const limit: Filter = {
     ),
 }
 
-/** Every parameter a feed's reader can add to its address. Add one here to support another. */
-export const filters: readonly Filter[] = [include, exclude, min, max, limit]
+/**
+ * Every parameter a feed's reader can add to its address, in the order they apply whatever order
+ * the address gives them, so `limit` counts from the end `order` puts first. Add one here to
+ * support another.
+ */
+export const filters: readonly Filter[] = [include, exclude, min, max, since, order, limit]
 
 /** A request's filters, ready to apply, and how to write them back into a feed's address. */
 export interface Query {

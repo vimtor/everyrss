@@ -16,6 +16,7 @@ import favicon from "../assets/favicon.svg"
 import og from "../assets/og.png"
 import openMonoBold from "../assets/OpenMono-Bold.woff2"
 import openMonoRegular from "../assets/OpenMono-Regular.woff2"
+import { docsMarkdown, docsPage } from "./docs.ts"
 import { hosting } from "./hosting.ts"
 import landing from "./landing.html"
 import { statusJSON, statusPage } from "./status.ts"
@@ -291,6 +292,54 @@ function home(request: Request) {
     : text(usage, 200, headers)
 }
 
+// Unlisted, and kept out of search engines. Served as markdown to programs that ask for it.
+const docsHeaders = {
+  "cache-control": "public, max-age=300",
+  "x-robots-tag": "noindex",
+}
+
+/** Whether an Accept header ranks `text/markdown` above `text/html`. */
+function prefersMarkdown(accept: string | null) {
+  if (accept === null) return false
+  /** The quality a client gives a type, from its most specific matching range. */
+  const quality = (type: string) => {
+    const [group = ""] = type.split("/")
+    let found = { specificity: -1, value: 0 }
+    for (const entry of accept.split(",")) {
+      const [range = "", ...params] = entry.trim().toLowerCase().split(";")
+      const specificity = range === type ? 2 : range === `${group}/*` ? 1 : range === "*/*" ? 0 : -1
+      if (specificity < 0 || specificity < found.specificity) continue
+      const q = params
+        .map((param) => param.trim())
+        .find((param) => param.startsWith("q="))
+        ?.slice(2)
+      const value = q === undefined ? 1 : Number(q)
+      if (specificity > found.specificity || value > found.value)
+        found = { specificity, value: Number.isNaN(value) ? 0 : value }
+    }
+    return found.value
+  }
+  return quality("text/markdown") > quality("text/html")
+}
+
+function docs(request: Request) {
+  if (prefersMarkdown(request.headers.get("accept")))
+    return new Response(docsMarkdown, {
+      headers: {
+        ...docsHeaders,
+        "content-type": "text/markdown; charset=utf-8",
+        vary: "accept",
+      },
+    })
+  return new Response(docsPage, {
+    headers: {
+      ...docsHeaders,
+      "content-type": "text/html; charset=utf-8",
+      vary: "accept",
+    },
+  })
+}
+
 const refresh = (env: Bindings) =>
   Effect.gen(function* () {
     const { database, engine } = instance(env)
@@ -382,6 +431,11 @@ async function route(request: Request, env: Bindings, context: ExecutionContext)
   if (url.pathname === "/health") return text("ok", 200)
   if (url.pathname === "/status" || url.pathname === "/status.json")
     return status(request, env, context, url.pathname === "/status.json")
+  if (url.pathname === "/docs") return docs(request)
+  if (url.pathname === "/docs.md")
+    return new Response(docsMarkdown, {
+      headers: { ...docsHeaders, "content-type": "text/markdown; charset=utf-8" },
+    })
   if (url.pathname === "/") {
     const link = url.searchParams.get("url")
     return link === null ? home(request) : locate(request, env, link)

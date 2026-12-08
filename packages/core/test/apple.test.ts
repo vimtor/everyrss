@@ -51,19 +51,29 @@ const podcast = `<?xml version="1.0" encoding="UTF-8"?>
 
 function fixture() {
   const conditional: (string | undefined)[] = []
-  const state: { shows: Record<string, unknown>[]; etag: string; feed: string } = {
+  const state: {
+    shows: Record<string, unknown>[]
+    etag: string
+    feed: string
+    lookupStatus: number
+    feedStatus: number
+  } = {
     shows: [show],
     etag: "",
     feed: podcast,
+    lookupStatus: 200,
+    feedStatus: 200,
   }
   const { http, requests } = fakeHttp((url, request) => {
     if (url.hostname === "itunes.apple.com") {
       expect(url.searchParams.get("entity")).toBe("podcast")
       expect(url.searchParams.get("id")).toBe(showId)
+      if (state.lookupStatus !== 200) return reply("", state.lookupStatus)
       return reply(JSON.stringify({ resultCount: state.shows.length, results: state.shows }))
     }
     expect(url.href).toBe(feedUrl)
     conditional.push(request.headers["if-none-match"])
+    if (state.feedStatus !== 200) return reply("", state.feedStatus)
     if (state.etag && request.headers["if-none-match"] === state.etag) return reply("", 304)
     return reply(state.feed, 200, state.etag ? { etag: state.etag } : {})
   })
@@ -185,4 +195,21 @@ test("Unchanged feeds come back as 304 through their ETag, and the feed stays as
   const second = await Effect.runPromise(engine.refresh(first))
   expect(conditional).toEqual([undefined, '"v1"'])
   expect(second.feed).toEqual(first.feed)
+})
+
+test("Failing lookups and feeds fail upstream or rate limited, never as a missing show", async () => {
+  const failureOf = async (lookupStatus: number, feedStatus = 200) => {
+    const { state, engine } = fixture()
+    Object.assign(state, { lookupStatus, feedStatus })
+    const result = await Effect.runPromise(Effect.result(engine.open("apple", showId)))
+    return result._tag === "Failure" ? result.failure : undefined
+  }
+  expect(await failureOf(503)).toMatchObject({ _tag: "UpstreamError" })
+  expect(await failureOf(429)).toMatchObject({ _tag: "RateLimited" })
+  // The podcast's own host refusing us is about that show only, so Apple isn't cooled down.
+  for (const status of [403, 404, 429, 503])
+    expect(await failureOf(200, status)).toMatchObject({
+      _tag: "UpstreamError",
+      message: `The podcast's feed returned ${status}`,
+    })
 })

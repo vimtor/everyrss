@@ -205,7 +205,11 @@ export function applePodcasts() {
         etag === undefined ? {} : { "if-none-match": etag },
       )
       if (response.status === 304) return { items: [], notModified: true }
-      if (response.status !== 200) return yield* failure(response, yield* context.now)
+      // The podcast's own host failing or refusing us says nothing about Apple, or other shows.
+      if (response.status !== 200)
+        return yield* new UpstreamError({
+          message: `The podcast's feed returned ${response.status}`,
+        })
       if (XMLValidator.validate(response.text) !== true)
         return yield* new UpstreamError({ message: "The podcast returned an invalid feed" })
       const feed = yield* Schema.decodeUnknownEffect(Rss)(parser.parse(response.text)).pipe(

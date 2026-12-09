@@ -109,6 +109,8 @@
         outline: none;
         line-height: 1.5;
         white-space: pre;
+        /* Three rows, kept before the script draws them, so the page doesn't jump. */
+        min-height: 4.5em;
       }
       #dial .tick {
         color: var(--faint);
@@ -119,7 +121,7 @@
       }
       .rx {
         margin-top: 22px;
-        min-height: 3em;
+        height: 3.2em;
         white-space: pre;
         overflow: hidden;
         text-overflow: ellipsis;

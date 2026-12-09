@@ -2,6 +2,12 @@
 
 what's new in the [everyrss](https://www.npmjs.com/package/everyrss) package and on everyrss.com.
 
+## 0.14.0 · 2026-12-09 09:40 utc
+
+- `Transform.pace({ max, per })` drips a sudden flood of new items into a feed instead of showing them all at once, such as a show uploading its back catalog again. new episodes skip the queue, nothing is hidden for good, and a show's usual pace is never held back. everyrss.com uses it, 5 a day at most.
+- steps can keep state for each source between refreshes.
+- `Backend.loadBalancer()` is now `Backend.split()`.
+
 ## 0.13.0 · 2026-12-08 19:42 utc
 
 - `YouTube.page()` reads a channel's own tabs with no key, dating new videos through youtube's player endpoint. everyrss.com tries it after the public feeds and the data api.

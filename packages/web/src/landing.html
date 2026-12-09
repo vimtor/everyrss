@@ -371,6 +371,14 @@ free, no accounts. paste the address into any feed reader.</pre>
       const dial = document.getElementById("dial"),
         rx = document.getElementById("rx"),
         out = document.getElementById("out")
+      // The page redraws every frame: only touch the DOM when something changed, so the link stays
+      // the same element and a click on it lands.
+      const drawn = new Map()
+      const draw = (element, html) => {
+        if (drawn.get(element) === html) return
+        element.innerHTML = html
+        drawn.set(element, html)
+      }
       const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;")
       const glyphs = "░▒▓"
       const glyph = () => glyphs[Math.floor(Math.random() * 3)]
@@ -492,14 +500,16 @@ free, no accounts. paste the address into any feed reader.</pre>
         }
         for (let k = edge - 1; k >= 0; k--) ticks += fade(k)
         const margin = " ".repeat(edge)
-        dial.innerHTML =
+        draw(
+          dial,
           margin +
-          labels(stations.filter((s) => s.row === 0)) +
-          "\n" +
-          ticks +
-          "\n" +
-          margin +
-          labels(stations.filter((s) => s.row === 1))
+            labels(stations.filter((s) => s.row === 0)) +
+            "\n" +
+            ticks +
+            "\n" +
+            margin +
+            labels(stations.filter((s) => s.row === 1)),
+        )
         dial.setAttribute("aria-valuetext", locked ? nameOf(locked) : "static")
 
         const item = locked?.data?.items?.[0]
@@ -518,31 +528,35 @@ free, no accounts. paste the address into any feed reader.</pre>
                   : '<span class="noise">' + glyph() + "</span>",
               )
               .join("")
-          rx.innerHTML =
+          draw(
+            rx,
             '<span class="name">' +
-            clear(nameOf(locked)) +
-            "</span>  " +
-            clear(item.title) +
-            "\n" +
-            '<a href="/' +
-            locked.path +
-            '">' +
-            clear("everyrss.com/" + locked.path) +
-            "</a>"
+              clear(nameOf(locked)) +
+              "</span>  " +
+              clear(item.title) +
+              "\n" +
+              '<a href="/' +
+              locked.path +
+              '">' +
+              clear("everyrss.com/" + locked.path) +
+              "</a>",
+          )
           return
         }
         if (locked && item) {
-          rx.innerHTML =
+          draw(
+            rx,
             '<span class="name">' +
-            esc(nameOf(locked)) +
-            "</span>  " +
-            esc(item.title) +
-            "\n" +
-            '<a href="/' +
-            locked.path +
-            '">everyrss.com/' +
-            locked.path +
-            "</a>"
+              esc(nameOf(locked)) +
+              "</span>  " +
+              esc(item.title) +
+              "\n" +
+              '<a href="/' +
+              locked.path +
+              '">everyrss.com/' +
+              locked.path +
+              "</a>",
+          )
           return
         }
         const now = performance.now()
@@ -576,7 +590,7 @@ free, no accounts. paste the address into any feed reader.</pre>
             Math.random() < clarity * 0.8 ? esc(c) : '<span class="noise">' + glyph() + "</span>",
           )
           .join("")
-        rx.innerHTML = line + '\n<span class="link">' + link + "</span>"
+        draw(rx, line + '\n<span class="link">' + link + "</span>")
       }
 
       // Sound: filtered static while tuning, a soft blip when a station locks in. Starts on first touch.

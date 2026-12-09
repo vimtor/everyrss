@@ -29,6 +29,9 @@ Free, with no accounts. Paste the address into any feed reader, podcast app or r
 
 Putting `everyrss.com/` in front of a link works too: `everyrss.com/https://www.youtube.com/@3blue1brown`.
 
+When a show suddenly adds dozens of items, such as its back catalog uploaded again, they appear a
+few a day instead of all at once.
+
 Add a file name for another format:
 
 | File                | Format                                                                                                |
@@ -209,7 +212,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Twitch`        | `api`, `gql`                                                                                          |
 | `Format`        | `rss`, `json`, `markdown`, `matter`, `ical`, `atom`, `define`                                         |
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                         |
-| `Transform`     | `items`, `feed`, `chapters`                                                                           |
+| `Transform`     | `items`, `feed`, `chapters`, `pace`                                                                   |
 | `Step`          | `define`, for a step of your own                                                                      |
 | `Backend`       | `fallback`, `split`                                                                                   |
 | `Store`         | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`     |
@@ -505,6 +508,7 @@ Transforms change items. Return `null` from `Transform.items()` to drop an item.
 Transform.items((item) => ({ ...item, title: item.title.trim() }))
 Transform.feed((items) => items.slice(0, 20)) // the whole feed at once
 Transform.chapters() // "0:00 Intro" lines in descriptions become chapters
+Transform.pace({ max: 5, per: "1d" }) // a sudden flood of new items appears 5 a day
 ```
 
 `Transform.items()` takes the [step options](#steps). `Transform.feed()` runs after the item
@@ -517,6 +521,16 @@ a timestamp (`0:00 Intro`, `12:34 Topic`, `1:02:03 Outro`), the first at 0:00, a
 each later than the last. They go in `item.metadata.chapters` as `[{ start, title }]`, with
 `start` in milliseconds, unless the item already has chapters, and the formats render them.
 everyrss.com uses it. `Chapter` is their type.
+
+`Transform.pace({ max, per })` drips a sudden flood of new items into a feed instead of showing
+them all at once, such as the podcast that uploaded its 87-episode back catalog to Spotify again,
+with new IDs and new dates. Once more than `max` (5) new items arrive within `per` (`"1d"`, in
+seconds or a string such as `"12h"`), the rest wait and appear at that rate, newest first, with
+their own dates. While the flood lasts, newer items go first; once it's over, new items show right
+away. A source's first fetch, and the items a feed had when the step was added, are never held
+back, and a source that usually publishes more gets twice its busiest `per`. It keeps what it saw
+in the store, for each source; in a custom feed's `steps` it paces each source on its own. Items
+wait as long as the source keeps them, up to its provider's `retain`. everyrss.com uses it.
 
 ### Steps
 

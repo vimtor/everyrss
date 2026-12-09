@@ -59,7 +59,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `Twitch`        | `api`, `gql`                                                                                          |
 | `Format`        | `rss`, `json`, `atom`, `markdown`, `ical`, `matter`, `define`                                         |
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                         |
-| `Transform`     | `items`, `feed`, `chapters`                                                                           |
+| `Transform`     | `items`, `feed`, `chapters`, `pace`                                                                   |
 | `Step`          | `define`, for a step of your own                                                                      |
 | `Backend`       | `fallback`, `split`                                                                                   |
 | `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`     |
@@ -397,6 +397,7 @@ import { Transform } from "everyrss"
 Transform.items((item) => ({ ...item, title: item.title.trim() }))
 Transform.feed((items) => items.slice(0, 20)) // the whole feed at once
 Transform.chapters() // "0:00 Intro" lines in descriptions become chapters
+Transform.pace({ max: 5, per: "1d" }) // a sudden flood of new items appears 5 a day
 ```
 
 `Transform.items()` takes the [step options](#step). `Transform.feed()` runs after the item steps,
@@ -408,6 +409,16 @@ do: `(items, sources, { get, now })`.
 a timestamp (`0:00 Intro`, `12:34 Topic`, `1:02:03 Outro`), the first at 0:00, at least three,
 each later than the last. they go in `item.metadata.chapters` as `[{ start, title }]`, with `start`
 in milliseconds, unless the item already has chapters. `Chapter` is their type.
+
+`Transform.pace({ max, per })` drips a sudden flood of new items into a feed instead of showing
+them all at once, such as a podcast uploading its 87-episode back catalog to spotify again, with new
+ids and new dates. once more than `max` (5) new items arrive within `per` (`"1d"`, in seconds or a
+string such as `"12h"`), the rest wait and appear at that rate, newest first, with their own dates.
+while the flood lasts, newer items go first; once it's over, new items show right away. a source's
+first fetch, and the items a feed had when the step was added, are never held back, and a source
+that usually publishes more gets twice its busiest `per`. it keeps what it saw in the store, for
+each source; in a custom feed's `steps` it paces each source on its own. items wait as long as the
+source keeps them, up to its provider's `retain`. everyrss.com uses it.
 
 ## step
 

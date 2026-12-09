@@ -84,6 +84,18 @@ export interface Step {
    * it was, so a step that saves one field doesn't freeze the rest.
    */
   merge?(item: Item, saved: Item): Item
+  /**
+   * Runs instead of `apply` on all of a source's items at once, for steps that remember something
+   * about each source between refreshes, such as when they first saw each item. `state` is what
+   * it answered last time for this source, in this feed, or undefined the first time; changing
+   * `version` starts over. Answers the items to keep, in order, and the state to keep.
+   */
+  applyWithState?(
+    items: readonly Item[],
+    source: Source,
+    context: PluginContext,
+    state: string | undefined,
+  ): Effect.Effect<{ readonly items: readonly Item[]; readonly state: string }, EveryRssError>
 }
 
 /** Runs on a whole feed's items at once, after the item steps, such as to dedupe or cap them. */

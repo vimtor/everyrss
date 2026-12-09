@@ -148,8 +148,16 @@ export function createEngine(options: EngineOptions) {
     step: Step,
     items: readonly Item[],
     source: Source,
+    scope: string,
   ) {
     if (step.appliesTo && !step.appliesTo(source)) return items
+    if (step.applyWithState !== undefined) {
+      const key = `${step.id}@${step.version ?? ""}#${scope}`
+      const saved = (yield* store.getResults([key])).get(key)
+      const next = yield* step.applyWithState(items, source, context, saved)
+      if (next.state !== saved) yield* store.putResults(new Map([[key, next.state]]))
+      return next.items
+    }
     if (step.version === undefined) {
       const results = yield* Effect.forEach(items, (item) => step.apply(item, source, context))
       return results.filter((item) => item !== null)
@@ -195,9 +203,10 @@ export function createEngine(options: EngineOptions) {
     feedSteps: readonly FeedStep[],
     items: readonly Item[],
     source: Source,
+    scope = source.id,
   ) {
     let feed = items
-    for (const step of steps) feed = yield* runStep(step, feed, source)
+    for (const step of steps) feed = yield* runStep(step, feed, source, scope)
     for (const step of feedSteps) feed = yield* step.apply(feed, [source], context)
     return feed
   })
@@ -325,7 +334,7 @@ export function createEngine(options: EngineOptions) {
     const steps = plugins.scopedSteps(definition.steps ?? [])
     const feedSteps = plugins.scopedFeedSteps(definition.steps ?? [])
     const perSource = yield* Effect.forEach(sources, (source) =>
-      runSteps(steps, [], source.feed ?? [], source),
+      runSteps(steps, [], source.feed ?? [], source, `feed:${definition.id}/${source.id}`),
     )
     let items: readonly Item[] = [
       ...new Map(perSource.flat().map((item) => [item.key, item])).values(),

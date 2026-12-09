@@ -371,3 +371,43 @@ test("A custom feed merges its sources newest first, with steps of its own", asy
     _tag: "NotFound",
   })
 })
+
+test("A step with state gets what it kept for each source, and in each custom feed, last time", async () => {
+  const { state, plugin } = testProvider()
+  const seen: (string | undefined)[] = []
+  const counter = definePlugin({
+    id: "counter",
+    steps: [
+      {
+        id: "count",
+        apply: (entry) => Effect.succeed(entry),
+        applyWithState: (items, source, _context, kept) =>
+          Effect.sync(() => {
+            seen.push(kept)
+            return {
+              items: items.slice(1),
+              state: `${source.id} ${Number(kept?.split(" ")[1] ?? 0) + 1}`,
+            }
+          }),
+      },
+    ],
+  })
+  const store = memoryStore()
+  const engine = createEngine({
+    store,
+    plugins: [
+      plugin,
+      counter,
+      defineFeed({ id: "mix", title: "Mix", sources: ["test/one"], steps: [counter] }),
+      rss(),
+    ],
+  })
+  state.upstream = [item("a", 3), item("b", 2), item("c", 1)]
+  const source = await Effect.runPromise(engine.open("test", "one"))
+  expect(source.feed?.map((entry) => entry.key)).toEqual(["b", "c"])
+  await Effect.runPromise(engine.refresh(source))
+  await Effect.runPromise(engine.open("test", "two"))
+  const feed = await Effect.runPromise(engine.feed("mix"))
+  expect(feed.items.map((entry) => entry.key)).toEqual(["c"])
+  expect(seen).toEqual([undefined, "test:one 1", undefined, undefined])
+})

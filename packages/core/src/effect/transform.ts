@@ -24,3 +24,4 @@ export const feed = (
 ) => feedStepPlugin(options, callback)
 
 export { chapters, type ChaptersOptions } from "../chapters.ts"
+export { pace, type PaceOptions } from "../pace.ts"

@@ -2,6 +2,14 @@
 
 what's new in the [everyrss](https://www.npmjs.com/package/everyrss) package and on everyrss.com.
 
+## 0.14.1 · 2026-12-09 11:08 utc
+
+- `Transform.pace()` no longer switches itself off for a new show whose first episodes came out together.
+- everyrss.com keeps a quiet show's pacing while its feed exists, and a feed added again starts over like a new one.
+- a custom feed's versioned steps save their results under the feed, so two feeds don't share them.
+- a backend inside a fallback is only paused for its own rate limit, so a key that recovered gets used again.
+- when every backend is rate limited, the answer is `RateLimited` with when to retry, a 429 on everyrss.com.
+
 ## 0.14.0 · 2026-12-09 09:40 utc
 
 - `Transform.pace({ max, per })` drips a sudden flood of new items into a feed instead of showing them all at once, such as a show uploading its back catalog again. new episodes skip the queue, nothing is hidden for good, and a show's usual pace is never held back. everyrss.com uses it, 5 a day at most.

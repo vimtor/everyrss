@@ -13,6 +13,14 @@ const jitter = (id: string) => {
 const Due = Schema.Array(Schema.Struct({ id: Schema.String, failures: Schema.Finite }))
 const Count = Schema.Array(Schema.Struct({ count: Schema.Finite }))
 
+/**
+ * The source a step's saved state is kept for. State keys are `step@version#scope`, and a scope is
+ * a source's id, or `feed:id/` and one in a custom feed; other step results have no `#`.
+ */
+const scope = "substr(results.key, instr(results.key, '#') + 1)"
+const stateOf = `CASE WHEN ${scope} LIKE 'feed:%' THEN substr(${scope}, instr(${scope}, '/') + 1) ELSE ${scope} END`
+const isState = "instr(results.key, '#') > 0"
+
 /** Feeds are refreshed about once an hour, so two missed cycles make one stale. */
 const staleAfter = 2 * hour
 
@@ -273,13 +281,44 @@ export function hosting(db: D1Database) {
         failing: failing.map(convert),
       }
     }),
-    /** Remove feeds nobody read since `before`, and step results older than that. */
-    evict: (before: number) =>
-      run("remove unread sources", () =>
+    /**
+     * Remove feeds nobody read since `before`, with their steps' state, and other step results
+     * older than that. A live source's state is kept however long it went unchanged, such as a
+     * show between seasons, so pacing doesn't start over: it's dated `now` again instead.
+     */
+    evict: Effect.fn("hosting.evict")(function* (before: number, now: number) {
+      const [unread] = yield* run("count unread sources", () =>
+        db
+          .prepare("SELECT count(*) AS count FROM sources WHERE read_at < ? AND blocked = 0")
+          .bind(before)
+          .all(),
+      ).pipe(Effect.flatMap(rows(Count, "counts")))
+      // Only then look through every result for the state of the sources going.
+      const states =
+        (unread?.count ?? 0) === 0
+          ? []
+          : [
+              db
+                .prepare(
+                  `DELETE FROM results WHERE ${isState} AND ${stateOf} IN (
+                    SELECT id FROM sources WHERE read_at < ? AND blocked = 0
+                  )`,
+                )
+                .bind(before),
+            ]
+      yield* run("remove unread sources", () =>
         db.batch([
+          ...states,
           db.prepare("DELETE FROM sources WHERE read_at < ? AND blocked = 0").bind(before),
+          db
+            .prepare(
+              `UPDATE results SET created_at = ? WHERE created_at < ? AND ${isState}
+                AND EXISTS (SELECT 1 FROM sources WHERE id = ${stateOf})`,
+            )
+            .bind(now, before),
           db.prepare("DELETE FROM results WHERE created_at < ?").bind(before),
         ]),
-      ).pipe(Effect.asVoid),
+      )
+    }),
   }
 }

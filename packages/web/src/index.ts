@@ -425,7 +425,7 @@ const refresh = (env: Bindings) =>
     )
     const skipped = results.flatMap((result) => (result._tag === "skipped" ? [result.id] : []))
     yield* database.release(skipped, yield* Clock.currentTimeMillis)
-    yield* database.evict(now - 30 * day)
+    yield* database.evict(now - 30 * day, now)
     return {
       due: due.length - skipped.length,
       skipped: skipped.length,

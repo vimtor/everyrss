@@ -149,11 +149,13 @@ export function createEngine(options: EngineOptions) {
     items: readonly Item[],
     source: Source,
     scope: string,
+    fresh: boolean,
   ) {
     if (step.appliesTo && !step.appliesTo(source)) return items
     if (step.applyWithState !== undefined) {
       const key = `${step.id}@${step.version ?? ""}#${scope}`
-      const saved = (yield* store.getResults([key])).get(key)
+      // A source's first fetch starts over, whatever an earlier source by its id left behind.
+      const saved = fresh ? undefined : (yield* store.getResults([key])).get(key)
       const next = yield* step.applyWithState(items, source, context, saved)
       if (next.state !== saved) yield* store.putResults(new Map([[key, next.state]]))
       return next.items
@@ -207,9 +209,10 @@ export function createEngine(options: EngineOptions) {
     items: readonly Item[],
     source: Source,
     scope = source.id,
+    fresh = false,
   ) {
     let feed = items
-    for (const step of steps) feed = yield* runStep(step, feed, source, scope)
+    for (const step of steps) feed = yield* runStep(step, feed, source, scope, fresh)
     for (const step of feedSteps) feed = yield* step.apply(feed, [source], context)
     return feed
   })
@@ -221,7 +224,14 @@ export function createEngine(options: EngineOptions) {
     if (!fetched.notModified) for (const item of fetched.items) byKey.set(item.key, item)
     for (const key of fetched.removed ?? []) byKey.delete(key)
     const items = [...byKey.values()].sort(newestFirst).slice(0, upstream.retain ?? 100)
-    const feed = yield* runSteps(plugins.steps, plugins.feedSteps, items, source)
+    const feed = yield* runSteps(
+      plugins.steps,
+      plugins.feedSteps,
+      items,
+      source,
+      source.id,
+      source.feed === null,
+    )
     const next: StoredSource = {
       ...source,
       name: fetched.name ?? source.name,

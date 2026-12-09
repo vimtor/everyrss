@@ -87,8 +87,9 @@ export interface Step {
   /**
    * Runs instead of `apply` on all of a source's items at once, for steps that remember something
    * about each source between refreshes, such as when they first saw each item. `state` is what
-   * it answered last time for this source, in this feed, or undefined the first time; changing
-   * `version` starts over. Answers the items to keep, in order, and the state to keep.
+   * it answered last time for this source, in this feed, or undefined the first time, which a
+   * source's first fetch always is; changing `version` starts over. Answers the items to keep, in
+   * order, and the state to keep.
    */
   applyWithState?(
     items: readonly Item[],

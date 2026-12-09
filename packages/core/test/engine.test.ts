@@ -439,3 +439,30 @@ test("A step with state gets what it kept for each source, and in each custom fe
   expect(feed.items.map((entry) => entry.key)).toEqual(["c"])
   expect(seen).toEqual([undefined, "test:one 1", undefined, undefined])
 })
+
+test("A source's first fetch starts its steps' state over, whatever was saved for its id", async () => {
+  const { state, plugin } = testProvider()
+  const kept: (string | undefined)[] = []
+  const remember = definePlugin({
+    id: "remember",
+    steps: [
+      {
+        id: "seen",
+        apply: (entry) => Effect.succeed(entry),
+        applyWithState: (items, _source, _context, saved) =>
+          Effect.sync(() => {
+            kept.push(saved)
+            return { items, state: "after" }
+          }),
+      },
+    ],
+  })
+  const store = memoryStore()
+  // State an earlier source by the same id left, such as one removed and then added again.
+  await Effect.runPromise(store.putResults(new Map([["remember/seen@#test:one", "before"]])))
+  const engine = createEngine({ store, plugins: [plugin, remember, rss()] })
+  state.upstream = [item("a", 1)]
+  const source = await Effect.runPromise(engine.open("test", "one"))
+  await Effect.runPromise(engine.refresh(source))
+  expect(kept).toEqual([undefined, "after"])
+})

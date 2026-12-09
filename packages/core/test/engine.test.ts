@@ -372,6 +372,34 @@ test("A custom feed merges its sources newest first, with steps of its own", asy
   })
 })
 
+test("Custom feeds' versioned steps save their own results, even under one id", async () => {
+  const { state, plugin } = testProvider()
+  const store = memoryStore()
+  const titled = (title: string) => transform((entry) => ({ ...entry, title }), { version: "1" })
+  const engine = createEngine({
+    store,
+    plugins: [
+      plugin,
+      titled("source"),
+      defineFeed({ id: "en", title: "EN", sources: ["test/one"], steps: [titled("Hello")] }),
+      defineFeed({ id: "es", title: "ES", sources: ["test/one"], steps: [titled("Hola")] }),
+      rss(),
+    ],
+  })
+  state.upstream = [item("a", 1)]
+  await Effect.runPromise(engine.feed("en"))
+  const es = await Effect.runPromise(engine.feed("es"))
+  expect(es.items.map((entry) => entry.title)).toEqual(["Hola"])
+  // A source's own step keeps the key it always had, so results saved before still count.
+  const saved = await Effect.runPromise(
+    store.getResults(["transform/transform@1/a", "transform/transform@1/feed:en/test:one/a"]),
+  )
+  expect([...saved.keys()]).toEqual([
+    "transform/transform@1/a",
+    "transform/transform@1/feed:en/test:one/a",
+  ])
+})
+
 test("A step with state gets what it kept for each source, and in each custom feed, last time", async () => {
   const { state, plugin } = testProvider()
   const seen: (string | undefined)[] = []

@@ -162,7 +162,10 @@ export function createEngine(options: EngineOptions) {
       const results = yield* Effect.forEach(items, (item) => step.apply(item, source, context))
       return results.filter((item) => item !== null)
     }
-    const key = (item: Item) => `${step.id}@${step.version}/${item.key}`
+    // A custom feed's steps save under the feed, so two feeds' steps with one id don't share
+    // results. A source's own keep the keys they always had.
+    const prefix = scope === source.id ? "" : `${scope}/`
+    const key = (item: Item) => `${step.id}@${step.version}/${prefix}${item.key}`
     const saved = yield* store.getResults(items.map(key))
     const now = clock()
     const results: (Item | null)[] = []

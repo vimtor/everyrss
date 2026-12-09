@@ -103,6 +103,8 @@ export function statusPage(status: Status) {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <!-- Links open in a new tab, except the way home. -->
+    <base target="_blank" />
     <meta name="description" content="How everyrss.com's feeds are doing: sources, refreshes and failures." />
     <title>everyrss status</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -290,7 +292,7 @@ export function statusPage(status: Status) {
     </style>
   </head>
   <body>
-    <pre><a class="home" href="/"><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span></a> <span class="dim">/status</span></pre>
+    <pre><a class="home" href="/" target="_self"><span class="logo">•<span class="wave">)</span><span class="wave">)</span><span class="wave">)</span></span> <span class="title">everyrss</span></a> <span class="dim">/status</span></pre>
 
     <section>
       <pre>${signal}  <span class="dim">last refresh ${last === null ? "never" : `${age(last, now)}, ${clock(last)}`}</span></pre>

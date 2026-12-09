@@ -42,7 +42,9 @@ export const page = (options: {
         .map(([type, href]) => `<link rel="alternate" type="${type}" href="${href}" />`)
         .join("\n    "),
     )
-    .replace("<!-- content -->", () => options.content)
+    .replace("<!-- content -->", () =>
+      options.content.replaceAll('<a href="#', '<a target="_self" href="#'),
+    )
 
 /** The docs page's HTML, rendered once: the markdown doesn't change while the Worker runs. */
 export const docsPage = page({

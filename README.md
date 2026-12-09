@@ -211,7 +211,7 @@ a request's filters, such as `?include=` and `?limit=`, when you serve feeds you
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                         |
 | `Transform`     | `items`, `feed`, `chapters`                                                                           |
 | `Step`          | `define`, for a step of your own                                                                      |
-| `Backend`       | `fallback`, `loadBalancer`                                                                            |
+| `Backend`       | `fallback`, `split`                                                                                   |
 | `Store`         | `memory`, `d1`, `sqlite`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`     |
 | `Provider`      | `define`, for a source of your own                                                                    |
 | `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                                |
@@ -604,19 +604,19 @@ items they've already shown, so showing an item and filtering it out later would
 `onError` to log them. `appliesTo` limits either step to some sources. They're plugins, so they
 work with [`everyrss/effect`](#effect) too.
 
-### Fallbacks and load balancing
+### Fallbacks and splits
 
-`Backend.fallback()` and `Backend.loadBalancer()` combine backends for the same provider into one,
+`Backend.fallback()` and `Backend.split()` combine backends for the same provider into one,
 and nest inside each other:
 
 ```ts
 Backend.fallback([
   YouTube.rss(),
-  Backend.loadBalancer([YouTube.dataAPI({ apiKey: keyA }), YouTube.dataAPI({ apiKey: keyB })]),
+  Backend.split([YouTube.dataAPI({ apiKey: keyA }), YouTube.dataAPI({ apiKey: keyB })]),
 ])
 ```
 
-`fallback` tries backends in order. `loadBalancer` starts each request with the next backend. Both
+`fallback` tries backends in order. `split` starts each request with the next backend. Both
 move on when a backend is down, rate limited or failing upstream, and stop when a channel doesn't
 exist or the input is wrong. A rate-limited backend is skipped until it asked to come back. Options:
 `retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)

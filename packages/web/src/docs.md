@@ -61,7 +61,7 @@ reject with [everyrss errors](#errors) you can check with `instanceof`.
 | `Filter`        | `items`, `duration`, `language`, `duplicates`                                                         |
 | `Transform`     | `items`, `feed`, `chapters`                                                                           |
 | `Step`          | `define`, for a step of your own                                                                      |
-| `Backend`       | `fallback`, `loadBalancer`                                                                            |
+| `Backend`       | `fallback`, `split`                                                                                   |
 | `Store`         | `memory`, `sqlite`, `d1`, `durableObject`, `kv`, `postgres`, `schema`, `postgresSchema`, `define`     |
 | `Provider`      | `define`, for a source of your own                                                                    |
 | `Plugin`        | `define`, for a plugin with several providers, steps, formats or feeds                                |
@@ -499,7 +499,7 @@ work with [`everyrss/effect`](#everyrss-effect) too.
 
 ## backend
 
-`Backend.fallback()` and `Backend.loadBalancer()` combine backends for the same provider into one,
+`Backend.fallback()` and `Backend.split()` combine backends for the same provider into one,
 and nest inside each other:
 
 ```ts
@@ -507,11 +507,11 @@ import { Backend, YouTube } from "everyrss"
 
 Backend.fallback([
   YouTube.rss(),
-  Backend.loadBalancer([YouTube.dataAPI({ apiKey: keyA }), YouTube.dataAPI({ apiKey: keyB })]),
+  Backend.split([YouTube.dataAPI({ apiKey: keyA }), YouTube.dataAPI({ apiKey: keyB })]),
 ])
 ```
 
-`fallback` tries backends in order; `loadBalancer` starts each request with the next backend. both
+`fallback` tries backends in order; `split` starts each request with the next backend. both
 move on when a backend is down, rate limited or failing upstream, and stop when a channel doesn't
 exist or the input is wrong. a rate-limited backend is skipped until it asked to come back. options:
 `retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)

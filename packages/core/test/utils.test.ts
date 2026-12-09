@@ -4,7 +4,7 @@ import { NotFound, RateLimited, UpstreamError } from "../src/errors.ts"
 import type { EveryRssError } from "../src/errors.ts"
 import { definePlugin } from "../src/plugin-core.ts"
 import type { PluginContext, Provider } from "../src/plugin-core.ts"
-import { fallback, loadBalancer } from "../src/utils.ts"
+import { fallback, split } from "../src/utils.ts"
 import { fakeHttp } from "./fixtures.ts"
 
 /** A backend answering with its name, or failing with whatever `errors` holds for it next. */
@@ -74,16 +74,16 @@ test("fallback() skips a rate-limited backend until its cooldown ends, and retri
   expect(log.at(-1)).toBe("a")
 })
 
-test("loadBalancer() starts each request with the next backend, and nests with fallback()", async () => {
+test("split() starts each request with the next backend, and nests with fallback()", async () => {
   const log: string[] = []
-  const balanced = loadBalancer([backend("a", log), backend("b", log)])
+  const balanced = split([backend("a", log), backend("b", log)])
   await resolveWith(balanced)
   await resolveWith(balanced)
   await resolveWith(balanced)
   expect(log).toEqual(["a", "b", "a"])
 
   const nested = fallback([
-    loadBalancer([
+    split([
       backend("x", log, [new UpstreamError({ message: "down" })]),
       backend("y", log, [new UpstreamError({ message: "down" })]),
     ]),
@@ -100,5 +100,5 @@ test("Backends must each add one provider with the same id", () => {
     providers: [{ ...backend("o", []).providers[0], id: "elsewhere" }],
   })
   expect(() => fallback([backend("a", []), other])).toThrow("share one provider id")
-  expect(() => loadBalancer([])).toThrow("at least one backend")
+  expect(() => split([])).toThrow("at least one backend")
 })

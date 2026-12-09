@@ -1,1 +1,1 @@
-export { fallback, loadBalancer, type BackendOptions as Options } from "../utils.ts"
+export { fallback, split, type BackendOptions as Options } from "../utils.ts"

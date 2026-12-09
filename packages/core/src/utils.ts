@@ -129,7 +129,7 @@ function compose(
 /**
  * Tries each backend in order, moving on when one is down, rate limited or failing upstream.
  * Takes plugins that each add one provider with the same id, including other `fallback()` or
- * `loadBalancer()` plugins, and returns one such plugin.
+ * `split()` plugins, and returns one such plugin.
  */
 export const fallback = (plugins: readonly Plugin[], options: BackendOptions = {}): Plugin =>
   compose("fallback", plugins, options, (providers) => providers)
@@ -138,9 +138,9 @@ export const fallback = (plugins: readonly Plugin[], options: BackendOptions = {
  * Spreads requests across backends, such as several API keys, starting each request with the
  * next one and moving on like `fallback()` when one fails. Composes with `fallback()`.
  */
-export const loadBalancer = (plugins: readonly Plugin[], options: BackendOptions = {}): Plugin => {
+export const split = (plugins: readonly Plugin[], options: BackendOptions = {}): Plugin => {
   let next = 0
-  return compose("load-balancer", plugins, options, (providers) => {
+  return compose("split", plugins, options, (providers) => {
     const start = next++ % Math.max(1, providers.length)
     return [...providers.slice(start), ...providers.slice(0, start)]
   })

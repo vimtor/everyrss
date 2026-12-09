@@ -8,7 +8,7 @@ export const llms = `# everyrss
 
 > everyrss turns YouTube channels and playlists, Spotify shows, Apple Podcasts and Twitch channels into RSS, Atom, JSON Feed, Markdown and iCalendar feeds. everyrss.com is a free public instance, with no accounts or keys: put a link after everyrss.com/ and read the feed. The everyrss npm package builds the same feeds in your own app, with plugins for other sources.
 
-Feed addresses are \`${site}/{provider}/{ref}\`, with a format file after them for anything but RSS, such as \`${channel}/feed.md\`. Feeds list a source's latest 50 items, newest first, and link to the original; everyrss hosts no media.
+Feed addresses are \`${site}/{provider}/{ref}\`, with a format file after them for anything but RSS, such as \`${channel}/feed.md\`. Feeds list a source's latest 50 items, newest first, and link to the original; everyrss hosts no media. When a source suddenly adds dozens of items, such as a podcast's back catalog uploaded again, they appear a few a day, newest first.
 
 ## Docs
 

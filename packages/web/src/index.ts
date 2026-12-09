@@ -111,6 +111,9 @@ function setup(env: Bindings) {
       // The videos list has no livestreams, only premieres: hide them until they start, and keep
       // them once they have, which hideLiveStreams() would hide as replays.
       YouTube.hideUpcoming(),
+      // A show that uploads its back catalog again would flood readers with old episodes: let up
+      // to 5 new items a day through at once, and drip in the rest, newest first.
+      Transform.pace(),
       // "0:00 Intro" lines in descriptions and show notes become chapters podcast apps show.
       Transform.chapters(),
       Format.rss(),

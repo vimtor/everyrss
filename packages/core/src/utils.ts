@@ -14,6 +14,9 @@ export interface BackendOptions {
   readonly budget?: number
 }
 
+/** Providers made by `fallback()` or `split()`, which wait out their own backends' rate limits. */
+const chains = new WeakSet<Provider>()
+
 /** Errors another backend might not have. Missing channels and bad input stop the chain. */
 const retryable = (error: EveryRssError) =>
   error._tag === "UpstreamError" || error._tag === "Unavailable" || error._tag === "RateLimited"
@@ -54,7 +57,8 @@ function compose(
   const retryDelay = options.retryDelay ?? 100
   const timeout = options.timeout ?? 8_000
   const budget = options.budget ?? 20_000
-  // Backends that said they're rate limited are skipped until they asked us to come back.
+  // Backends that said they're rate limited are skipped until they asked us to come back. A chain
+  // inside this one isn't: it's limited only by its last backend, and skips its own.
   const coolingUntil = new Map<Provider, number>()
 
   const attempt = <A>(
@@ -81,7 +85,8 @@ function compose(
           )
           if (result._tag === "Success") return result.success
           const error = result.failure
-          if (error._tag === "RateLimited") coolingUntil.set(provider, now + error.retryAfter)
+          if (error._tag === "RateLimited" && !chains.has(provider))
+            coolingUntil.set(provider, now + error.retryAfter)
           if (!retryable(error)) return yield* error
           last = error
         }
@@ -123,6 +128,7 @@ function compose(
       attempt(context, providers, (entry) => entry.fetch(source, context)),
   }
   const provider = first.name === undefined ? composed : { ...composed, name: first.name }
+  chains.add(provider)
   return { id: `${name}:${plugins.map((plugin) => plugin.id).join("+")}`, providers: [provider] }
 }
 

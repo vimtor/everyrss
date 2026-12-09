@@ -94,6 +94,28 @@ test("split() starts each request with the next backend, and nests with fallback
   expect(log).toEqual(["x", "y", "z"])
 })
 
+test("A chain inside a chain isn't skipped because its last backend was rate limited", async () => {
+  const log: string[] = []
+  // key1 has a blip; key2 is out of quota for an hour; the page backend is down twice.
+  const chain = fallback([
+    split([
+      backend("key1", log, [new UpstreamError({ message: "down" })]),
+      backend("key2", log, [new RateLimited({ message: "quota", retryAfter: 3_600_000 })]),
+    ]),
+    backend("page", log, [
+      new UpstreamError({ message: "down" }),
+      new UpstreamError({ message: "down" }),
+    ]),
+  ])
+  clock = 0
+  expect(await resolveWith(chain)).toMatchObject({ failure: { _tag: "UpstreamError" } })
+  // A minute later key1 is fine again, and key2 still waits out its hour.
+  clock = 60_000
+  log.length = 0
+  expect(await resolveWith(chain)).toMatchObject({ success: { key: "key1" } })
+  expect(log).toEqual(["key1"])
+})
+
 test("Backends must each add one provider with the same id", () => {
   const other = definePlugin({
     id: "other",

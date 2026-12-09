@@ -37,7 +37,9 @@ const visible = (entry: Entry | undefined) => entry?.seen === undefined || entry
 
 /**
  * How many items a source publishes in its busiest `span`, from their dates. When they all fit in
- * less than one, as a busy channel's latest 15 can, it's what they'd make over a whole one.
+ * less than one, as a busy channel's latest 15 can, it's what they'd make over a whole one, counted
+ * over half a `span` at least: items that came out together, such as a new show's first episodes,
+ * say little about how often it publishes, so they never count for more than twice themselves.
  */
 function usual(dates: readonly number[], span: number) {
   const sorted = [...dates].sort((a, b) => a - b)
@@ -45,7 +47,7 @@ function usual(dates: readonly number[], span: number) {
   const last = sorted.at(-1)
   if (first === undefined || last === undefined) return 0
   if (sorted.length > 1 && last - first < span)
-    return Math.ceil((sorted.length * span) / Math.max(1, last - first))
+    return Math.ceil((sorted.length * span) / Math.max(span / 2, last - first))
   let start = 0
   let most = 0
   for (const [end, date] of sorted.entries()) {

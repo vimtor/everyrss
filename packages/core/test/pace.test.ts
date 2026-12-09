@@ -114,6 +114,17 @@ test("A busy channel's usual pace isn't a flood: the allowance grows with what i
   }
 })
 
+test("A new show whose first episodes came out together still has a flood paced", async () => {
+  const { clock, refresh, publish } = setup([pace()])
+  // A trailer and the first episode, a minute apart, count as 4 a day at most, so up to 8 pass,
+  // not the thousands a minute's gap would make them.
+  publish("show", episode("launch", 0, start - day), episode("launch", 1, start - day + 60_000))
+  await refresh("show")
+  clock.now += hour
+  publish("show", ...weekly("old", 100))
+  expect(await refresh("show")).toHaveLength(2 + 8)
+})
+
 test("A flood drips in at max per per, newest first, keeping its dates, until it's all shown", async () => {
   const { clock, refresh, publish } = setup([pace({ max: 3, per: "1d" })])
   publish("show", ...weekly("old", 5))

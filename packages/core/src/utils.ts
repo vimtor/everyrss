@@ -1,5 +1,5 @@
 import { Effect } from "effect"
-import { InvalidInput, UpstreamError } from "./errors.ts"
+import { InvalidInput, RateLimited, UpstreamError } from "./errors.ts"
 import type { EveryRssError } from "./errors.ts"
 import type { Plugin, PluginContext, Provider } from "./plugin-core.ts"
 
@@ -70,11 +70,21 @@ function compose(
       let last: EveryRssError = new UpstreamError({
         message: `No ${first.id} backend could answer`,
       })
+      // Whether every backend asked us to wait, and when the first is back: then the chain
+      // answers that it's rate limited too.
+      let limited = false
+      let failed = false
+      let soonest = Infinity
       for (let round = 0; round <= retryCount; round++) {
         if (round > 0) yield* Effect.sleep(retryDelay * 2 ** (round - 1))
         for (const provider of order(candidates)) {
           const now = yield* context.now
-          if ((coolingUntil.get(provider) ?? 0) > now) continue
+          const until = coolingUntil.get(provider) ?? 0
+          if (until > now) {
+            limited = true
+            soonest = Math.min(soonest, until - now)
+            continue
+          }
           const result = yield* run(provider).pipe(
             Effect.timeoutOrElse({
               duration: timeout,
@@ -85,12 +95,23 @@ function compose(
           )
           if (result._tag === "Success") return result.success
           const error = result.failure
-          if (error._tag === "RateLimited" && !chains.has(provider))
-            coolingUntil.set(provider, now + error.retryAfter)
+          if (error._tag === "RateLimited") {
+            if (!chains.has(provider)) coolingUntil.set(provider, now + error.retryAfter)
+            limited = true
+            soonest = Math.min(soonest, error.retryAfter)
+          } else failed = true
           if (!retryable(error)) return yield* error
           last = error
         }
       }
+      if (limited && !failed)
+        return yield* new RateLimited({
+          message:
+            last._tag === "RateLimited"
+              ? last.message
+              : `Every ${first.id} backend is rate limited`,
+          retryAfter: soonest,
+        })
       return yield* last
     }).pipe(
       Effect.timeoutOrElse({

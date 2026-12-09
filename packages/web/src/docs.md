@@ -524,7 +524,8 @@ Backend.fallback([
 
 `fallback` tries backends in order; `split` starts each request with the next backend. both
 move on when a backend is down, rate limited or failing upstream, and stop when a channel doesn't
-exist or the input is wrong. a rate-limited backend is skipped until it asked to come back. options:
+exist or the input is wrong. a rate-limited backend is skipped until it asked to come back, and
+when every backend is, the chain fails with `RateLimited` until the first is back. options:
 `retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)
 and `budget` for the chain (20s).
 

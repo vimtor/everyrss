@@ -632,7 +632,8 @@ Backend.fallback([
 
 `fallback` tries backends in order. `split` starts each request with the next backend. Both
 move on when a backend is down, rate limited or failing upstream, and stop when a channel doesn't
-exist or the input is wrong. A rate-limited backend is skipped until it asked to come back. Options:
+exist or the input is wrong. A rate-limited backend is skipped until it asked to come back, and
+when every backend is, the chain fails with `RateLimited` until the first is back. Options:
 `retryCount` (0–3, retries the whole chain), `retryDelay` (ms, doubling), `timeout` per attempt (8s)
 and `budget` for the whole chain (20s). everyrss.com uses `Backend.fallback([YouTube.rss(),
 YouTube.dataAPI(...), YouTube.page()])`, `Backend.fallback([Spotify.api(...), Spotify.embed()])`,

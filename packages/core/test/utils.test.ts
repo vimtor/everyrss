@@ -116,6 +116,27 @@ test("A chain inside a chain isn't skipped because its last backend was rate lim
   expect(log).toEqual(["key1"])
 })
 
+test("A chain whose backends are all rate limited is rate limited until the first is back", async () => {
+  const log: string[] = []
+  const chain = fallback([
+    backend("a", log, [new RateLimited({ message: "a is busy", retryAfter: 5000 })]),
+    backend("b", log, [new RateLimited({ message: "b is busy", retryAfter: 1000 })]),
+  ])
+  clock = 0
+  expect(await resolveWith(chain)).toMatchObject({
+    failure: { _tag: "RateLimited", retryAfter: 1000 },
+  })
+  // Both still waiting: no backend is asked, and the chain says when b is back.
+  clock = 400
+  expect(await resolveWith(chain)).toMatchObject({
+    failure: { _tag: "RateLimited", retryAfter: 600 },
+  })
+  expect(log).toEqual(["a", "b"])
+  // Once b is back, it answers.
+  clock = 1000
+  expect(await resolveWith(chain)).toMatchObject({ success: { key: "b" } })
+})
+
 test("Backends must each add one provider with the same id", () => {
   const other = definePlugin({
     id: "other",
